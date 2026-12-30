@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('omni', {
     getState: () => invoke('update:getState'),
     check: () => invoke('update:check'),
     download: () => invoke('update:download'),
+    cancel: () => invoke('update:cancel'),
     install: () => invoke('update:install'),
     openInstaller: () => invoke('update:openInstaller'),
     openRelease: () => invoke('update:openRelease'),

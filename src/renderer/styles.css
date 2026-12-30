@@ -1415,3 +1415,9 @@ html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .24); }
 .confirm-text h3 { margin: 1px 0 5px; font-size: 15px; font-weight: 760; letter-spacing: -.01em; color: var(--text); }
 .confirm-text p { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--text2); overflow-wrap: anywhere; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+
+/* 更新下载进度操作 */
+.upd-prog-actions { display: flex; justify-content: flex-end; margin-top: -2px; }
+.upd-prog-actions .btn { height: 26px; padding: 0 10px; font-size: 11.5px; gap: 4px; }
+.upd-prog-actions .btn .ic { width: 11px; height: 11px; }
+.rail-badge.err { background: var(--danger); }

@@ -1,0 +1,342 @@
+#!/usr/bin/env node
+/* 更新模块集成测试：本地模拟清单、镜像、断线续传、暂停恢复、坏源与校验失败 */
+'use strict';
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const http = require('http');
+const crypto = require('crypto');
+const { createUpdater } = require('../src/main/updater.js');
+
+const VERSION = '0.7.1';
+const ASSET_NAME = `AstroRead-${VERSION}-Windows-x64-Setup.exe`;
+const DATA = crypto.randomBytes(1200 * 1024);
+const SHA = crypto.createHash('sha256').update(DATA).digest('hex');
+
+function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function startServer() {
+  const state = {
+    modes: { m1: 'good', m2: 'good', official: 'good' },
+    dropped: {},
+    probeDelay: { m1: 0, m2: 0, official: 0 },
+    requests: [],
+    server: null,
+    port: 0
+  };
+  const srv = http.createServer((req, res) => {
+    const u = req.url.split('?')[0];
+    if (u === '/manifest.json') {
+      const assetUrl = `http://127.0.0.1:${state.port}/official/${ASSET_NAME}`;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        version: VERSION, tag: 'v' + VERSION, title: `星阅 AstroRead v${VERSION}（测试）`,
+        publishedAt: '2026-12-30T14:00:00Z',
+        releaseUrl: `https://github.com/wang-stares/astroread/releases/tag/v${VERSION}`,
+        notes: 'test release', asset: { name: ASSET_NAME, url: assetUrl, size: DATA.length, sha256: SHA }
+      }));
+      return;
+    }
+    let src = null;
+    if (u.startsWith('/m1/')) src = 'm1';
+    else if (u.startsWith('/m2/')) src = 'm2';
+    else if (u.startsWith('/official/')) src = 'official';
+    if (!src) { res.writeHead(404); res.end('not found'); return; }
+    const mode = state.modes[src];
+    const range = req.headers.range || '';
+    const isProbe = range === 'bytes=0-32767';
+    state.requests.push({ src, mode, range, isProbe, t: Date.now() });
+    if (mode === 'status500') { res.writeHead(500); res.end('error'); return; }
+    if (mode === 'html') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<html>proxy error</html>'); return; }
+    const delayMs = isProbe ? (state.probeDelay[src] || 0) : 0;
+    if (delayMs) { setTimeout(() => serve(req, res, src, mode, range, isProbe), delayMs); }
+    else serve(req, res, src, mode, range, isProbe);
+  });
+  function serve(req, res, src, mode, range, isProbe) {
+    const len = DATA.length;
+    if (isProbe) {
+      res.writeHead(206, {
+        'Content-Type': 'application/octet-stream', 'Content-Length': 32768,
+        'Content-Range': `bytes 0-32767/${len}`
+      });
+      res.end(DATA.slice(0, 32768));
+      return;
+    }
+    if (mode === 'drop-always' || (mode === 'drop-once' && !state.dropped[src] && (!range || range === 'bytes=0-'))) {
+      state.dropped[src] = true;
+      const end = 500 * 1024 - 1;
+      res.writeHead(206, {
+        'Content-Type': 'application/octet-stream', 'Content-Length': end + 1,
+        'Content-Range': `bytes 0-${end}/${len}`
+      });
+      res.write(DATA.slice(0, 180 * 1024));
+      setTimeout(() => { try { res.destroy(); } catch (e) {} }, 30);
+      return;
+    }
+    if (mode === 'good-ignore-range') {
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': len });
+      res.end(DATA);
+      return;
+    }
+    let payload = DATA;
+    if (mode === 'corrupt') { payload = Buffer.from(DATA); payload[len - 1] ^= 0xff; }
+    let start = 0;
+    const m = /^bytes=(\d+)-$/.exec(range);
+    if (m) start = Number(m[1]);
+    if (start >= len) { res.writeHead(416, { 'Content-Range': `bytes */${len}` }); res.end(); return; }
+    const chunk = payload.slice(start);
+    const headers = { 'Content-Type': 'application/octet-stream', 'Content-Length': chunk.length };
+    if (start > 0 || range) headers['Content-Range'] = `bytes ${start}-${len - 1}/${len}`;
+    res.writeHead(start > 0 || range ? 206 : 200, headers);
+    if (mode === 'slow') {
+      let pos = 0;
+      const tick = () => {
+        if (res.destroyed) return;
+        const next = Math.min(pos + 24 * 1024, chunk.length);
+        res.write(chunk.slice(pos, next));
+        pos = next;
+        if (pos >= chunk.length) res.end();
+        else setTimeout(tick, 40);
+      };
+      tick();
+    } else {
+      res.end(chunk);
+    }
+  }
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+  state.server = srv;
+  state.port = srv.address().port;
+  state.close = () => new Promise(resolve => srv.close(resolve));
+  return state;
+}
+
+function makeHarness(server, userData, mirrors) {
+  const handlers = {};
+  const ipcMain = { handle(ch, fn) { handlers[ch] = fn; } };
+  const store = { update: { autoCheck: false, autoDownload: false, autoInstall: false } };
+  const logs = [];
+  const app = {
+    getVersion: () => '0.7.0',
+    isPackaged: false,
+    getPath: (n) => n === 'userData' ? userData : path.join(userData, n),
+    quit() {}
+  };
+  const updater = createUpdater({
+    app, ipcMain, getWindow: () => ({ isDestroyed: () => true }),
+    getStore: () => store, scheduleSave() {},
+    shell: { openPath: async () => '' }, logger: (...a) => logs.push(a.join(' '))
+  });
+  return { updater, handlers, store, logs };
+}
+
+async function waitStatus(updater, statuses, timeoutMs) {
+  const end = Date.now() + (timeoutMs || 20000);
+  while (Date.now() < end) {
+    const st = updater.getState();
+    if (statuses.indexOf(st.status) >= 0) return st;
+    await wait(40);
+  }
+  throw new Error('等待状态超时，当前=' + updater.getState().status);
+}
+
+const results = [];
+async function run(name, fn) {
+  const t0 = Date.now();
+  try {
+    await fn();
+    results.push({ name, ok: true, ms: Date.now() - t0 });
+    console.log('  PASS', name, '(' + (Date.now() - t0) + 'ms)');
+  } catch (e) {
+    results.push({ name, ok: false, error: e });
+    console.log('  FAIL', name, e && e.stack || e);
+  }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed'); }
+
+(async () => {
+  const server = await startServer();
+  const manifest = `http://127.0.0.1:${server.port}/manifest.json`;
+  const mirrors = `http://127.0.0.1:${server.port}/m1/,http://127.0.0.1:${server.port}/m2/`;
+  process.env.ASTRO_UPDATE_MANIFEST = manifest;
+  process.env.ASTRO_UPDATE_MIRROR_PREFIXES = mirrors;
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'astroread-updater-test-'));
+  let caseNo = 0;
+  function freshHarness() {
+    const dir = path.join(tmpRoot, 'case-' + (++caseNo));
+    fs.mkdirSync(dir, { recursive: true });
+    server.modes = { m1: 'good', m2: 'good', official: 'good' };
+    server.dropped = {};
+    server.probeDelay = { m1: 0, m2: 0, official: 0 };
+    server.requests = [];
+    return makeHarness(server, dir, mirrors);
+  }
+  function assertDownloaded(h, updater, msg) {
+    const st = updater.getState();
+    assert(st.status === 'downloaded', (msg || '') + ' 状态应为 downloaded，实际=' + st.status + ' error=' + st.error);
+    const file = path.join(h.store.update.userData || '', '');
+    return st;
+  }
+
+  await run('1. 清单获取 -> 发现新版本', async () => {
+    const h = freshHarness();
+    const st = await h.updater.checkForUpdates(true);
+    assert(st.status === 'available', 'status=' + st.status + ' err=' + st.error);
+    assert(st.hasUpdate === true, 'hasUpdate');
+    assert(st.latestVersion === VERSION, 'latestVersion');
+    assert(st.asset && st.asset.sha256 === SHA, 'asset sha');
+  });
+
+  await run('2. 首源中途断线 -> 同源续传完成', async () => {
+    const h = freshHarness();
+    server.modes = { m1: 'drop-once', m2: 'html', official: 'status500' };
+    await h.updater.checkForUpdates(true);
+    const st = await h.updater.download();
+    assert(st.status === 'downloaded', 'status=' + st.status + ' err=' + st.error);
+    const file = path.join(tmpRoot, 'case-' + caseNo, 'updates', ASSET_NAME);
+    assert(fs.existsSync(file), '安装包不存在');
+    assert(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') === SHA, '文件内容 SHA 不符');
+    const resumed = server.requests.some(r => !r.isProbe && /^bytes=[1-9]\d*-$/.test(r.range));
+    assert(resumed, '应发生 Range 断点续传请求，实际: ' + JSON.stringify(server.requests.filter(r => !r.isProbe)));
+  });
+
+  await run('3. 切源续传 -> 第二个镜像从断点继续', async () => {
+    const h = freshHarness();
+    server.modes = { m1: 'drop-once', m2: 'good', official: 'status500' };
+    server.probeDelay = { m1: 0, m2: 10, official: 0 };
+    await h.updater.checkForUpdates(true);
+    const st = await h.updater.download();
+    assert(st.status === 'downloaded', 'status=' + st.status + ' err=' + st.error);
+    const resumed = server.requests.some(r => !r.isProbe && /^bytes=[1-9]\d*-$/.test(r.range));
+    assert(resumed, '切源后应断点续传');
+  });
+
+  await run('4. 下载源忽略 Range -> 自动从头下载成功', async () => {
+    const h = freshHarness();
+    server.modes = { m1: 'good-ignore-range', m2: 'status500', official: 'status500' };
+    await h.updater.checkForUpdates(true);
+    const dir = path.join(tmpRoot, 'case-' + caseNo, 'updates');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, ASSET_NAME + '.part'), DATA.slice(0, 300 * 1024));
+    const st = await h.updater.download();
+    assert(st.status === 'downloaded', 'status=' + st.status + ' err=' + st.error);
+    const file = path.join(dir, ASSET_NAME);
+    assert(fs.existsSync(file) && fs.statSync(file).size === DATA.length, '最终文件大小');
+  });
+
+  await run('5. 代理返回网页/500 -> 跳过坏源选择可用源', async () => {
+    const h = freshHarness();
+    server.modes = { m1: 'html', m2: 'status500', official: 'good' };
+    await h.updater.checkForUpdates(true);
+    const st = await h.updater.download();
+    assert(st.status === 'downloaded', 'status=' + st.status + ' err=' + st.error);
+  });
+
+  await run('6. 所有源中途断线 -> 保留 .part，重试后继续完成', async () => {
+    const h = freshHarness();
+    server.modes = { m1: 'drop-always', m2: 'html', official: 'status500' };
+    await h.updater.checkForUpdates(true);
+    const st1 = await h.updater.download();
+    assert(st1.status === 'error', '首次应失败，实际=' + st1.status);
+    assert(st1.resume && st1.resume.done > 0, '应保留部分进度，resume=' + JSON.stringify(st1.resume));
+    assert(st1.error && st1.error.indexOf('下载更新失败') === 0, '错误文案=' + st1.error);
+    const dir = path.join(tmpRoot, 'case-' + caseNo, 'updates');
+    assert(fs.existsSync(path.join(dir, ASSET_NAME + '.part')), 'part 文件应保留');
+    // 恢复后用正常源继续
+    server.modes = { m1: 'good', m2: 'html', official: 'status500' };
+    const before = server.requests.length;
+    const st2 = await h.updater.download();
+    assert(st2.status === 'downloaded', '续传应成功，实际=' + st2.status + ' err=' + st2.error);
+    const after = server.requests.slice(before);
+    assert(after.some(r => !r.isProbe && /^bytes=[1-9]\d*-$/.test(r.range)), '重试应从断点续传: ' + JSON.stringify(after));
+  });
+
+  await run('7. 暂停下载 -> 保留进度；继续下载 -> 断点续传完成', async () => {
+    const h = freshHarness();
+    server.modes = { m1: 'slow', m2: 'status500', official: 'status500' };
+    await h.updater.checkForUpdates(true);
+    const dp = h.updater.download();
+    const mid = await waitStatus(h.updater, ['downloading'], 5000);
+    // 等到有一定进度
+    let waited = 0;
+    while (h.updater.getState().progress && h.updater.getState().progress.done < 80 * 1024 && waited < 6000) { await wait(60); waited += 60; }
+    h.updater.cancel();
+    await dp;
+    const paused = h.updater.getState();
+    assert(paused.status === 'paused', '状态=' + paused.status + ' err=' + paused.error);
+    assert(paused.resume && paused.resume.done > 0, 'resume=' + JSON.stringify(paused.resume));
+    const dir = path.join(tmpRoot, 'case-' + caseNo, 'updates');
+    const partSize = fs.statSync(path.join(dir, ASSET_NAME + '.part')).size;
+    assert(partSize === paused.resume.done, 'part 大小与进度一致');
+    server.modes = { m1: 'good', m2: 'status500', official: 'status500' };
+    const before = server.requests.length;
+    const done = await h.updater.download();
+    assert(done.status === 'downloaded', '继续下载状态=' + done.status + ' err=' + done.error);
+    const after = server.requests.slice(before);
+    assert(after.some(r => !r.isProbe && r.range === 'bytes=' + partSize + '-'), '应从暂停位置续传，part=' + partSize + ' req=' + JSON.stringify(after));
+  });
+
+  await run('8. 内容损坏 SHA 不匹配 -> 清除坏进度并报错；换好源可重新下载', async () => {
+    const h = freshHarness();
+    server.modes = { m1: 'corrupt', m2: 'html', official: 'status500' };
+    await h.updater.checkForUpdates(true);
+    const st = await h.updater.download();
+    assert(st.status === 'error', '应失败，实际=' + st.status);
+    assert(st.error && st.error.indexOf('SHA-256') >= 0, '应提示校验失败，实际=' + st.error);
+    assert(!st.resume, '坏进度应清除，resume=' + JSON.stringify(st.resume));
+    const dir = path.join(tmpRoot, 'case-' + caseNo, 'updates');
+    assert(!fs.existsSync(path.join(dir, ASSET_NAME + '.part')), '坏 part 应删除');
+    server.modes = { m1: 'good', m2: 'html', official: 'status500' };
+    const ok = await h.updater.download();
+    assert(ok.status === 'downloaded', '重新下载应成功，状态=' + ok.status + ' err=' + ok.error);
+  });
+
+  await run('9. 已有完整 .part -> 直接校验并转正，不再重复下载', async () => {
+    const h = freshHarness();
+    server.modes = { m1: 'good', m2: 'good', official: 'good' };
+    await h.updater.checkForUpdates(true);
+    const dir = path.join(tmpRoot, 'case-' + caseNo, 'updates');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, ASSET_NAME + '.part'), DATA);
+    const before = server.requests.length;
+    const st = await h.updater.download();
+    assert(st.status === 'downloaded', 'status=' + st.status);
+    assert(server.requests.length === before, '不应再发起网络请求');
+    assert(fs.existsSync(path.join(dir, ASSET_NAME)), '应转正安装包');
+  });
+
+  await run('10. 已下载版本再次检查更新 -> 校验已有安装包，不重新下载', async () => {
+    const h = freshHarness();
+    server.modes = { m1: 'good', m2: 'good', official: 'good' };
+    await h.updater.checkForUpdates(true);
+    const st1 = await h.updater.download();
+    assert(st1.status === 'downloaded', '首次下载=' + st1.status);
+    const before = server.requests.filter(r => !r.isProbe).length;
+    const st2 = await h.updater.checkForUpdates(true);
+    assert(st2.status === 'downloaded', '再次检查 status=' + st2.status + ' err=' + st2.error);
+    const after = server.requests.filter(r => !r.isProbe).length;
+    assert(after === before, '不应重新下载');
+  });
+
+  await run('11. 启动自动检查 autoDownload=true -> 自动开始下载并完成', async () => {
+    const h = freshHarness();
+    h.store.update.autoDownload = true;
+    server.modes = { m1: 'good', m2: 'good', official: 'good' };
+    const st = await h.updater.checkForUpdates(true);
+    assert(st.status === 'downloading' || st.status === 'downloaded', '检查后应自动下载，status=' + st.status);
+    const done = await h.updater.waitForDownload();
+    assert(done.status === 'downloaded', '自动下载完成状态=' + done.status + ' err=' + done.error);
+  });
+
+  await server.close();
+  try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) {}
+  const failed = results.filter(r => !r.ok);
+  console.log('\n[test-updater] 通过 ' + (results.length - failed.length) + '/' + results.length);
+  if (failed.length) {
+    console.log('FAILED_LIST', failed.map(f => f.name));
+    process.exit(1);
+  }
+})().catch(async e => {
+  console.error(e);
+  try { if (server) await server.close(); } catch (e2) {}
+  process.exit(1);
+});

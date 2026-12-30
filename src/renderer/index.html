@@ -220,7 +220,7 @@
           <div class="wc-stat"><b>0</b><span>文件上传</span></div>
         </div>
       </div>
-      <div class="wc-foot">星阅 AstroRead v0.6.0 · Windows 10 / 11 · 本地离线，永不联网上传</div>
+      <div class="wc-foot">星阅 AstroRead v0.7.0 · Windows 10 / 11 · 本地离线，永不联网上传</div>
     </div>
 
     <!-- 拖放蒙层 -->
@@ -257,6 +257,9 @@
             <div id="updProgressWrap" class="upd-prog hidden">
               <div class="upd-prog-meta"><span id="updProgText">正在下载…</span><span id="updProgPct">0%</span></div>
               <div class="upd-prog-track"><i id="updProgBar"></i></div>
+              <div class="upd-prog-actions">
+                <button id="updCancelBtn" class="btn ghost sm hidden"><svg class="ic"><use href="#i-pause"/></svg>暂停下载</button>
+              </div>
             </div>
             <div id="updNewBox" class="upd-new hidden">
               <div class="upd-new-head">
@@ -281,14 +284,14 @@
               <button class="upd-switch" role="switch" aria-checked="true" data-upd-setting="autoCheck" aria-label="启动时自动检查更新"><i></i></button>
             </div>
             <div class="upd-setting-row">
-              <div class="upd-setting-text"><b>自动下载更新</b><span>发现新版本后，自动从最快的镜像源下载安装包</span></div>
+              <div class="upd-setting-text"><b>自动下载更新</b><span>发现新版本后，自动从最快的可用源下载，支持断点续传与自动重试</span></div>
               <button class="upd-switch" role="switch" aria-checked="true" data-upd-setting="autoDownload" aria-label="自动下载更新"><i></i></button>
             </div>
             <div class="upd-setting-row">
-              <div class="upd-setting-text"><b>自动安装更新</b><span>下载并校验完成后自动安装新版本并重启应用</span></div>
+              <div class="upd-setting-text"><b>自动安装更新</b><span>下载并校验完成后自动安装并重启；有未保存文件时会暂缓</span></div>
               <button class="upd-switch" role="switch" aria-checked="true" data-upd-setting="autoInstall" aria-label="自动安装更新"><i></i></button>
             </div>
-            <div class="upd-note"><svg class="ic"><use href="#i-shield"/></svg><span>安装包优先从国内镜像源加速下载，失败时自动切换官方源；只有通过 SHA-256 校验的安装包才会被安装。</span></div>
+            <div class="upd-note"><svg class="ic"><use href="#i-shield"/></svg><span>安装包支持多镜像自动切换与断点续传，网络中断后可继续下载；所有来源下载的安装包都必须通过 SHA-256 校验才会被安装。</span></div>
           </section>
         </div>
       </div>

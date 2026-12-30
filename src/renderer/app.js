@@ -706,10 +706,15 @@
     switch (st.status) {
       case 'checking': return { text: '正在检查更新…', cls: 'busy' };
       case 'up-to-date': return { text: '已是最新版本' + checked, cls: 'ok' };
-      case 'available': return { text: '发现新版本 ' + v + '，可以立即下载', cls: 'warn' };
+      case 'available':
+        if (st.resume && st.resume.done > 0) return { text: '发现新版本 ' + v + '，上次下载已保存 ' + Math.round(st.resume.percent) + '% 进度', cls: 'warn' };
+        return { text: '发现新版本 ' + v + '，可以立即下载', cls: 'warn' };
       case 'downloading': return { text: '正在下载新版本 ' + v + '…', cls: 'busy' };
+      case 'paused':
+        return { text: '已暂停下载新版本 ' + v + (st.resume && st.resume.done > 0 ? '，已保存 ' + Math.round(st.resume.percent) + '% 进度' : ''), cls: 'warn' };
       case 'downloaded':
         if (st.autoInstallPending) return { text: '新版本 ' + v + ' 已下载并校验通过，即将自动安装并重启…', cls: 'busy' };
+        if (st.autoInstallDeferred) return { text: '新版本 ' + v + ' 已下载并校验通过；当前有未保存文件，已暂缓自动安装', cls: 'ok' };
         return { text: '新版本 ' + v + ' 已下载并校验通过' + (st.canInstall ? '，点击「立即安装并重启」完成更新' : (st.platform === 'win32' ? '，请运行下载的安装程序' : '，可前往发布页面下载')), cls: 'ok' };
       case 'installing': return { text: '正在安装新版本并重启…', cls: 'busy' };
       case 'error': return { text: st.error || '更新失败，请稍后重试', cls: 'err' };
@@ -719,10 +724,11 @@
   }
   function renderUpdateBadge(st) {
     const badge = $('#updateBadge'); if (!badge) return;
-    const active = st && st.hasUpdate && ['available', 'downloading', 'downloaded', 'installing'].indexOf(st.status) >= 0;
+    const active = st && st.hasUpdate && ['available', 'downloading', 'paused', 'downloaded', 'installing', 'error'].indexOf(st.status) >= 0;
     badge.classList.toggle('hidden', !active);
     badge.classList.toggle('ready', !!active && (st.status === 'downloaded' || st.status === 'installing'));
     badge.classList.toggle('busy', !!active && st.status === 'downloading');
+    badge.classList.toggle('err', !!active && (st.status === 'error' || st.status === 'paused'));
   }
   function renderUpdateState(st) {
     if (!st) return;
@@ -742,14 +748,17 @@
       ? '<svg class="ic"><use href="#i-refresh"/></svg>检查中…'
       : '<svg class="ic"><use href="#i-refresh"/></svg>检查更新';
 
-    // 下载进度
+    // 下载进度与暂停
     const progWrap = $('#updProgressWrap');
+    const cancelBtn = $('#updCancelBtn');
     if (st.status === 'downloading' && st.progress) {
       progWrap.classList.remove('hidden');
+      cancelBtn.classList.remove('hidden');
       const p = st.progress || {}; const total = p.total || 0; const done = p.done || 0;
       const pct = total ? clamp(p.percent != null ? p.percent : (done / total * 100), 0, 100) : 0;
       const bits = [];
       if (p.source) bits.push(p.source);
+      if (p.resumed) bits.push('断点续传');
       if (done > 0) bits.push(fmtSize(done) + (total ? ' / ' + fmtSize(total) : ''));
       if (p.speed > 0) bits.push(updSpeed(p.speed));
       $('#updProgText').textContent = bits.join(' · ') || '正在下载…';
@@ -758,6 +767,7 @@
       bar.parentElement.classList.toggle('indeterminate', !total);
     } else {
       progWrap.classList.add('hidden');
+      cancelBtn.classList.add('hidden');
       const bar = $('#updProgBar'); bar.parentElement.classList.remove('indeterminate');
     }
 
@@ -774,9 +784,14 @@
         $('#updNotes').innerHTML = updNotesHtml(st.notes || '暂无更新公告。');
       }
       const dlBtn = $('#updDownloadBtn');
-      const canDl = st.status === 'available' || (st.status === 'error' && !!st.asset);
+      const rs = st.resume;
+      const canResume = !!(rs && rs.done > 0);
+      const canDl = st.status === 'available' || st.status === 'paused' || (st.status === 'error' && !!st.asset);
       dlBtn.classList.toggle('hidden', !canDl);
-      dlBtn.innerHTML = '<svg class="ic"><use href="#i-download"/></svg>' + (st.status === 'error' ? '重试下载' : '立即下载');
+      let dlLabel = '立即下载';
+      if (st.status === 'paused') dlLabel = '继续下载';
+      else if (st.status === 'error') dlLabel = canResume ? '继续下载' : '重试下载';
+      dlBtn.innerHTML = '<svg class="ic"><use href="#i-download"/></svg>' + dlLabel;
 
       const instBtn = $('#updInstallBtn');
       instBtn.classList.toggle('hidden', !(st.status === 'downloaded' && st.canInstall));
@@ -788,14 +803,21 @@
       let hintText = '';
       if (st.status === 'downloaded') {
         if (st.autoInstallPending) hintText = '安装包已校验，正在等待自动安装并重启应用…';
+        else if (st.autoInstallDeferred) hintText = '检测到当前文件有未保存修改，已暂缓自动安装；保存后点击「立即安装并重启」完成更新。';
         else if (st.canInstall) hintText = '安装包已下载并校验通过，安装完成后会自动重新打开星阅。';
         else if (st.platform === 'win32') hintText = '当前是绿色版或未通过安装程序安装，无法静默覆盖；点击「运行安装程序」手动完成更新。';
         else hintText = '当前系统不支持自动安装更新，请在 Windows 安装版中使用，或前往发布页面下载。';
+      } else if (st.status === 'paused') {
+        hintText = canResume ? '已保留下载进度（' + Math.round(rs.percent) + '%），点击「继续下载」会从断点继续。' : '已暂停下载，点击「继续下载」重新开始。';
       } else if (st.status === 'error' && st.asset) {
-        hintText = '下载失败时会自动尝试其他镜像源，也可以点击「重试下载」。';
+        hintText = canResume
+          ? '已保留下载进度（' + Math.round(rs.percent) + '%），点击「继续下载」会从断点续传；多次失败时，可点击「打开发布页面」用浏览器下载。'
+          : '已自动尝试所有可用下载源，仍未完成；可点击「重试下载」，或点击「打开发布页面」用浏览器下载。';
+      } else if (st.status === 'available' && canResume) {
+        hintText = '发现上次未完成的下载（已保存 ' + Math.round(rs.percent) + '%），开始后会从断点续传。';
       }
       hint.textContent = hintText;
-      hint.className = 'upd-hint' + (st.status === 'error' && st.asset ? ' err' : '') + (hintText ? '' : ' hidden');
+      hint.className = 'upd-hint' + ((st.status === 'error' || st.status === 'paused') && st.asset ? ' err' : '') + (hintText ? '' : ' hidden');
     }
 
     // 开关
@@ -815,7 +837,8 @@
       if (st.status === 'downloaded' && prevStatus !== 'downloaded') toastApp('新版本 v' + (st.latestVersion || '') + ' 已下载并校验通过');
       if (st.status === 'installing' && prevStatus !== 'installing') toastApp('正在安装新版本并重启…');
       if (st.status === 'up-to-date' && UPD.manual) toastApp('已是最新版本');
-      if (st.status === 'error' && UPD.manual) toastApp(st.error || '检查更新失败');
+      if (st.status === 'error' && prevStatus === 'downloading') toastApp(st.asset ? '更新包下载失败，已保留下载进度，可在「设置与更新」中继续下载' : (st.error || '更新失败'));
+      else if (st.status === 'error' && UPD.manual) toastApp(st.error || '检查更新失败');
     }
     if (UPD.manual && st.status !== 'checking') UPD.manual = false;
   }
@@ -841,6 +864,7 @@
       try { omni.update.check(); } catch (e) {}
     });
     $('#updDownloadBtn').addEventListener('click', function () { try { omni.update.download(); } catch (e) {} });
+    $('#updCancelBtn').addEventListener('click', function () { try { omni.update.cancel(); } catch (e) {} });
     $('#updInstallBtn').addEventListener('click', function () {
       Promise.resolve(omni.update.install()).then(function (r) { if (r && r.ok === false) toastApp(r.error || '无法安装更新'); }).catch(function () { toastApp('无法安装更新'); });
     });

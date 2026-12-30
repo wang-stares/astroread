@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.6.0 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.7.0 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.6.0 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.7.0 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.6.0) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.7.0) 下载：
 
-- **`AstroRead-0.6.0-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.6.0-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.6.0-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.7.0-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.7.0-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.7.0-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -50,7 +50,12 @@
   - **PPTX**：可在「编辑文字」视图逐页直接修改所有幻灯片文字并写回原 PPTX，版式、图片、表格结构保持不变；`.ppt` 旧格式仍为只读文字提取
   - **压缩包**：打开 ZIP / 7Z / TAR.GZ 等后，点击任意非加密条目即可在应用内直接预览图片、Markdown、文本、代码、PDF、音视频等；顶部提供「返回压缩包」导航，压缩包内文件为只读预览
   - **安全保护**：支持 Ctrl / Cmd + S 保存；切换文件、切换文件夹、返回首页、历史前进/后退时会弹出未保存确认框，可选择「保存并继续」「不保存」或「取消」，关闭窗口时也会提示未保存修改；超过 8MB 或读取时被截断的文本文件、压缩包内文件保持只读
-- **版本更新**：启动时自动检查更新（可关闭），发现新版本后从国内镜像源加速下载、失败自动切换官方源，并通过 SHA-256 校验；支持自动安装并重启，也可关闭自动下载/自动安装或手动检查；应用内「设置与更新」展示更新公告、进度与速度
+- **版本更新（v0.7.0 重做下载可靠性）**：
+  - **不会卡在单一源**：并行查询 GitHub 原始清单、jsDelivr 与多个国内镜像，基于版本号选最新结果；下载前探测各源可用性与速度，自动跳过返回网页、超时或 5xx 的坏源，失败时自动切换并重试
+  - **断点续传与暂停**：支持 HTTP Range 断点续传，同一源重试或切换到另一个镜像都能接着已下载的进度继续；支持「暂停下载」「继续下载」，退出应用后下次启动仍可从已保存的 `.part` 续传
+  - **完整性保护**：下载完成校验文件大小与 SHA-256，损坏的分段文件会被清除并重下；只有校验通过的安装包才会进入安装流程
+  - **自动安装更稳**：检测到当前有未保存文件时暂缓自动安装，避免突然退出丢改动；静默安装失败会自动重新打开旧版本并写入 `updates/install.log`；绿色版仍提供「运行安装程序」一键手动更新
+  - **状态更清楚**：启动自动检查失败后自动退避重试最多 2 次；「设置与更新」展示当前下载源、已下载大小、速度、暂停/失败后的已保存进度与明确错误原因；失败或暂停时支持一键继续下载，也可直接打开发布页面用浏览器下载
 - **体验**：支持从 Windows 资源管理器 / 命令行直接打开文件或文件夹（已运行时复用窗口并立即切换预览）；无边框自绘标题栏、左侧胶囊导航轨、墨纸设计语言、深/浅双主题、网格/列表视图、筛选排序、多选打开、拖放、右键菜单、全屏灯箱、预览历史前进后退
 
 ## 目录结构
@@ -58,7 +63,7 @@
 ```
 src/main/main.js        Electron 主进程（窗口、文件读取、编码检测、7za 压缩包、IPC）
 src/main/preload.js     contextBridge 暴露 window.omni
-src/main/updater.js     版本更新（GitHub Release / 更新清单、镜像探测下载、SHA-256 校验、静默安装）
+src/main/updater.js     版本更新（多源清单 / 镜像探测 / 断点续传 / 自动重试 / SHA-256 校验 / 静默安装）
 src/shared/kinds.js     扩展名 → 类型识别（主进程与渲染进程共用）
 src/renderer/index.html 界面骨架 + UMD 库脚本
 src/renderer/styles.css + extra-langs.css  深/浅双主题样式
@@ -71,6 +76,7 @@ scripts/pack-win.js     打包 Windows 64 位绿色版（@electron/packager + re
 scripts/installer.nsi   NSIS 安装程序脚本（按用户安装、快捷方式、卸载项）
 scripts/pack-installer.js 用 makensis 把绿色版封装为 Setup.exe（需先运行 pack-win）
 scripts/make-update-manifest.js 生成更新清单（dist、上级目录与 update/AstroRead-update.json 静态 feed）
+scripts/test-updater.js  本地模拟更新服务器：断点续传、切源、暂停恢复、坏源与校验失败集成测试
 ```
 
 ## 开发与测试
@@ -101,11 +107,14 @@ npm run pack:installer
 # 一次生成绿色版 + 安装程序
 npm run pack:all
 
+# 更新器集成测试（本地模拟断线、镜像切换、暂停续传、校验失败等）
+node scripts/test-updater.js
+
 # 生成应用内更新清单（参数为发布公告 Markdown 文件）
 npm run pack:manifest -- /path/to/release-notes.md
 ```
 
-发布时把 `update/AstroRead-update.json` 提交并推送到 main，再把 `dist/AstroRead-update.json` 作为附件一并上传到 Release。应用首选 `https://raw.githubusercontent.com/wang-stares/astroread/main/update/AstroRead-update.json` 及其国内镜像检查更新（全部为 Pre-release 时也可用），GitHub API 列表作为备用。
+发布时把 `update/AstroRead-update.json` 提交并推送到 main，再把 `dist/AstroRead-update.json` 作为附件一并上传到 Release。应用并行查询 `https://raw.githubusercontent.com/wang-stares/astroread/main/update/AstroRead-update.json`、jsDelivr CDN、国内镜像与 GitHub API 列表（全部为 Pre-release 时也可用），取版本号最新的成功结果。
 
 Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3），若工具链放在自定义目录，可设置 `NSISDIR` 指向包含 `Stubs` 与 `Include` 的目录。生成的 `AstroRead-<版本>-Windows-x64-Setup.exe` 会同时复制到项目上级目录。
 
