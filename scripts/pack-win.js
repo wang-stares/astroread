@@ -34,6 +34,8 @@ const IGNORE = [
   /^\/node_modules\/dompurify\/(?!dist(\/purify\.min\.js)?$)/,
   /^\/node_modules\/jszip\/(?!dist(\/jszip\.min\.js)?$)/,
   /^\/node_modules\/utif\/(?!UTIF\.js$)/,
+  /^\/node_modules\/turndown\/(?!dist(\/turndown\.js)?$)/,
+  /^\/node_modules\/turndown-plugin-gfm\/(?!dist(\/turndown-plugin-gfm\.js)?$)/,
   /\.map$/,
   /\.d\.ts$/,
   /\.tsbuildinfo$/,
@@ -63,7 +65,7 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
         · iPhone 实况照片 Live Photo（同名 .HEIC / .JPG + .MOV），图片左上角出现「实况照片」按钮，可直接播放
         · Android 动态照片（JPEG 末尾内嵌 MP4），自动识别并显示「动态照片」按钮，可直接播放
 · 影音：MP4、MOV、WebM、MKV、AVI、M4V、3GP 等视频；MP3、WAV、FLAC、AAC、M4A、OGG 等音频（带封面显示）
-· 压缩包：ZIP 与 Android APK（查看内含文件与图标）；RAR、7Z、TAR、GZ、BZ2、XZ、ZSTD、CAB、ISO 等
+· 压缩包：ZIP 与 Android APK（查看内含文件与图标，点击条目直接预览）；RAR、7Z、TAR、GZ、BZ2、XZ、ZSTD、CAB、ISO 等
         由内置 7za 组件列出压缩包内容；.tar.gz / .tar.bz2 / .tar.xz 会自动展开列出内部文件
 · 其他：字体（TTF / OTF / TTC / WOFF / WOFF2，直接预览字形）、Windows 程序（PE 头信息）、
         iOS / macOS Pages · Numbers · Keynote（提取可读文字与文件信息）、未知二进制十六进制查看
@@ -77,6 +79,19 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
 · 右键文件可「打开文件位置」「用系统默认程序打开」。
 · 预览区右上角的按钮：上一个 / 下一个、在资源管理器中显示、用系统默认程序打开。
 
+【右侧可交互工作区（v0.5.0 新增）】
+· TXT / 代码：直接在右侧编辑，保留原编码（UTF-8 / UTF-8 BOM / UTF-16 / GB18030 / Big5 等）和换行符（CRLF / LF），
+  点「保存」或 Ctrl + S 写回原文件；点「阅读视图」切回只读排版，再点「编辑」继续修改。
+· Markdown：默认所见即所得，直接像写文档一样修改标题、正文、表格、任务列表与代码块；工具栏可加粗、斜体、
+  二级标题、引用、列表、插入链接、图片、分割线；点「源码」切到 Markdown 源码模式编辑，「所见即所得」切回。
+· HTML：默认在沙箱 iframe 内互动预览（按钮、脚本、表单可用，相对图片等资源自动加载）；
+  点「源码」修改并保存，点「互动预览」查看效果，点「刷新预览」重新载入。
+· PPTX：点「编辑文字」逐页修改文字，保存后写回原 PPTX，版式、图片、表格结构保持不变；旧版 .ppt 仅支持阅读。
+· 压缩包：打开压缩包后，点击列表里任意未加密文件（图片、Markdown、TXT、PDF、音视频等）即可直接打开预览；
+  顶部点「返回压缩包」回到列表。压缩包内文件为只读预览，不会修改原压缩包。
+· 未保存保护：有未保存修改时切换文件 / 文件夹或关闭窗口会提示；可选择保存后继续。
+  超过 8MB 或被截断的文本、压缩包内文件以及只读格式保持只读。
+
 【小提示】
 · iPhone 实况照片需要文件名相同的 .MOV（如 IMG_2048.HEIC + IMG_2048.MOV，或 IMG_2048.JPG + IMG_2048.MOV）；
   若电脑缺少 HEVC 解码器，会保留静态画面并提示，可用系统播放器打开视频部分。
@@ -84,6 +99,8 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
 · OFD 会渲染页面中的文字与图片；复杂矢量路径（如部分电子发票的表格线）暂不绘制。
 · 遇到内置内核无法解码的视频 / 音频编码（如部分 AVI、WMV、RMVB、HEVC），会给出「用系统播放器打开」的入口；
   加密的 ZIP / RAR / 7Z 压缩包只提示加密，不会尝试破解。
+· Markdown 从所见即所得保存时会规范化列表空格、空行等；图片与本地链接保持原始相对路径。
+· PPTX 仅支持文字编辑，不提供版式 / 图片 / 动画编辑；HTML 预览运行在隔离沙箱中，不能访问应用本身。
 · 所有文件的解析都在本机完成，不会上传任何文件；最近打开记录只保存在本机。
 `;
 

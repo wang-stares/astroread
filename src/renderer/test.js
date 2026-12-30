@@ -60,7 +60,8 @@
 
   async function inspect(name, idx) {
     const body = $('#pvBody');
-    const txt = ((body && body.innerText) || '').replace(/\s+/g, ' ').trim();
+    const ta = body && body.querySelector('textarea.edit-ta');
+    const txt = (((body && body.innerText) || '') + ' ' + (ta ? ta.value : '')).replace(/\s+/g, ' ').trim();
     const loading = !!(body && body.querySelector('.veil'));
     const failed = txt.indexOf('解析失败') >= 0;
     const empty = !!(body && body.children.length === 0);
@@ -109,7 +110,7 @@
     {
       const imgs = Array.prototype.slice.call(document.querySelectorAll('#pvBody img'));
       log('MD_IMGS ' + JSON.stringify(imgs.map(function (im) { return { src: (im.getAttribute('src') || '').slice(0, 40), w: im.naturalWidth, h: im.naturalHeight }; })));
-      const sc = document.querySelector('#pvBody .pv-scroll'); if (sc) sc.scrollTop = sc.scrollHeight;
+      const sc = document.querySelector('#pvBody .md-wys-wrap, #pvBody .pv-scroll'); if (sc) sc.scrollTop = sc.scrollHeight;
       await wait(500);
       await shot('x01-md-bottom');
     }

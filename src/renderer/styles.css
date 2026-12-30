@@ -1292,3 +1292,77 @@ html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .24); }
   .upd-modal { padding: 14px; }
   .upd-notes { max-height: 160px; }
 }
+
+/* ====================== 可交互编辑 / 压缩包内预览 / PPT 文字编辑 ====================== */
+.edit-strip { row-gap: 6px; }
+.edit-strip .strip-spacer { min-width: 8px; }
+.edit-dirty { font-size: 11px; font-weight: 650; color: var(--warn); white-space: nowrap; }
+.save-btn { border-color: var(--accent-line) !important; color: var(--accent-text) !important; background: var(--accent-soft) !important; }
+.save-btn:disabled { opacity: .42; cursor: default; filter: grayscale(.4); }
+.edit-seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 999px; background: var(--surface-soft); border: 1px solid var(--line); }
+.edit-seg .mini-btn { border-color: transparent; background: transparent; height: 23px; padding: 0 9px; font-size: 11px; }
+.edit-seg .mini-btn.on { background: var(--seg-active-bg); border-color: var(--line); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.md-tools { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.tool-btn {
+  height: 25px; min-width: 26px; padding: 0 8px; border-radius: 7px; border: 1px solid transparent;
+  background: transparent; color: var(--text2); font-size: 11.5px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; white-space: nowrap;
+}
+.tool-btn:hover { color: var(--text); background: var(--surface-hover); border-color: var(--line); }
+.tool-btn b { font-weight: 800; }
+.tool-btn i { font-style: italic; font-family: Georgia, serif; font-size: 13px; }
+.edit-shell { flex: 1; min-height: 0; overflow: hidden; display: flex; background: var(--surface-soft); }
+.tx-edit-host { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.edit-ta {
+  width: 100%; flex: 1; min-height: 0; resize: none; border: none; outline: none;
+  padding: 18px 24px 48px; background: var(--surface-soft); color: var(--text);
+  font-family: var(--mono); font-size: 13.5px; line-height: 1.75; tab-size: 2;
+  white-space: pre; overflow: auto;
+}
+.edit-ta::selection { background: var(--accent-soft); }
+.md-edit-shell { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.md-wys-wrap { flex: 1; min-height: 0; overflow: auto; }
+.md-wys { min-height: 100%; outline: none; padding-bottom: 96px; user-select: text; white-space: normal; }
+.md-wys:focus { background: color-mix(in srgb, var(--accent) 2.5%, transparent); }
+.md-wys:empty:before { content: attr(data-placeholder); color: var(--text3); pointer-events: none; }
+.md-wys img { cursor: default; }
+.md-wys img.md-img-missing { display: inline-block; padding: 8px 12px; border: 1px dashed var(--line-strong); border-radius: 8px; font-size: 12px; color: var(--text3); }
+.md-src { height: 100%; padding: 20px 26px 60px; white-space: pre; }
+.html-edit-shell { flex: 1; min-height: 0; overflow: hidden; display: flex; background: var(--surface-soft); }
+.html-frame { flex: none; width: calc(100% - 32px); height: calc(100% - 36px); margin: 14px 16px 22px; border: 1px solid var(--line); border-radius: 14px; background: #fff; min-height: 0; box-shadow: var(--paper-shadow); }
+.html-src { height: 100%; padding: 20px 26px 60px; }
+.arc-open-nav {
+  flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px;
+  border-bottom: 1px solid var(--line); background: var(--surface-soft); min-width: 0;
+}
+.arc-open-path { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arc-open-ro { flex: none; font-size: 10.5px; color: var(--text3); background: var(--surface); border: 1px solid var(--line); padding: 2px 8px; border-radius: 999px; }
+.arc-open-host { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.arc-open-host > .pv-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.arch-row.clickable { cursor: pointer; transition: background .12s; }
+.arch-row.clickable:hover, .arch-row.clickable:focus-visible { background: var(--accent-softer); outline: none; }
+.arch-row.clickable.loading { opacity: .55; pointer-events: none; }
+.arch-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.arch-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arch-go { margin-left: auto; flex: none; font-size: 11px; color: var(--text3); opacity: 0; transition: opacity .12s, color .12s; }
+.arch-row.clickable:hover .arch-go, .arch-row.clickable:focus-visible .arch-go { opacity: 1; color: var(--accent-text); }
+.pptx-pane { flex: 1; min-height: 0; overflow: auto; padding: 20px 22px 46px; display: flex; flex-direction: column; align-items: center; background: var(--surface-soft); }
+.pptx-pane[data-ppt-edit] { align-items: stretch; }
+.pptx-edit-card { width: min(880px, 100%); margin: 0 auto; padding-bottom: 40px; }
+.pptx-edit-note { font-size: 12px; line-height: 1.65; color: var(--text2); background: var(--accent-softer); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; }
+.pptx-edit-cards { display: flex; flex-direction: column; gap: 14px; }
+.pptx-edit-slide { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 14px 16px 16px; box-shadow: var(--shadow-card); }
+.pptx-edit-slide-h { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; font-size: 12px; font-weight: 700; color: var(--text); }
+.pptx-edit-count { font-size: 10.5px; font-weight: 500; color: var(--text3); }
+.pptx-edit-empty { font-size: 12px; color: var(--text3); padding: 6px 0 2px; }
+.ppt-text-input {
+  display: block; width: 100%; min-height: 32px; resize: none; overflow: hidden;
+  margin-top: 8px; padding: 7px 10px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--surface-soft); color: var(--text);
+  font-family: var(--font); font-size: 13px; line-height: 1.55; outline: none;
+}
+.ppt-text-input:focus { border-color: var(--accent-line); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-softer); }
+@media (max-width: 1180px) {
+  .md-tools { order: 10; width: 100%; }
+  .md-tools + .edit-seg { margin-left: auto; }
+}

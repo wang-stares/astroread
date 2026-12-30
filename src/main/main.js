@@ -6,6 +6,7 @@ const fsp = fs.promises;
 const os = require('os');
 const { pathToFileURL, fileURLToPath } = require('url');
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const Kinds = require('../shared/kinds.js');
 const { createUpdater } = require('./updater.js');
 
@@ -337,6 +338,52 @@ async function readText(filePath, opts) {
   return { text: dec.text, encoding: dec.encoding, size: r.size, truncated: r.truncated };
 }
 
+function encodeTextForWrite(text, enc) {
+  enc = String(enc || 'UTF-8');
+  if (enc === 'UTF-8 (BOM)') return Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from(text, 'utf8')]);
+  if (iconv) {
+    if (enc === 'UTF-16 LE') return Buffer.concat([Buffer.from([0xFF, 0xFE]), iconv.encode(text, 'utf16le')]);
+    if (enc === 'UTF-16 BE') return Buffer.concat([Buffer.from([0xFE, 0xFF]), iconv.encode(text, 'utf16be')]);
+    const map = {
+      'GB18030': 'gb18030', 'Big5': 'big5', 'Shift_JIS': 'shift_jis', 'EUC-JP': 'euc-jp', 'EUC-KR': 'euc-kr',
+      'Windows-1252': 'win1252', 'Windows-1251': 'win1251', 'ISO-8859-2': 'iso88592', 'KOI8-R': 'koi8-r'
+    };
+    const k = map[enc];
+    if (k && iconv.encodingExists(k)) return iconv.encode(text, k);
+  }
+  return Buffer.from(text, 'utf8');
+}
+
+async function writeFileAtomic(filePath, data) {
+  const st = await fsp.stat(filePath);
+  if (!st.isFile()) throw new Error('只能保存到普通文件');
+  const dir = path.dirname(filePath);
+  const tmp = path.join(dir, '.' + path.basename(filePath) + '.astroread-' + process.pid + '-' + Date.now() + '.tmp');
+  try {
+    await fsp.writeFile(tmp, data);
+    await fsp.rename(tmp, filePath);
+  } catch (e) {
+    try { await fsp.rm(tmp, { force: true }); } catch (e2) {}
+    throw e;
+  }
+  const st2 = await fsp.stat(filePath);
+  return { ok: true, size: st2.size, mtimeMs: st2.mtimeMs };
+}
+
+async function writeTextFile(filePath, text, opts) {
+  opts = opts || {};
+  if (typeof text !== 'string') throw new Error('文本内容无效');
+  if (Buffer.byteLength(text, 'utf8') > 100 * 1024 * 1024) throw new Error('文本超过 100MB，无法保存');
+  const buf = encodeTextForWrite(text, opts.encoding);
+  return writeFileAtomic(filePath, buf);
+}
+
+async function writeBinaryFile(filePath, data) {
+  if (!data || typeof data.byteLength !== 'number') throw new Error('文件内容无效');
+  if (data.byteLength > 500 * 1024 * 1024) throw new Error('文件超过 500MB，无法保存');
+  return writeFileAtomic(filePath, Buffer.from(data));
+}
+
 async function extractDoc(filePath) {
   if (!WordExtractor) throw new Error('缺少 .doc 解析组件');
   const ex = new WordExtractor();
@@ -549,6 +596,57 @@ async function listArchive7z(filePath) {
   return { ok: true, files: files, format: fmt };
 }
 
+const ARCHIVE_CACHE_DIR = path.join(os.tmpdir(), 'astroread-archive-cache');
+function cleanupArchiveCache() {
+  try { fs.rmSync(ARCHIVE_CACHE_DIR, { recursive: true, force: true }); } catch (e) {}
+}
+
+function extract7zEntryToFile(bin, archivePath, entryName, outPath, maxBytes) {
+  return new Promise(function (resolve) {
+    let child;
+    try { child = spawn(bin, ['e', '-so', '-bd', '--', archivePath, entryName], { windowsHide: true }); }
+    catch (e) { return resolve({ ok: false, error: '无法启动解压组件' }); }
+    let done = false, total = 0, tooBig = false, err = '';
+    const ws = fs.createWriteStream(outPath);
+    const finish = function (v) { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
+    const timer = setTimeout(function () { try { child.kill(); } catch (e) {} try { ws.destroy(); } catch (e) {} finish({ ok: false, error: '解压超时' }); }, 60000);
+    child.stdout.on('data', function (d) {
+      total += d.length;
+      if (total > maxBytes) { tooBig = true; try { child.kill(); } catch (e) {} try { ws.destroy(); } catch (e) {} return; }
+      try { ws.write(d); } catch (e) {}
+    });
+    child.stderr.on('data', function (d) { err += d.toString(); if (err.length > 1000) err = err.slice(-1000); });
+    child.on('error', function (e) { clearTimeout(timer); try { ws.destroy(); } catch (e2) {} finish({ ok: false, error: String((e && e.message) || e) }); });
+    child.on('close', function (code) {
+      if (tooBig) { clearTimeout(timer); try { ws.destroy(); } catch (e) {} return finish({ ok: false, error: '文件超过 300MB，无法直接预览' }); }
+      if (code !== 0) { clearTimeout(timer); try { ws.destroy(); } catch (e) {} return finish({ ok: false, error: (err.trim() || '解压失败') }); }
+      ws.end(function () { finish({ ok: true }); });
+    });
+  });
+}
+
+async function extractArchiveEntry(archivePath, entryName) {
+  if (!entryName || typeof entryName !== 'string' || entryName.indexOf('\0') >= 0) return { ok: false, error: '文件名无效' };
+  const bin = sevenZipPath();
+  if (!bin) return { ok: false, error: '缺少解压组件 7za' };
+  let archStat;
+  try { archStat = await fsp.stat(archivePath); } catch (e) { return { ok: false, error: '找不到压缩包' }; }
+  if (!archStat.isFile()) return { ok: false, error: '不是压缩包文件' };
+  const base = path.basename(entryName.replace(/\\/g, '/')) || 'file';
+  const safeBase = base.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 120) || 'file';
+  const hash = crypto.createHash('sha1').update(archivePath + '|' + entryName + '|' + archStat.size + '|' + archStat.mtimeMs).digest('hex').slice(0, 20);
+  const dir = path.join(ARCHIVE_CACHE_DIR, hash);
+  const outPath = path.join(dir, safeBase);
+  try {
+    await fsp.mkdir(dir, { recursive: true });
+    const existed = await fsp.stat(outPath).then(function (s) { return s.isFile() && s.size >= 0; }).catch(function () { return false; });
+    if (existed) return { ok: true, path: outPath };
+    const r = await extract7zEntryToFile(bin, archivePath, entryName, outPath, 300 * 1024 * 1024);
+    if (!r.ok) { try { await fsp.rm(outPath, { force: true }); } catch (e) {} return { ok: false, error: r.error || '无法从压缩包中提取该文件' }; }
+    return { ok: true, path: outPath };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+}
+
 /* ------------------------------ 外部打开（资源管理器 / 命令行 / 二次启动） ------------------------------ */
 function normalizeOpenPath(raw, cwd) {
   if (!raw || typeof raw !== 'string') return null;
@@ -724,8 +822,11 @@ function registerIpc() {
   ipcMain.handle('fs:stat', async (e, p) => statFile(p));
   ipcMain.handle('fs:readBuffer', async (e, p, opts) => readBuffer(p, opts));
   ipcMain.handle('fs:readText', async (e, p, opts) => readText(p, opts));
+  ipcMain.handle('fs:writeText', async (e, p, text, opts) => writeTextFile(p, text, opts));
+  ipcMain.handle('fs:writeBuffer', async (e, p, data) => writeBinaryFile(p, data));
   ipcMain.handle('fs:extractDoc', async (e, p) => extractDoc(p));
   ipcMain.handle('archive:list', async (e, p) => listArchive7z(p));
+  ipcMain.handle('archive:extract', async (e, archivePath, entryName) => extractArchiveEntry(archivePath, entryName));
   ipcMain.handle('fs:resolveUrl', async (e, base, rel) => resolveUrl(base, rel));
   ipcMain.handle('fs:openPath', async (e, p) => { try { const err = await shell.openPath(p); return err || ''; } catch (err) { return String(err); } });
   ipcMain.handle('fs:showInFolder', async (e, p) => { try { shell.showItemInFolder(p); return true; } catch (err) { return false; } });
@@ -796,6 +897,7 @@ if (!IS_TEST) {
 if (IS_WIN) { try { app.setAppUserModelId('com.astroread.app'); } catch (e) {} }
 
 app.whenReady().then(() => {
+  cleanupArchiveCache();
   loadStore();
   registerIpc();
   if (!IS_TEST) {
