@@ -9,7 +9,7 @@ const { execFileSync, spawn } = require('child_process');
 const REPO = 'wang-stares/astroread';
 const API_LATEST = 'https://api.github.com/repos/' + REPO + '/releases/latest';
 const API_RELEASES = 'https://api.github.com/repos/' + REPO + '/releases?per_page=30';
-const MANIFEST_URL = 'https://github.com/' + REPO + '/releases/latest/download/AstroRead-update.json';
+const MANIFEST_URL = 'https://raw.githubusercontent.com/' + REPO + '/main/update/AstroRead-update.json';
 const RELEASES_URL = 'https://github.com/' + REPO + '/releases';
 const ASSET_PREFIX = 'https://github.com/' + REPO + '/releases/download/';
 const DEFAULT_MIRRORS = [

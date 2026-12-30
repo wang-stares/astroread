@@ -57,7 +57,7 @@ scripts/make_psd.js     用 ag-psd 生成 PSD 样本
 scripts/pack-win.js     打包 Windows 64 位绿色版（@electron/packager + resedit + zip + 内置 7za）
 scripts/installer.nsi   NSIS 安装程序脚本（按用户安装、快捷方式、卸载项）
 scripts/pack-installer.js 用 makensis 把绿色版封装为 Setup.exe（需先运行 pack-win）
-scripts/make-update-manifest.js 生成应用内更新检查用的 dist/AstroRead-update.json 清单
+scripts/make-update-manifest.js 生成更新清单（dist、上级目录与 update/AstroRead-update.json 静态 feed）
 ```
 
 ## 开发与测试
@@ -92,7 +92,7 @@ npm run pack:all
 npm run pack:manifest -- /path/to/release-notes.md
 ```
 
-发布时请把 `dist/AstroRead-update.json` 作为附件一并上传到 Release（`releases/latest/download/AstroRead-update.json` 是应用检查更新的首选地址，GitHub API 作为备用）。
+发布时把 `update/AstroRead-update.json` 提交并推送到 main，再把 `dist/AstroRead-update.json` 作为附件一并上传到 Release。应用首选 `https://raw.githubusercontent.com/wang-stares/astroread/main/update/AstroRead-update.json` 及其国内镜像检查更新（全部为 Pre-release 时也可用），GitHub API 列表作为备用。
 
 Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3），若工具链放在自定义目录，可设置 `NSISDIR` 指向包含 `Stubs` 与 `Include` 的目录。生成的 `AstroRead-<版本>-Windows-x64-Setup.exe` 会同时复制到项目上级目录。
 

@@ -24,11 +24,12 @@ function main() {
   const data = fs.readFileSync(SETUP_PATH);
   const sha = crypto.createHash('sha256').update(data).digest('hex');
   const publishedAt = process.argv[3] || new Date().toISOString();
+  const isPrerelease = String(VERSION).split('.')[0] === '0';
   const manifest = {
     schema: 1,
     version: VERSION,
     tag: TAG,
-    title: `星阅 AstroRead ${TAG}`,
+    title: `星阅 AstroRead ${TAG}${isPrerelease ? '（预览版）' : ''}`,
     publishedAt: publishedAt,
     releaseUrl: `https://github.com/${REPO}/releases/tag/${TAG}`,
     notes: notes,
@@ -43,7 +44,12 @@ function main() {
   fs.writeFileSync(out, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
   const mainOut = path.join(path.resolve(ROOT, '..'), 'AstroRead-update.json');
   fs.copyFileSync(out, mainOut);
+  const feedDir = path.join(ROOT, 'update');
+  fs.mkdirSync(feedDir, { recursive: true });
+  const feedOut = path.join(feedDir, 'AstroRead-update.json');
+  fs.copyFileSync(out, feedOut);
   console.log('[make-update-manifest]', out);
+  console.log('[make-update-manifest]', feedOut);
   console.log('[make-update-manifest]', SETUP_NAME, data.length, 'bytes', sha);
 }
 try { main(); } catch (e) { console.error('[make-update-manifest] 失败:', e.message || e); process.exit(1); }
