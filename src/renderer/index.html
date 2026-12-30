@@ -98,7 +98,6 @@
           <svg class="ic"><use href="#i-sun"/></svg>
         </button>
         <div class="rail-status" data-tip="本地模式 · 文件不会离开电脑"><i></i></div>
-        <div id="recentList" class="hidden"></div>
       </aside>
 
       <!-- 文件浏览 -->
@@ -109,7 +108,18 @@
               <h1 id="browserTitle">文件库</h1>
               <div id="browserSub">从左侧选择一个位置</div>
             </div>
-            <button id="btnRefresh" class="icon-btn" title="刷新 (F5)"><svg class="ic"><use href="#i-refresh"/></svg></button>
+            <div class="bh-actions">
+              <div class="open-wrap">
+                <button id="btnOpenMenu" class="btn ghost sm open-menu-btn" title="打开文件或文件夹" aria-haspopup="menu" aria-expanded="false">
+                  <svg class="ic"><use href="#i-folder-open"/></svg><span>打开</span><svg class="ic chev"><use href="#i-chevron"/></svg>
+                </button>
+                <div id="openMenu" class="pop-menu hidden" role="menu">
+                  <button class="pop-item" data-open="files" role="menuitem"><svg class="ic"><use href="#i-doc"/></svg><span>打开文件…</span><kbd>Ctrl O</kbd></button>
+                  <button class="pop-item" data-open="folder" role="menuitem"><svg class="ic"><use href="#i-folder"/></svg><span>打开文件夹…</span><kbd>Ctrl ⇧ O</kbd></button>
+                </div>
+              </div>
+              <button id="btnRefresh" class="icon-btn" title="刷新 (F5)"><svg class="ic"><use href="#i-refresh"/></svg></button>
+            </div>
           </div>
           <div id="navBar">
             <div class="nav-cap">
@@ -169,7 +179,7 @@
             </div>
             <div class="vsep"></div>
             <button id="pvLocate" class="icon-btn" title="在文件夹中显示"><svg class="ic"><use href="#i-folder-open"/></svg></button>
-            <button id="pvOpenExt" class="btn primary sm" title="用系统默认程序打开"><svg class="ic"><use href="#i-external"/></svg><span>打开</span></button>
+            <button id="pvOpenExt" class="btn ghost sm" title="用系统默认程序打开（不会改变当前预览）"><svg class="ic"><use href="#i-external"/></svg><span>外部打开</span></button>
           </div>
         </div>
         <div id="pvBody"></div>
@@ -205,12 +215,12 @@
           <div class="wc-recent" id="wcRecent"></div>
         </div>
         <div class="wc-stats">
-          <div class="wc-stat"><b>120<em>+</em></b><span>支持格式</span></div>
+          <div class="wc-stat"><b>300<em>+</em></b><span>支持格式</span></div>
           <div class="wc-stat"><b>100<em>%</em></b><span>本地解析</span></div>
           <div class="wc-stat"><b>0</b><span>文件上传</span></div>
         </div>
       </div>
-      <div class="wc-foot">星阅 AstroRead v0.5.0 · Windows 10 / 11 · 本地离线，永不联网上传</div>
+      <div class="wc-foot">星阅 AstroRead v0.6.0 · Windows 10 / 11 · 本地离线，永不联网上传</div>
     </div>
 
     <!-- 拖放蒙层 -->
@@ -301,6 +311,24 @@
       <div class="lb-stage"><img id="lbImg" alt="" draggable="false"></div>
       <button id="lbPrev" class="lb-nav prev"><svg class="ic"><use href="#i-prev"/></svg></button>
       <button id="lbNext" class="lb-nav next"><svg class="ic"><use href="#i-next"/></svg></button>
+    </div>
+
+    <!-- 未保存修改确认 -->
+    <div id="unsavedModal" class="confirm-modal hidden">
+      <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="unsavedTitle" aria-describedby="unsavedMsg">
+        <div class="confirm-head">
+          <div class="confirm-ico"><svg class="ic"><use href="#i-warn"/></svg></div>
+          <div class="confirm-text">
+            <h3 id="unsavedTitle">有未保存的修改</h3>
+            <p id="unsavedMsg">当前文件还有未保存的修改。</p>
+          </div>
+        </div>
+        <div class="confirm-actions">
+          <button id="unsavedCancel" class="btn ghost sm">取消</button>
+          <button id="unsavedDiscard" class="btn ghost sm danger-text">不保存</button>
+          <button id="unsavedSave" class="btn primary sm">保存并继续</button>
+        </div>
+      </div>
     </div>
 
     <!-- 右键菜单 -->

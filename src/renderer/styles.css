@@ -1366,3 +1366,52 @@ html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .24); }
   .md-tools { order: 10; width: 100%; }
   .md-tools + .edit-seg { margin-left: auto; }
 }
+
+/* ====================== 操作入口统一：打开菜单 / 未保存确认 ====================== */
+.bh-actions { display: flex; align-items: center; gap: 6px; flex: none; margin-top: 2px; }
+.btn.ghost.sm { height: 30px; padding: 0 11px; font-size: 12px; gap: 5px; color: var(--text2); }
+.btn.ghost.sm:hover { color: var(--text); }
+.btn.ghost.sm .ic { width: 13px; height: 13px; }
+.open-wrap { position: relative; }
+.open-menu-btn { padding: 0 9px 0 10px; gap: 5px; }
+.open-menu-btn .ic.chev { width: 11px; height: 11px; opacity: .55; margin-left: 1px; }
+.open-menu-btn[aria-expanded="true"] { background: var(--surface-soft); border-color: var(--line-strong); color: var(--text); }
+.pop-menu {
+  position: absolute; top: calc(100% + 7px); right: 0; min-width: 212px; padding: 6px;
+  border-radius: 14px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: var(--shadow-pop); z-index: 90;
+}
+.pop-item {
+  width: 100%; height: 36px; padding: 0 9px; border: none; border-radius: 9px;
+  background: transparent; color: var(--text); font-size: 12.5px; font-weight: 550;
+  display: flex; align-items: center; gap: 9px; text-align: left;
+  transition: background .12s;
+}
+.pop-item:hover { background: var(--surface-hover); }
+.pop-item .ic { width: 15px; height: 15px; color: var(--text2); flex: none; }
+.pop-item span { flex: 1; }
+.pop-item kbd {
+  font-family: inherit; font-size: 10.5px; color: var(--text3);
+  border: 1px solid var(--line); border-radius: 5px; padding: 2px 5px; background: var(--surface-soft);
+}
+.danger-text { color: var(--danger) !important; }
+.danger-text:hover { background: var(--danger-soft) !important; border-color: var(--danger-soft) !important; color: var(--danger) !important; }
+.confirm-modal {
+  position: fixed; inset: 0; z-index: 220; padding: 20px;
+  display: grid; place-items: center; background: rgba(8, 10, 16, .48);
+  backdrop-filter: blur(5px);
+}
+.confirm-dialog {
+  width: min(470px, 100%); padding: 20px 20px 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: var(--shadow-pop);
+}
+.confirm-head { display: flex; align-items: flex-start; gap: 13px; }
+.confirm-ico {
+  width: 40px; height: 40px; border-radius: 12px; flex: none;
+  display: grid; place-items: center; background: var(--warn-soft); color: var(--warn);
+}
+.confirm-ico .ic { width: 20px; height: 20px; }
+.confirm-text h3 { margin: 1px 0 5px; font-size: 15px; font-weight: 760; letter-spacing: -.01em; color: var(--text); }
+.confirm-text p { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--text2); overflow-wrap: anywhere; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }

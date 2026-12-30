@@ -227,6 +227,7 @@
   /* ------------------------- 文本 / 代码 / Markdown / HTML（可交互编辑） ------------------------- */
   const dirtyState = { dirty: false, saver: null };
   P.isDirty = function () { return !!dirtyState.dirty; };
+  P.discardCurrent = function () { dirtyState.dirty = false; dirtyState.saver = null; };
   P.saveCurrent = async function () {
     if (!dirtyState.dirty) return true;
     if (!dirtyState.saver) return true;

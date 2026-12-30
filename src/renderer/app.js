@@ -39,6 +39,37 @@
     try { navigator.clipboard.writeText(p).then(function () { toastApp('已复制路径'); }, function () {}); } catch (e) {}
   }
   function persist(patch) { Object.assign(A.store || (A.store = {}), patch); try { omni.setStore(patch); } catch (e) {} }
+
+  /* ------------------------- 未保存确认（保存 / 不保存 / 取消） ------------------------- */
+  const UNS = { resolver: null };
+  function askUnsaved() {
+    return new Promise(function (resolve) {
+      UNS.resolver = resolve;
+      const name = (A.selectedEntry && A.selectedEntry.name) || '当前文件';
+      $('#unsavedMsg').textContent = '「' + name + '」还有未保存的修改。要先保存吗？';
+      $('#unsavedModal').classList.remove('hidden');
+      try { $('#unsavedSave').focus(); } catch (e) {}
+    });
+  }
+  function closeUnsaved(choice) {
+    if (!UNS.resolver) return;
+    const r = UNS.resolver; UNS.resolver = null;
+    $('#unsavedModal').classList.add('hidden');
+    r(choice);
+  }
+  const OPEN_MENU = { open: false };
+  function closeOpenMenu() {
+    if (!OPEN_MENU.open) return;
+    OPEN_MENU.open = false;
+    $('#openMenu').classList.add('hidden');
+    $('#btnOpenMenu').setAttribute('aria-expanded', 'false');
+  }
+  function toggleOpenMenu(force) {
+    const next = typeof force === 'boolean' ? force : !OPEN_MENU.open;
+    OPEN_MENU.open = next;
+    $('#openMenu').classList.toggle('hidden', !next);
+    $('#btnOpenMenu').setAttribute('aria-expanded', next ? 'true' : 'false');
+  }
   function kindLabel(entry) { const m = K.META[entry.kind]; return (m && m.label) || '文件'; }
   function tileMark(entry) { const m = K.META[entry.kind] || K.META.binary; if ((entry.kind === 'binary' || entry.kind === 'archive') && entry.ext) return entry.ext.slice(0, 4).toUpperCase(); if (entry.kind === 'netpbm' && entry.ext) return entry.ext.toUpperCase(); return m.mark; }
   function tileGrad(entry) { const m = K.META[entry.kind] || K.META.binary; return 'linear-gradient(140deg,' + m.grad[0] + ',' + m.grad[1] + ')'; }
@@ -75,7 +106,6 @@
     places.forEach(function (pl) { host.appendChild(sidebarItem({ icon: pl[2], label: pl[1], path: pl[0] })); });
     const dr = $('#drivesList'); dr.innerHTML = '';
     (p.drives || []).forEach(function (d) { dr.appendChild(sidebarItem({ icon: 'i-drive', label: d.name, path: d.path })); });
-    renderRecent();
   }
   function recentTile(r, cls) {
     const m = K.META[r.kind] || K.META.binary;
@@ -89,23 +119,6 @@
       tile.textContent = ((r.kind === 'binary' || r.kind === 'archive') && r.name && r.name.indexOf('.') > 0) ? r.name.split('.').pop().slice(0, 4).toUpperCase() : (r.kind === 'netpbm' && r.name && r.name.indexOf('.') > 0 ? r.name.split('.').pop().toUpperCase() : m.mark);
     }
     return tile;
-  }
-  function renderRecent() {
-    const list = $('#recentList'); if (!list) return;
-    list.innerHTML = '';
-    const rec = ((A.store && A.store.recentFiles) || []).slice(0, 10);
-    if (!rec.length) { list.innerHTML = '<div class="sb-empty">还没有打开过文件，<br>从上方位置或首页开始吧。</div>'; }
-    rec.forEach(function (r) {
-      const meta = K.META[r.kind] || K.META.binary;
-      const b = document.createElement('button');
-      b.className = 'sb-item sb-recent'; b.dataset.recentPath = r.path; b.title = r.path;
-      b.appendChild(recentTile(r));
-      const txt = document.createElement('span'); txt.className = 'sb-recent-txt';
-      const nm = document.createElement('span'); nm.className = 'sb-label'; nm.textContent = r.name;
-      const sub = document.createElement('span'); sub.className = 'sb-sub'; sub.textContent = (meta.label || '文件');
-      txt.appendChild(nm); txt.appendChild(sub); b.appendChild(txt);
-      list.appendChild(b);
-    });
   }
   function renderWelcomeRecent() {
     const host = $('#wcRecent'); if (!host) return;
@@ -132,7 +145,7 @@
     const rf = ((A.store && A.store.recentFiles) || []).filter(function (x) { return x.path !== entry.path; });
     const next = [item].concat(rf).slice(0, 14);
     persist({ recentFiles: next });
-    renderRecent(); renderWelcomeRecent();
+    renderWelcomeRecent();
   }
 
   /* ------------------------- 列表渲染 ------------------------- */
@@ -318,8 +331,10 @@
     $('#btnRefresh').disabled = !(A.location && A.location.type === 'folder');
   }
   function hideWelcome() { $('#welcome').classList.add('hidden'); }
-  function showWelcome(push) {
-    closeContextMenu();
+  async function showWelcome(push, opts) {
+    opts = opts || {};
+    if (!opts._skipDirty && !(await ensureNoDirty())) return false;
+    closeContextMenu(); closeOpenMenu();
     hideWelcome(); $('#welcome').classList.remove('hidden');
     clearSelection(true);
     A.location = null;
@@ -329,13 +344,19 @@
     if (bt) bt.textContent = '文件库';
     if (bs) bs.textContent = '从左侧选择一个位置';
     if (push) pushHist({ type: 'welcome' });
+    return true;
   }
   async function ensureNoDirty() {
     const P = window.Preview;
     if (!P || !P.isDirty || !P.isDirty()) return true;
-    const ok = window.confirm('当前文件有未保存的修改。\n\n点「确定」保存并继续，点「取消」留在当前文件。');
-    if (!ok) return false;
-    try { return await P.saveCurrent(); } catch (e) { toastApp('保存失败：' + ((e && e.message) || e)); return false; }
+    const choice = await askUnsaved();
+    if (choice === 'cancel') return false;
+    if (choice === 'discard') {
+      if (P.discardCurrent) P.discardCurrent();
+      return true;
+    }
+    try { return !!(await P.saveCurrent()); }
+    catch (e) { toastApp('保存失败：' + ((e && e.message) || e)); return false; }
   }
   async function navigate(dirPath, opts) {
     opts = opts || {};
@@ -363,6 +384,7 @@
   }
   async function setVirtualFiles(paths, opts) {
     opts = opts || {};
+    if (!opts._skipDirty && !(await ensureNoDirty())) return false;
     let entries = [];
     try { entries = await omni.listFiles(paths); } catch (e) { entries = []; }
     entries = entries.filter(function (e) { return e && !e.isDir; });
@@ -380,12 +402,22 @@
     return true;
   }
   async function restoreNav(st) {
-    if (!st || st.type === 'welcome') { showWelcome(); return; }
-    if (st.type === 'folder') { await navigate(st.path, { hist: false }); }
-    else if (st.type === 'files') { await setVirtualFiles(st.paths, { hist: false }); }
+    if (!st || st.type === 'welcome') { await showWelcome(false, { _skipDirty: true }); return; }
+    if (st.type === 'folder') { await navigate(st.path, { hist: false, _skipDirty: true }); }
+    else if (st.type === 'files') { await setVirtualFiles(st.paths, { hist: false, _skipDirty: true }); }
   }
-  function goBack() { if (A.hi <= 0) return; A.hi--; restoreNav(A.hist[A.hi]); updateNavBtns(); }
-  function goForward() { if (A.hi >= A.hist.length - 1) return; A.hi++; restoreNav(A.hist[A.hi]); updateNavBtns(); }
+  async function goBack() {
+    if (A.hi <= 0) return;
+    if (!(await ensureNoDirty())) return;
+    A.hi--; updateNavBtns();
+    await restoreNav(A.hist[A.hi]);
+  }
+  async function goForward() {
+    if (A.hi >= A.hist.length - 1) return;
+    if (!(await ensureNoDirty())) return;
+    A.hi++; updateNavBtns();
+    await restoreNav(A.hist[A.hi]);
+  }
   function refreshCurrent() {
     if (A.location && A.location.type === 'folder') navigate(A.location.path, { hist: false, selectPath: A.selectedPath });
   }
@@ -412,14 +444,22 @@
   async function openPaths(paths) {
     const list = (paths || []).filter(Boolean);
     if (!list.length) return;
-    if (list.length === 1) { openFileInFolder(list[0]); return; }
+    if (list.length === 1) { await openFileInFolder(list[0]); return; }
     const stats = await Promise.all(list.map(function (p) { return omni.stat(p).catch(function () { return null; }); }));
     const dirs = stats.filter(function (s) { return s && s.isDir; });
     const files = stats.filter(function (s) { return s && !s.isDir; });
-    if (dirs.length === 1 && !files.length) { navigate(dirs[0].path); return; }
-    if (files.length === 1 && !dirs.length) { openFileInFolder(files[0].path); return; }
-    if (files.length) setVirtualFiles(files.map(function (f) { return f.path; }));
-    else if (dirs.length) navigate(dirs[0].path);
+    if (dirs.length === 1 && !files.length) { await navigate(dirs[0].path); return; }
+    if (files.length === 1 && !dirs.length) { await openFileInFolder(files[0].path); return; }
+    if (files.length) await setVirtualFiles(files.map(function (f) { return f.path; }));
+    else if (dirs.length) await navigate(dirs[0].path);
+  }
+  async function chooseOpenFiles() {
+    const ps = await omni.openFilesDialog();
+    if (ps && ps.length) await openPaths(ps);
+  }
+  async function chooseOpenFolder() {
+    const p = await omni.openFolderDialog();
+    if (p) await navigate(p);
   }
 
   /* ------------------------- 预览与选中 ------------------------- */
@@ -455,9 +495,9 @@
   function updatePreviewNav() {
     const navFiles = A.filtered.filter(function (e) { return !e.isDir; });
     const idx = navFiles.findIndex(function (e) { return e.path === A.selectedPath; });
-    $('#pvPrev').disabled = !(idx > 0);
-    $('#pvNext').disabled = !(idx >= 0 && idx < navFiles.length - 1);
     const virt = !!(A.selectedEntry && A.selectedEntry._virtual);
+    $('#pvPrev').disabled = virt || !(idx > 0);
+    $('#pvNext').disabled = virt || !(idx >= 0 && idx < navFiles.length - 1);
     $('#pvLocate').disabled = !A.selectedEntry || virt;
     $('#pvOpenExt').disabled = !A.selectedEntry || A.selectedEntry.isDir || virt;
   }
@@ -842,9 +882,25 @@
       applyTheme(t); persist({ theme: t });
     });
     bindUpdateEvents();
+    // 打开菜单（浏览文件时随时可用）
+    $('#btnOpenMenu').addEventListener('click', function (e) { e.stopPropagation(); toggleOpenMenu(); });
+    $('#openMenu').addEventListener('click', function (e) {
+      const b = e.target.closest('[data-open]'); if (!b) return;
+      closeOpenMenu();
+      if (b.dataset.open === 'files') chooseOpenFiles(); else chooseOpenFolder();
+    });
+    document.addEventListener('mousedown', function (e) {
+      if (OPEN_MENU.open && !e.target.closest('.open-wrap')) closeOpenMenu();
+    });
+    // 未保存确认弹窗
+    $('#unsavedSave').addEventListener('click', function () { closeUnsaved('save'); });
+    $('#unsavedDiscard').addEventListener('click', function () { closeUnsaved('discard'); });
+    $('#unsavedCancel').addEventListener('click', function () { closeUnsaved('cancel'); });
+    $('#unsavedModal').addEventListener('mousedown', function (e) { if (e.target === this) closeUnsaved('cancel'); });
     // 侧栏
-    $('#navHome').addEventListener('click', function () { showWelcome(true); });
+    $('#navHome').addEventListener('click', function () { closeOpenMenu(); showWelcome(true); });
     $('#sidebar').addEventListener('click', function (e) {
+      closeOpenMenu();
       const rec = e.target.closest('[data-recent-path]');
       if (rec) { openFileInFolder(rec.dataset.recentPath); return; }
       const it = e.target.closest('.rail-btn[data-path]');
@@ -889,7 +945,7 @@
       const entry = A.filtered.find(function (x) { return x.path === el.dataset.path; }); if (!entry) return;
       if (entry.isDir) navigate(entry.path);
       else if (IMG_KINDS.indexOf(entry.kind) >= 0) openLightbox(entry);
-      else if (K.TEXT_LIKE.indexOf(entry.kind) < 0) omni.openPath(entry.path);
+      // 其它文件单击即可在右侧预览；外部打开请用预览区「外部打开」或右键菜单
     });
     list.addEventListener('contextmenu', function (e) {
       const el = e.target.closest('[data-path]'); if (!el) return;
@@ -906,8 +962,8 @@
     $('#pvLocate').addEventListener('click', function () { if (A.selectedEntry) omni.showInFolder(A.selectedEntry.path); });
     $('#pvOpenExt').addEventListener('click', function () { if (A.selectedEntry) omni.openPath(A.selectedEntry.path); });
     // 欢迎页
-    $('#wcOpenFiles').addEventListener('click', async function () { const ps = await omni.openFilesDialog(); if (ps && ps.length) openPaths(ps); });
-    $('#wcOpenFolder').addEventListener('click', async function () { const p = await omni.openFolderDialog(); if (p) navigate(p); });
+    $('#wcOpenFiles').addEventListener('click', chooseOpenFiles);
+    $('#wcOpenFolder').addEventListener('click', chooseOpenFolder);
     // 拖放
     let dragDepth = 0;
     window.addEventListener('dragenter', function (e) {
@@ -936,9 +992,19 @@
   }
 
   function onKeyDown(e) {
+    if (UNS.resolver) {
+      if (e.key === 'Escape') { closeUnsaved('cancel'); e.preventDefault(); }
+      return;
+    }
     if (UPD.modalOpen) { if (e.key === 'Escape') { closeUpdateModal(); e.preventDefault(); } return; }
+    if (e.key === 'Escape' && OPEN_MENU.open) { closeOpenMenu(); e.preventDefault(); return; }
     const tag = ((e.target && e.target.tagName) || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(e.target && e.target.isContentEditable);
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      if (e.shiftKey) chooseOpenFolder(); else chooseOpenFiles();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       if (window.Preview && window.Preview.saveCurrent) window.Preview.saveCurrent();
