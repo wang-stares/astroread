@@ -1,4 +1,4 @@
-/* 星阅 AstroRead — 版本更新模块（多源检查、断点续传、自动重试、校验、自动安装） */
+/* 星阅 AstroRead — 版本更新模块（多源检查、分块断点续传、智能换源、SHA-256 校验、自动安装） */
 'use strict';
 const path = require('path');
 const fs = require('fs');
@@ -7,26 +7,35 @@ const crypto = require('crypto');
 const { execFileSync, spawn } = require('child_process');
 
 const REPO = 'wang-stares/astroread';
-const API_LATEST = 'https://api.github.com/repos/' + REPO + '/releases/latest';
-const API_RELEASES = 'https://api.github.com/repos/' + REPO + '/releases?per_page=30';
+const API_RELEASES = 'https://api.github.com/repos/' + REPO + '/releases?per_page=5';
 const MANIFEST_URL = 'https://raw.githubusercontent.com/' + REPO + '/main/update/AstroRead-update.json';
+const MANIFEST_GH_URL = 'https://github.com/' + REPO + '/raw/main/update/AstroRead-update.json';
 const MANIFEST_CDNS = [
   'https://fastly.jsdelivr.net/gh/' + REPO + '@main/update/AstroRead-update.json',
   'https://cdn.jsdelivr.net/gh/' + REPO + '@main/update/AstroRead-update.json'
 ];
 const RELEASES_URL = 'https://github.com/' + REPO + '/releases';
 const ASSET_PREFIX = 'https://github.com/' + REPO + '/releases/download/';
+/*
+ * 内置加速线路（2026-12-30 实测筛选）：
+ * ghfast.top / ghproxy.cc / github.moeyy.xyz 已失效，不再保留；
+ * gh-proxy.org、gh-proxy.com、ghproxy.net 可访问 Release 与静态清单，
+ * 其中 gh-proxy.org 在受限网络下更稳定，放在首位，ghproxy.net 仅作为最后的慢速兜底。
+ */
 const DEFAULT_MIRRORS = [
+  'https://gh-proxy.org/',
   'https://gh-proxy.com/',
-  'https://ghproxy.net/',
-  'https://ghfast.top/',
-  'https://github.moeyy.xyz/',
-  'https://ghproxy.cc/'
+  'https://ghproxy.net/'
 ];
+const API_MIRRORS = ['https://gh-proxy.org/', 'https://gh-proxy.com/'];
 const DEFAULT_SETTINGS = { autoCheck: true, autoDownload: true, autoInstall: true };
-const CONNECT_TIMEOUT_MS = 15000;
-const STALL_TIMEOUT_MS = 20000;
-const PROBE_TIMEOUT_MS = 3000;
+const CONNECT_TIMEOUT_MS = 7000;
+const STALL_TIMEOUT_MS = 9000;
+const PROBE_TIMEOUT_MS = 4500;
+const SLOW_WINDOW_MS = 6000;
+const SLOW_MIN_BYTES = 96 * 1024;
+const CHUNK_BYTES = 2 * 1024 * 1024;
+const MAX_FAILURES_PER_SOURCE = 2;
 const AUTO_INSTALL_DELAY_MS = 2600;
 
 function parseVersion(v) {
@@ -85,6 +94,15 @@ function createUpdater(opts) {
   const scheduleSave = opts.scheduleSave || function () {};
   const shell = opts.shell;
   const onStateChange = opts.onStateChange || null;
+  /*
+   * 双网络栈：
+   *  - chromium：Electron net.fetch，走 Chromium 网络栈（系统代理、PAC、系统证书、企业代理）；
+   *  - node：Node 内置 fetch（undici），直连/系统环境变量代理。
+   * 请求时并行竞速，谁先成功用谁，避免 Windows 上某种网络配置下全部 fetch failed。
+   */
+  const transports = [];
+  if (typeof opts.netFetch === 'function') transports.push({ name: 'chromium', fn: opts.netFetch });
+  transports.push({ name: 'node', fn: function (url, init) { return fetch(url, init); } });
   const log = function () {
     try { (opts.logger || console.log).apply(null, ['[updater]'].concat(Array.prototype.slice.call(arguments))); } catch (e) {}
   };
@@ -104,13 +122,15 @@ function createUpdater(opts) {
     lastCheckedAt: null,
     downloadedFile: null,
     autoInstallPending: false,
-    autoInstallDeferred: false
+    autoInstallDeferred: false,
+    fromCache: false
   };
   let checkPromise = null;
   let downloadPromise = null;
   let installTimer = null;
   let activeJob = null;
   let preferredPrefix = null;
+  let extraMirrors = [];
   let installedCache = null;
   let broadcastTimer = null;
   const badSources = new Map(); // prefix -> 冷却截止时间（同一次运行内不再优先尝试）
@@ -120,7 +140,17 @@ function createUpdater(opts) {
     if (Object.prototype.hasOwnProperty.call(process.env, 'ASTRO_UPDATE_MIRROR_PREFIXES')) {
       return String(process.env.ASTRO_UPDATE_MIRROR_PREFIXES || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     }
-    return DEFAULT_MIRRORS.slice();
+    const out = [];
+    const seen = new Set();
+    extraMirrors.concat(DEFAULT_MIRRORS).forEach(function (p) {
+      const v = String(p || '').trim();
+      if (!/^https:\/\/[^/]+\//i.test(v)) return;
+      const norm = v.endsWith('/') ? v : v + '/';
+      if (seen.has(norm)) return;
+      seen.add(norm);
+      out.push(norm);
+    });
+    return out.length ? out : DEFAULT_MIRRORS.slice();
   }
 
   function getSettings() {
@@ -168,6 +198,7 @@ function createUpdater(opts) {
       lastCheckedAt: state.lastCheckedAt,
       autoInstallPending: state.autoInstallPending,
       autoInstallDeferred: state.autoInstallDeferred,
+      fromCache: !!state.fromCache,
       settings: getSettings()
     };
   }
@@ -185,16 +216,61 @@ function createUpdater(opts) {
   }
 
   /* ---------------------------- 检查更新与清单 ---------------------------- */
-  async function fetchJson(url, timeoutMs, headers) {
+  function fetchJsonWithTransport(transport, url, timeoutMs, headers, cancelSignal) {
     const h = Object.assign({
       'User-Agent': 'AstroRead/' + app.getVersion(),
       'Accept': 'application/json',
       'Cache-Control': 'no-cache'
     }, headers || {});
-    const res = await fetch(url, { headers: h, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs || 7000) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const text = await res.text();
-    try { return JSON.parse(text); } catch (e) { throw new Error('返回内容不是有效的 JSON'); }
+    const local = new AbortController();
+    let timer = null;
+    let signal = local.signal;
+    if (cancelSignal) {
+      try { signal = AbortSignal.any([cancelSignal, local.signal]); } catch (e) { signal = local.signal; }
+    }
+    timer = setTimeout(function () { try { local.abort(); } catch (e) {} }, timeoutMs || 4500);
+    return Promise.resolve().then(function () {
+      return transport.fn(url, { headers: h, redirect: 'follow', signal: signal });
+    }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    }).then(function (text) {
+      try { return JSON.parse(text); } catch (e) { throw new Error('返回内容不是有效的 JSON'); }
+    }).finally(function () { clearTimeout(timer); });
+  }
+
+  /* 双网络栈并行请求同一份 JSON；任一通道成功就返回并取消另一通道。 */
+  function fetchJson(url, timeoutMs, headers) {
+    if (transports.length === 1) return fetchJsonWithTransport(transports[0], url, timeoutMs, headers, null);
+    return new Promise(function (resolve, reject) {
+      const controllers = [];
+      const errors = [];
+      let pending = transports.length;
+      let done = false;
+      transports.forEach(function (t) {
+        const ctl = new AbortController();
+        controllers.push(ctl);
+        fetchJsonWithTransport(t, url, timeoutMs, headers, ctl.signal).then(function (j) {
+          if (done) return;
+          done = true;
+          controllers.forEach(function (c) { try { c.abort(); } catch (e) {} });
+          resolve(j);
+        }, function (e) {
+          if (done) return;
+          errors.push(e);
+          pending--;
+          if (pending <= 0) {
+            done = true;
+            const parts = [];
+            errors.forEach(function (er) {
+              const msg = errText(er);
+              if (msg && parts.indexOf(msg) < 0) parts.push(msg);
+            });
+            reject(new Error('网络请求失败' + (parts.length ? '（' + parts.slice(0, 2).join('；') + '）' : '')));
+          }
+        });
+      });
+    });
   }
 
   function allowedAssetUrl(u) {
@@ -202,6 +278,19 @@ function createUpdater(opts) {
     if (u.indexOf(ASSET_PREFIX) === 0) return true;
     if (/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(u)) return true; // 仅用于本地测试/自建源
     return false;
+  }
+
+  function normalizeMirrors(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const item of raw) {
+      const v = String(item || '').trim();
+      if (!/^(https:\/\/[^/\s]+|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?)\//i.test(v)) continue;
+      const norm = v.endsWith('/') ? v : v + '/';
+      if (out.indexOf(norm) < 0) out.push(norm);
+      if (out.length >= 6) break;
+    }
+    return out;
   }
 
   function infoFromApi(j) {
@@ -241,12 +330,12 @@ function createUpdater(opts) {
       publishedAt: j.publishedAt || null,
       releaseUrl: /^https:\/\/github\.com\/wang-stares\/astroread\//i.test(j.releaseUrl || '') ? j.releaseUrl : (RELEASES_URL + '/tag/' + tag),
       notes: j.notes || '',
-      asset: { name: a.name, url: a.url, size: Number(a.size) || 0, sha256: sha }
+      asset: { name: a.name, url: a.url, size: Number(a.size) || 0, sha256: sha },
+      mirrors: normalizeMirrors(j.mirrors)
     };
   }
 
-  async function fetchLatestFromReleaseList() {
-    const list = await fetchJson(process.env.ASTRO_UPDATE_API_LIST || API_RELEASES, 5000, { 'Accept': 'application/vnd.github+json' });
+  function infoFromReleaseList(list) {
     if (!Array.isArray(list)) throw new Error('Release 列表无效');
     const items = [];
     for (const r of list) {
@@ -262,14 +351,37 @@ function createUpdater(opts) {
   }
 
   function manifestEndpoints() {
-    const out = [{ url: MANIFEST_URL, prefix: null }];
-    for (const u of MANIFEST_CDNS) out.push({ url: u, prefix: null });
-    for (const p of mirrors()) out.push({ url: p + MANIFEST_URL, prefix: p });
+    const out = [
+      { url: MANIFEST_URL, prefix: null, label: 'GitHub 原始清单', fresh: true },
+      { url: MANIFEST_GH_URL, prefix: null, label: 'GitHub 页面清单', fresh: true }
+    ];
+    const seen = new Set(out.map(function (e) { return e.url; }));
+    function add(url, prefix, label, fresh) {
+      if (seen.has(url)) return;
+      seen.add(url);
+      out.push({ url: url, prefix: prefix || null, label: label, fresh: !!fresh });
+    }
+    for (const p of mirrors()) {
+      // 镜像同时支持 raw.githubusercontent.com 与 github.com/raw 两种原始地址，任一可用即可
+      add(p + MANIFEST_URL, p, hostOf(p) + ' 清单', true);
+      add(p + MANIFEST_GH_URL, p, hostOf(p) + ' 页面清单', true);
+    }
+    for (const u of MANIFEST_CDNS) add(u, null, 'jsDelivr 静态清单（可能滞后）', false);
     return out;
   }
 
-  /* 并行请求所有更新源；只要有一个源先返回，再等最多 1 秒收齐其他源，取版本号最高且信息完整的结果，避免慢源或缓存旧清单覆盖新版本。 */
-  function pickBestInfo(tasks, overallMs) {
+  function apiEndpoints() {
+    const out = [{ url: API_RELEASES, prefix: null, label: 'GitHub API' }];
+    for (const p of API_MIRRORS) out.push({ url: p + API_RELEASES, prefix: null, label: hostOf(p) + ' API' });
+    return out;
+  }
+
+  /*
+   * 并行请求所有更新源，取版本号最高且信息完整的结果。
+   * 只有“新鲜源”（raw / github / 镜像 / API）或“比当前版本更新”的结果才允许提前收尾；
+   * 如果先回来的只是 jsDelivr 旧缓存（版本 <= 当前版本），会继续等待新鲜源，避免把旧缓存误判成最新版。
+   */
+  function pickBestInfo(tasks, overallMs, graceMs, currentVersion) {
     return new Promise(function (resolve, reject) {
       let pending = tasks.length;
       let best = null;
@@ -281,13 +393,18 @@ function createUpdater(opts) {
         if (finished) return;
         finished = true;
         clearTimeout(graceTimer); clearTimeout(hardTimer);
-        if (best) resolve(best);
-        else {
+        if (best) {
+          if (!best.fresh && compareVersion(best.info.version, currentVersion || '0.0.0') < 0) {
+            reject(new Error('更新源暂时只返回了旧版本缓存'));
+            return;
+          }
+          resolve(best);
+        } else {
           const parts = [];
           for (const e of errors) {
             const msg = errText(e);
             if (msg && parts.indexOf(msg) < 0) parts.push(msg);
-            if (parts.length >= 2) break;
+            if (parts.length >= 3) break;
           }
           reject(new Error('无法连接更新服务' + (parts.length ? '（' + parts.join('；') + '）' : '')));
         }
@@ -296,16 +413,22 @@ function createUpdater(opts) {
         if (!cur) return true;
         const c = compareVersion(cand.info.version, cur.info.version);
         if (c !== 0) return c > 0;
+        if (!!cand.fresh !== !!cur.fresh) return !!cand.fresh;
         const cs = !!(cand.info.asset && cand.info.asset.sha256);
         const us = !!(cur.info.asset && cur.info.asset.sha256);
         if (cs !== us) return cs;
         return String(cand.info.publishedAt || '') > String(cur.info.publishedAt || '');
       }
-      hardTimer = setTimeout(finish, overallMs || 7000);
+      function acceptable(cand) {
+        if (!cand) return false;
+        if (cand.fresh) return true;
+        return isNewerVersion(cand.info.version, currentVersion || '0.0.0');
+      }
+      hardTimer = setTimeout(finish, overallMs || 6000);
       tasks.forEach(function (task) {
         Promise.resolve(task).then(function (x) {
           if (x && x.info && better(x, best)) best = x;
-          if (best && !graceTimer) graceTimer = setTimeout(finish, 1000);
+          if (acceptable(best) && !graceTimer) graceTimer = setTimeout(finish, graceMs || 600);
         }, function (e) {
           errors.push(e || new Error('更新源无响应'));
         }).then(function () {
@@ -316,33 +439,82 @@ function createUpdater(opts) {
     });
   }
 
+  function cacheFile() { return path.join(updatesDir(), 'latest-info-cache.json'); }
+  function builtinManifestFile() { return path.join(__dirname, '..', '..', 'update', 'AstroRead-update.json'); }
+
+  async function saveLatestInfoCache(info) {
+    if (!info) return;
+    try {
+      await fsp.mkdir(updatesDir(), { recursive: true });
+      const body = {
+        savedAt: new Date().toISOString(),
+        info: {
+          version: info.version, tag: info.tag, title: info.title,
+          publishedAt: info.publishedAt, releaseUrl: info.releaseUrl,
+          notes: info.notes, asset: info.asset, mirrors: info.mirrors || extraMirrors
+        }
+      };
+      await fsp.writeFile(cacheFile(), JSON.stringify(body), 'utf8');
+    } catch (e) {}
+  }
+
+  /* 网络完全不可用时读取上次成功结果；没有缓存则读取安装包里内置的清单。 */
+  async function loadLatestInfoCache() {
+    for (const file of [cacheFile(), builtinManifestFile()]) {
+      try {
+        const raw = await fsp.readFile(file, 'utf8');
+        const j = JSON.parse(raw);
+        const info = infoFromManifest(j && j.info ? j.info : j);
+        info.fromCache = true;
+        return info;
+      } catch (e) {}
+    }
+    return null;
+  }
+
   async function fetchLatestInfo() {
     const forcedManifest = process.env.ASTRO_UPDATE_MANIFEST;
     if (forcedManifest) {
       const j = await fetchJson(forcedManifest, 8000);
-      return infoFromManifest(j);
+      const info = infoFromManifest(j);
+      info.fromCache = false;
+      if (info.mirrors && info.mirrors.length) extraMirrors = info.mirrors.slice();
+      await saveLatestInfoCache(info);
+      return info;
     }
     const tasks = [];
     if (!process.env.ASTRO_UPDATE_ONLY_MANIFEST) {
-      tasks.push(fetchJson(process.env.ASTRO_UPDATE_API || API_LATEST, 5000, { 'Accept': 'application/vnd.github+json' })
-        .then(function (j) { return { info: infoFromApi(j), prefix: null, from: 'api' }; }));
-      tasks.push(fetchLatestFromReleaseList().then(function (info) { return { info: info, prefix: null, from: 'api-list' }; }));
+      for (const ep of apiEndpoints()) {
+        tasks.push(fetchJson(ep.url, 4500, { 'Accept': 'application/vnd.github+json' })
+          .then(function (j) { return { info: infoFromReleaseList(j), prefix: null, from: ep.label, fresh: true }; }, function (e) {
+            throw new Error(ep.label + '：' + errText(e));
+          }));
+      }
     }
     for (const ep of manifestEndpoints()) {
-      tasks.push(fetchJson(ep.url, 5500).then(function (j) {
-        return { info: infoFromManifest(j), prefix: ep.prefix, from: 'manifest' };
+      tasks.push(fetchJson(ep.url, 4000).then(function (j) {
+        return { info: infoFromManifest(j), prefix: ep.prefix, from: ep.label, fresh: !!ep.fresh };
+      }, function (e) {
+        throw new Error(ep.label + '：' + errText(e));
       }));
     }
     if (!tasks.length) throw new Error('没有可用的更新源');
-    const winner = await pickBestInfo(tasks, 7000);
+    const winner = await pickBestInfo(tasks, 6000, 600, app.getVersion());
     if (winner.prefix) preferredPrefix = winner.prefix;
-    return winner.info;
+    if (winner.info.mirrors && winner.info.mirrors.length) extraMirrors = winner.info.mirrors.slice();
+    const info = Object.assign({}, winner.info);
+    info.fromCache = !winner.fresh;
+    if (winner.fresh) await saveLatestInfoCache(info);
+    log('check ok:', winner.from || 'manifest', 'v' + info.version, info.fromCache ? '(缓存结果)' : '');
+    return info;
   }
 
   /* ---------------------------- 下载源与探测 ---------------------------- */
   function candidateSources(assetUrl) {
     const list = [];
     const seen = new Set();
+    const u0 = String(assetUrl || '');
+    const mirrorable = u0.indexOf(ASSET_PREFIX) === 0 || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(u0);
     function add(prefix, mirror) {
       const url = (prefix || '') + assetUrl;
       if (seen.has(url)) return;
@@ -354,25 +526,41 @@ function createUpdater(opts) {
         label: mirror ? ('镜像 · ' + hostOf(prefix)) : '官方源 · github.com'
       });
     }
-    if (preferredPrefix) add(preferredPrefix, true);
-    for (const p of mirrors()) add(p, true);
+    if (mirrorable) {
+      if (preferredPrefix) add(preferredPrefix, true);
+      for (const p of mirrors()) add(p, true);
+    }
     add('', false);
     return list;
   }
 
-  async function probeSource(c) {
+  async function probeSourceVia(transport, c, asset, outerSignal) {
     const ctl = new AbortController();
-    const timer = setTimeout(function () { ctl.abort(); }, PROBE_TIMEOUT_MS);
+    const timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, PROBE_TIMEOUT_MS);
+    let signal = ctl.signal;
+    if (outerSignal) {
+      try { signal = AbortSignal.any([outerSignal, ctl.signal]); } catch (e) { signal = ctl.signal; }
+    }
     const t0 = Date.now();
     let reader = null;
     try {
-      const res = await fetch(c.url, {
-        headers: { 'User-Agent': 'AstroRead/' + app.getVersion(), 'Range': 'bytes=0-32767', 'Accept': '*/*' },
-        redirect: 'follow', signal: ctl.signal
+      const res = await transport.fn(c.url, {
+        headers: { 'User-Agent': 'AstroRead/' + app.getVersion(), 'Range': 'bytes=0-32767', 'Accept': '*/*', 'Cache-Control': 'no-cache' },
+        redirect: 'follow', signal: signal
       });
       if (res.status !== 200 && res.status !== 206) throw new Error('HTTP ' + res.status);
       const ct = String(res.headers.get('content-type') || '').toLowerCase();
       if (ct.indexOf('text/html') >= 0) throw new Error('返回了网页');
+      if (res.status === 206) {
+        const cr = String(res.headers.get('content-range') || '');
+        const m = cr.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
+        if (!m || Number(m[1]) !== 0) throw new Error('分段响应无效');
+        const total = m[3] === '*' ? 0 : Number(m[3]);
+        if (total && asset && asset.size && total !== asset.size) throw new Error('远端文件大小与清单不一致');
+      } else {
+        const len = Number(res.headers.get('content-length')) || 0;
+        if (len && asset && asset.size && len !== asset.size) throw new Error('远端文件大小与清单不一致');
+      }
       if (!res.body || !res.body.getReader) throw new Error('无法读取响应');
       reader = res.body.getReader();
       let got = 0, firstByte = -1;
@@ -385,31 +573,67 @@ function createUpdater(opts) {
       }
       if (got <= 0) throw new Error('空响应');
       if (firstByte === 0x3c) throw new Error('返回了 HTML');
+      if (firstByte !== 0x4d) throw new Error('返回内容不是安装包');
       const ms = Math.max(35, Date.now() - t0);
-      return { ok: true, speed: got / ms, ms: ms, range: res.status === 206 };
+      return { ok: true, speed: got / ms, ms: ms, range: res.status === 206, transport: transport };
     } catch (e) {
-      return { ok: false, error: errText(e) };
+      if (outerSignal && outerSignal.aborted) { const ae = new Error('已取消'); ae.name = 'AbortError'; throw ae; }
+      throw e;
     } finally {
       clearTimeout(timer);
       try { if (reader) await reader.cancel(); } catch (e2) {}
     }
   }
 
-  async function rankSources(assetUrl) {
+  /* 同时用 Chromium 网络栈与 Node 网络栈探测同一个源，谁先探测成功就用谁下载。 */
+  async function probeSource(c, asset) {
+    const outer = new AbortController();
+    try {
+      const p = await Promise.any(transports.map(function (t) { return probeSourceVia(t, c, asset, outer.signal); }));
+      try { outer.abort(); } catch (e) {}
+      return p;
+    } catch (e) {
+      const errs = (e && e.errors) || [e];
+      const msg = errText(errs.find(Boolean) || e);
+      return { ok: false, error: msg || '连接失败' };
+    }
+  }
+
+  function rankSources(asset) {
     const now = Date.now();
-    const cands = candidateSources(assetUrl);
-    const results = await Promise.all(cands.map(function (c) {
-      const cool = badSources.get(c.prefix) && badSources.get(c.prefix) > now;
-      return probeSource(c).then(function (p) { return { c: c, p: p, cool: cool }; }, function (e) { return { c: c, p: { ok: false, error: errText(e) }, cool: cool }; });
-    }));
-    const ok = results.filter(function (x) { return x.p.ok; })
-      .sort(function (a, b) {
-        if (!!a.cool !== !!b.cool) return a.cool ? 1 : -1;
-        return b.p.speed - a.p.speed;
-      })
-      .map(function (x) { return Object.assign({}, x.c, { probed: true, probeSpeed: x.p.speed, supportsRange: !!x.p.range }); });
-    const rest = results.filter(function (x) { return !x.p.ok; }).map(function (x) { return x.c; });
-    return { ok: ok, rest: rest };
+    const cands = candidateSources(asset.url);
+    return new Promise(function (resolve) {
+      const results = cands.map(function (c) {
+        const cool = !!(badSources.get(c.prefix) && badSources.get(c.prefix) > now);
+        return { c: c, p: null, cool: cool };
+      });
+      let done = 0, finished = false, graceTimer = null, hardTimer = null;
+      function finish() {
+        if (finished) return;
+        finished = true;
+        clearTimeout(graceTimer); clearTimeout(hardTimer);
+        const ok = results.filter(function (x) { return x.p && x.p.ok; })
+          .sort(function (a, b) {
+            if (!!a.cool !== !!b.cool) return a.cool ? 1 : -1;
+            return b.p.speed - a.p.speed;
+          })
+          .map(function (x) { return Object.assign({}, x.c, { probed: true, probeSpeed: x.p.speed, supportsRange: !!x.p.range, transport: x.p.transport || null }); });
+        const rest = results.filter(function (x) { return !x.p || !x.p.ok; }).map(function (x) { return x.c; });
+        resolve({ ok: ok, rest: rest });
+      }
+      hardTimer = setTimeout(finish, PROBE_TIMEOUT_MS + 250);
+      cands.forEach(function (c, i) {
+        probeSource(c, asset).then(function (p) {
+          results[i].p = p;
+          if (p && p.ok && !graceTimer && !finished) graceTimer = setTimeout(finish, 900);
+        }, function (e) {
+          results[i].p = { ok: false, error: errText(e) };
+        }).then(function () {
+          done++;
+          if (done >= cands.length) finish();
+        });
+      });
+    });
   }
 
   function fallbackFromRest(rest) {
@@ -500,12 +724,19 @@ function createUpdater(opts) {
       return new Error('连接超时或长时间没有数据');
     }
     if (e.name === 'TimeoutError') return new Error('连接超时');
-    if (e.name === 'TypeError' && /fetch failed/i.test(String(e.message || ''))) {
+    const emsg = String(e.message || '');
+    const code = e.cause && e.cause.code;
+    if (/ERR_CERT|CERT_AUTHORITY|SSL_ERROR/i.test(emsg)) {
+      return new Error('下载源证书校验失败');
+    }
+    if (/net::ERR_|ERR_(CONNECTION|NETWORK|PROXY|TIMED_OUT|INTERNET_DISCONNECTED|ADDRESS_UNREACHABLE)/i.test(emsg)) {
+      return new Error('无法连接下载源（' + emsg.slice(0, 60) + '）');
+    }
+    if (e.name === 'TypeError' && /fetch failed/i.test(emsg)) {
       const c = e.cause && (e.cause.code || e.cause.message);
       return new Error('无法连接下载源' + (c ? '（' + String(c) + '）' : ''));
     }
-    const code = e.cause && e.cause.code;
-    if (e.name === 'TypeError' && (/terminated|socket|network/i.test(String(e.message || '')) || code === 'UND_ERR_SOCKET' || code === 'ECONNRESET')) {
+    if (e.name === 'TypeError' && (/terminated|socket|network|closed/i.test(emsg) || code === 'UND_ERR_SOCKET' || code === 'ECONNRESET')) {
       return new Error('网络连接中断');
     }
     return e;
@@ -519,120 +750,136 @@ function createUpdater(opts) {
     }
   }
 
+  async function hasPeMagic(file) {
+    let fh = null;
+    try {
+      fh = await fsp.open(file, 'r');
+      const b = Buffer.alloc(2);
+      const r = await fh.read(b, 0, 2, 0);
+      return r.bytesRead === 2 && b[0] === 0x4d && b[1] === 0x5a;
+    } catch (e) { return false; }
+    finally { try { if (fh) await fh.close(); } catch (e2) {} }
+  }
+
   /*
-   * 单次下载尝试：保留并复用 .part，支持 HTTP Range 断点续传。
-   * 失败（网络中断/超时/切源）时保留 .part 供后续续传；只有校验失败才删除损坏的部分文件。
+   * 请求一个 2 MiB 的 Range 分块并顺序写入 .part。
+   * 中途断线、超时、过慢或被暂停时，已经写入的字节都会保留，下一次从文件末尾续传。
+   * 返回 { done, total, status }；服务器忽略 Range 返回 200 时从头写入整包。
    */
-  async function downloadFrom(source, asset, onProgress, job) {
+  async function requestChunk(source, asset, offset, knownTotal, onProgress, job) {
     const dir = updatesDir();
     await fsp.mkdir(dir, { recursive: true });
-    const file = installerPath(asset);
     const part = partPath(asset);
-    let existing = 0;
-    try {
-      const st = await fsp.stat(part);
-      if (st.isFile()) existing = st.size;
-    } catch (e) { existing = 0; }
-    if (asset.size && existing > asset.size) { try { await fsp.rm(part, { force: true }); } catch (e) {} existing = 0; }
+    let total = knownTotal || asset.size || 0;
+    const chunkEnd = total ? Math.min(offset + CHUNK_BYTES - 1, total - 1) : offset + CHUNK_BYTES - 1;
+    if (total && offset > chunkEnd) throw new Error('断点位置超出文件大小');
 
     const controller = new AbortController();
     if (job) job.abort = controller;
-    let connectTimer = null;
-    let stallTimer = null;
-    let fh = null;
-    let res = null;
-    let reader = null;
+    let abortReason = '';
+    let connectTimer = null, stallTimer = null, slowTimer = null;
+    let fh = null, res = null, reader = null;
+    let finished = false;
 
-    function armConnect() {
-      clearTimeout(connectTimer);
-      connectTimer = setTimeout(function () { try { controller.abort(); } catch (e) {} }, CONNECT_TIMEOUT_MS);
-    }
-    function armStall() {
-      clearTimeout(stallTimer);
-      stallTimer = setTimeout(function () { try { controller.abort(); } catch (e) {} }, STALL_TIMEOUT_MS);
+    function abortWith(reason) {
+      if (finished) return;
+      abortReason = reason;
+      try { controller.abort(); } catch (e) {}
     }
     function closeBody() {
-      try { if (reader) { const p = reader.cancel(); if (p && p.catch) p.catch(function () {}); } } catch (e) {}
-      try { if (res && res.body && res.body.cancel && !res.bodyUsed) { const p = res.body.cancel(); if (p && p.catch) p.catch(function () {}); } } catch (e) {}
+      try { if (reader) { const q = reader.cancel(); if (q && q.catch) q.catch(function () {}); } } catch (e) {}
+      try { if (res && res.body && res.body.cancel && !res.bodyUsed) { const q = res.body.cancel(); if (q && q.catch) q.catch(function () {}); } } catch (e) {}
     }
 
     try {
-      const headers = { 'User-Agent': 'AstroRead/' + app.getVersion(), 'Accept': '*/*', 'Cache-Control': 'no-cache' };
-      if (existing > 0) headers['Range'] = 'bytes=' + existing + '-';
-      armConnect();
-      res = await fetch(source.url, { headers: headers, redirect: 'follow', signal: controller.signal });
+      const headers = {
+        'User-Agent': 'AstroRead/' + app.getVersion(),
+        'Accept': '*/*',
+        'Cache-Control': 'no-cache',
+        'Range': 'bytes=' + offset + '-' + chunkEnd
+      };
+      connectTimer = setTimeout(function () { abortWith('connect'); }, CONNECT_TIMEOUT_MS);
+      const tx = source.transport || transports[0];
+      res = await tx.fn(source.url, { headers: headers, redirect: 'follow', signal: controller.signal });
       clearTimeout(connectTimer); connectTimer = null;
 
-      if (res.status === 416) {
-        closeBody();
-        throw new Error('下载源不支持当前续传位置（HTTP 416）');
-      }
-      if (!res.ok) {
-        closeBody();
-        throw new Error('HTTP ' + res.status);
-      }
+      if (res.status === 416) { closeBody(); throw new Error('下载源不支持当前续传位置（HTTP 416）'); }
+      if (res.status !== 200 && res.status !== 206) { closeBody(); throw new Error('HTTP ' + res.status); }
       const ct = String(res.headers.get('content-type') || '').toLowerCase();
-      if (ct.indexOf('text/html') >= 0) {
-        closeBody();
-        throw new Error('下载源返回了网页');
-      }
-      if (!res.body || !res.body.getReader) {
-        closeBody();
-        throw new Error('下载源没有返回文件内容');
-      }
+      if (ct.indexOf('text/html') >= 0) { closeBody(); throw new Error('下载源返回了网页'); }
+      if (!res.body || !res.body.getReader) { closeBody(); throw new Error('下载源没有返回文件内容'); }
 
-      let total = asset.size || 0;
-      let fresh = false;
+      let startPos = offset;
+      let responseTotal = total;
       if (res.status === 206) {
         const cr = String(res.headers.get('content-range') || '');
         const m = cr.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
-        if (!m || Number(m[1]) !== existing) {
-          closeBody();
-          throw new Error('续传响应不匹配');
-        }
+        if (!m) { closeBody(); throw new Error('续传响应无效'); }
+        const crStart = Number(m[1]);
+        const crEnd = Number(m[2]);
         const crTotal = m[3] === '*' ? 0 : Number(m[3]);
-        if (crTotal && asset.size && crTotal !== asset.size) {
-          closeBody();
-          throw new Error('远端文件大小与清单不一致');
-        }
-        if (crTotal) total = crTotal;
-        fresh = existing === 0;
-      } else if (res.status === 200) {
-        // 下载源忽略 Range：只能从头写入
-        existing = 0;
-        const len = Number(res.headers.get('content-length')) || 0;
-        if (asset.size && len && len !== asset.size) {
-          closeBody();
-          throw new Error('远端文件大小与清单不一致');
-        }
-        total = len || asset.size || 0;
-        fresh = true;
+        if (crStart !== offset) { closeBody(); throw new Error('续传响应位置不匹配'); }
+        if (crEnd < crStart || (crTotal && crEnd >= crTotal)) { closeBody(); throw new Error('续传响应范围无效'); }
+        if (crTotal && asset.size && crTotal !== asset.size) { closeBody(); throw new Error('远端文件大小与清单不一致'); }
+        if (crTotal) responseTotal = crTotal;
+        startPos = offset;
       } else {
-        closeBody();
-        throw new Error('HTTP ' + res.status);
+        // 下载源忽略 Range：只能从头写入
+        const len = Number(res.headers.get('content-length')) || 0;
+        if (asset.size && len && len !== asset.size) { closeBody(); throw new Error('远端文件大小与清单不一致'); }
+        if (total && len && len !== total) { closeBody(); throw new Error('远端文件大小与清单不一致'); }
+        startPos = 0;
+        responseTotal = total || len || 0;
       }
 
-      if (fresh) fh = await fsp.open(part, 'w');
-      else fh = await fsp.open(part, 'r+');
+      if (startPos > 0) {
+        try {
+          const st = await fsp.stat(part);
+          if (!st.isFile() || st.size < startPos) { closeBody(); throw new Error('本地断点文件不完整'); }
+        } catch (e) {
+          closeBody();
+          if (e && /本地断点文件/.test(String(e.message || ''))) throw e;
+          throw new Error('本地断点文件不存在');
+        }
+        fh = await fsp.open(part, 'r+');
+      } else {
+        fh = await fsp.open(part, 'w');
+      }
       reader = res.body.getReader();
-      let received = existing;
-      let lastTick = Date.now(), lastBytes = received, lastEmit = 0, speed = 0;
+
+      let pos = startPos;
+      let bytesThis = 0;
+      let firstByteCheck = startPos === 0;
+      const startedAt = Date.now();
+      let lastTick = startedAt, lastBytes = 0, lastEmit = 0, speed = 0;
+
       const sendProgress = function (force) {
         const now = Date.now();
         if (!force && now - lastEmit < 200) return;
         if (now - lastTick >= 200) {
-          speed = (received - lastBytes) * 1000 / Math.max(1, now - lastTick);
-          lastTick = now; lastBytes = received;
+          const delta = bytesThis - lastBytes;
+          speed = delta * 1000 / Math.max(1, now - lastTick);
+          lastTick = now; lastBytes = bytesThis;
         }
         lastEmit = now;
-        const t = total || asset.size || 0;
+        const t = responseTotal || total || 0;
         onProgress({
-          done: received, total: t, percent: t ? Math.min(99.9, received / t * 100) : 0,
-          speed: speed, source: source.label, resumed: existing > 0
+          done: pos, total: t, percent: t ? Math.min(99.9, pos / t * 100) : 0,
+          speed: speed, source: source.label, resumed: startPos > 0
         });
+      };
+      const armStall = function () {
+        clearTimeout(stallTimer);
+        stallTimer = setTimeout(function () { abortWith('stall'); }, STALL_TIMEOUT_MS);
       };
       sendProgress(true);
       armStall();
+      const remaining = (responseTotal && responseTotal > startPos) ? (responseTotal - startPos) : SLOW_MIN_BYTES;
+      const slowThreshold = Math.min(SLOW_MIN_BYTES, Math.max(1, Math.ceil(remaining / 2)));
+      slowTimer = setTimeout(function () {
+        if (bytesThis < slowThreshold) abortWith('slow');
+      }, SLOW_WINDOW_MS);
+
       while (true) {
         if (job && job.cancelRequested) {
           try { await reader.cancel(); } catch (e) {}
@@ -643,43 +890,102 @@ function createUpdater(opts) {
         armStall();
         if (!step.value || !step.value.length) continue;
         const buf = Buffer.from(step.value);
-        await writeAll(fh, buf, received);
-        received += buf.length;
-        if (asset.size && received > asset.size) throw new Error('下载内容超出预期大小');
+        if (firstByteCheck) {
+          firstByteCheck = false;
+          if (buf[0] === 0x3c) throw new Error('下载源返回了网页');
+        }
+        await writeAll(fh, buf, pos);
+        pos += buf.length;
+        bytesThis += buf.length;
+        if (asset.size && pos > asset.size) throw new Error('下载内容超出预期大小');
         sendProgress(false);
       }
+      finished = true;
       clearTimeout(stallTimer); stallTimer = null;
+      clearTimeout(slowTimer); slowTimer = null;
       await fh.close(); fh = null;
+
       if (job && job.cancelRequested) { const ce = new Error('已暂停下载'); ce.cancelled = true; throw ce; }
-      if (total && received !== total) throw new Error('连接提前中断（' + received + ' / ' + total + '）');
-      if (asset.size && received !== asset.size) throw new Error('文件大小不符（' + received + ' / ' + asset.size + '）');
-      const sha = await hashFile(part);
-      if (asset.sha256 && sha !== asset.sha256) {
-        try { await fsp.rm(part, { force: true }); } catch (e) {}
-        const ce = new Error('SHA-256 校验失败'); ce.corrupt = true; throw ce;
-      }
-      await fsp.rm(file, { force: true });
-      await fsp.rename(part, file);
-      onProgress({ done: received, total: received, percent: 100, speed: speed, source: source.label });
-      return { file: file, size: received, sha256: sha, source: source };
+      if (pos === startPos) throw new Error('下载源没有返回数据');
+      onProgress({
+        done: pos, total: responseTotal || pos,
+        percent: (responseTotal && responseTotal > 0) ? Math.min(99.9, pos / responseTotal * 100) : 99,
+        speed: speed, source: source.label, resumed: startPos > 0
+      });
+      return { done: pos, total: responseTotal || total || 0, status: res.status };
     } catch (e) {
-      clearTimeout(connectTimer); clearTimeout(stallTimer);
+      finished = true;
+      clearTimeout(connectTimer); clearTimeout(stallTimer); clearTimeout(slowTimer);
       try { if (fh) await fh.close(); } catch (e2) {}
-      if (!e || !e.cancelled) closeBody();
-      const ne = normDownloadError(e, job);
-      if (e && e.corrupt) ne.corrupt = true;
-      if (e && e.cancelled) ne.cancelled = true;
-      throw ne;
+      closeBody();
+      if (e && (e.cancelled || (job && job.cancelRequested))) {
+        const ce = new Error('已暂停下载'); ce.cancelled = true; throw ce;
+      }
+      if (abortReason === 'slow') {
+        const se = new Error('下载源速度过慢，已切换线路'); se.slow = true; throw se;
+      }
+      if (abortReason === 'connect') throw new Error('连接下载源超时');
+      if (abortReason === 'stall') throw new Error('下载过程中长时间没有数据');
+      throw normDownloadError(e, job);
     } finally {
       if (job && job.abort === controller) job.abort = null;
     }
+  }
+
+  /*
+   * 从单个源按 2 MiB 分块下载到完成；任意分块失败都会保留 .part 并交给上层换源/重试。
+   * 每次请求都会校验 Content-Range 起点与总大小，避免镜像返回错位内容。
+   */
+  async function downloadFrom(source, asset, onProgress, job) {
+    const file = installerPath(asset);
+    const part = partPath(asset);
+    let total = asset.size || 0;
+    let guard = 0;
+    while (true) {
+      if (job && job.cancelRequested) { const ce = new Error('已暂停下载'); ce.cancelled = true; throw ce; }
+      if (++guard > 200) throw new Error('分块下载次数异常');
+      let offset = 0;
+      try {
+        const st = await fsp.stat(part);
+        if (st.isFile()) offset = st.size;
+      } catch (e) { offset = 0; }
+      if (total && offset > total) {
+        try { await fsp.rm(part, { force: true }); } catch (e) {}
+        offset = 0;
+      }
+      if (total && offset >= total) break;
+      const step = await requestChunk(source, asset, offset, total, onProgress, job);
+      if (step.total) total = step.total;
+      if (!asset.size && !total && step.status === 200) break;
+      if (step.done <= offset && !(step.status === 200 && offset === 0 && step.done > 0)) {
+        throw new Error('下载没有取得新数据');
+      }
+    }
+
+    const st = await fsp.stat(part).catch(function () { return null; });
+    if (!st || !st.isFile() || st.size <= 0) throw new Error('下载完成后没有找到安装包文件');
+    if (total && st.size !== total) throw new Error('文件大小不符（' + st.size + ' / ' + total + '）');
+    if (asset.size && st.size !== asset.size) throw new Error('文件大小不符（' + st.size + ' / ' + asset.size + '）');
+    const sha = await hashFile(part);
+    if (asset.sha256 && sha !== asset.sha256) {
+      try { await fsp.rm(part, { force: true }); } catch (e) {}
+      const ce = new Error('SHA-256 校验失败'); ce.corrupt = true; throw ce;
+    }
+    if (/\.exe$/i.test(asset.name || '') && !(await hasPeMagic(part))) {
+      try { await fsp.rm(part, { force: true }); } catch (e) {}
+      const ce = new Error('安装包格式校验失败'); ce.corrupt = true; throw ce;
+    }
+    await fsp.rm(file, { force: true });
+    await fsp.rename(part, file);
+    onProgress({ done: st.size, total: st.size, percent: 100, speed: 0, source: source.label });
+    return { file: file, size: st.size, sha256: sha, source: source };
   }
 
   async function waitRetry(ms, job) {
     const end = Date.now() + ms;
     while (Date.now() < end) {
       if (job && job.cancelRequested) { const e = new Error('已暂停下载'); e.cancelled = true; throw e; }
-      await delay(Math.min(150, end - Date.now()));
+      await delay(Math.min(120, end - Date.now()));
     }
   }
 
@@ -692,74 +998,103 @@ function createUpdater(opts) {
 
     const r0 = await getResumeInfo(asset);
     if (r0) {
-      state.progress = { done: r0.done, total: r0.total, percent: r0.percent, speed: 0, source: '发现未完成下载 ' + Math.round(r0.percent) + '%，正在测试下载源…' };
+      state.progress = { done: r0.done, total: r0.total, percent: r0.percent, speed: 0, source: '发现未完成下载 ' + Math.round(r0.percent) + '%，正在选择最快下载源…' };
     } else {
-      state.progress = { done: 0, total: asset.size || 0, percent: 0, speed: 0, source: '正在测试下载源速度…' };
+      state.progress = { done: 0, total: asset.size || 0, percent: 0, speed: 0, source: '正在选择最快下载源…' };
     }
     broadcast();
 
-    const ranked = await rankSources(asset.url);
+    const ranked = await rankSources(asset);
     if (job.cancelRequested) { const e = new Error('已暂停下载'); e.cancelled = true; throw e; }
     log('sources:', 'ok=' + ranked.ok.length, 'rest=' + ranked.rest.length, ranked.ok.map(function (s) { return hostOf(s.prefix || 'github.com'); }).join(','));
 
-    const primary = ranked.ok;
-    const passes = [];
-    if (primary.length) {
-      passes.push({ items: primary, retry: 0 });
-      passes.push({ items: primary, retry: 1 });
-      const fb = fallbackFromRest(ranked.rest);
-      if (fb.length) passes.push({ items: fb, retry: 2 });
-    } else {
-      passes.push({ items: ranked.rest.slice(0, 5), retry: 0 });
+    const ordered = [];
+    const seen = new Set();
+    function addSource(src) {
+      if (!src || seen.has(src.url)) return;
+      seen.add(src.url);
+      ordered.push(src);
     }
+    if (ranked.ok.length) {
+      ranked.ok.forEach(addSource);
+      fallbackFromRest(ranked.rest).forEach(addSource);
+    } else {
+      ranked.rest.slice(0, 4).forEach(addSource);
+    }
+    if (!ordered.length) throw new Error('没有可用的下载源');
 
+    const failures = ordered.map(function () { return 0; });
+    let active = 0;
+    let attempts = 0;
     let lastErr = null;
     let corruptErr = null;
-    let attempts = 0;
-    for (let pi = 0; pi < passes.length; pi++) {
-      const pass = passes[pi];
-      for (let si = 0; si < pass.items.length; si++) {
-        const src = pass.items[si];
-        if (job.cancelRequested) { const e = new Error('已暂停下载'); e.cancelled = true; throw e; }
-        if (pi > 0) {
-          try { await waitRetry(pass.retry === 1 ? 700 : 1200, job); }
-          catch (we) { if (we && we.cancelled) throw we; }
+
+    while (true) {
+      if (job.cancelRequested) { const e = new Error('已暂停下载'); e.cancelled = true; throw e; }
+      const before = await getResumeInfo(asset);
+      if (asset.size && before && before.done >= asset.size) {
+        const promoted2 = await promoteCompletePart(asset);
+        if (promoted2) return { file: promoted2, size: asset.size, resumed: true };
+      }
+      let chosen = -1;
+      for (let i = 0; i < ordered.length; i++) {
+        const idx = (active + i) % ordered.length;
+        if (failures[idx] < MAX_FAILURES_PER_SOURCE) { chosen = idx; break; }
+      }
+      if (chosen < 0) break;
+      active = chosen;
+      const baseSrc = ordered[active];
+      let src = baseSrc;
+      if (transports.length > 1) {
+        if (baseSrc.transport) {
+          const bi = transports.indexOf(baseSrc.transport);
+          const tx = transports[(Math.max(0, bi) + failures[active]) % transports.length];
+          if (tx && tx !== baseSrc.transport) src = Object.assign({}, baseSrc, { transport: tx });
+        } else {
+          src = Object.assign({}, baseSrc, { transport: transports[failures[active] % transports.length] });
         }
-        attempts++;
-        const resume = await getResumeInfo(asset);
-        state.progress = {
-          done: resume ? resume.done : 0,
-          total: (resume && resume.total) || asset.size || 0,
-          percent: resume ? Math.min(99.9, resume.percent) : 0,
-          speed: 0,
-          source: (pass.retry === 1 ? '重试 · ' : (pass.retry === 2 ? '备用 · ' : '')) + src.label + (resume && resume.done > 0 ? ' · 断点续传' : ' · 连接中')
-        };
-        broadcast();
-        try {
-          const res = await downloadFrom(src, asset, function (p) {
-            if (state.status !== 'downloading') return;
-            state.progress = p;
-            broadcastThrottled();
-          }, job);
-          if (src.prefix) preferredPrefix = src.prefix; else if (!src.mirror) preferredPrefix = null;
-          badSources.delete(src.prefix);
-          sourceFails.delete(src.prefix);
-          return res;
-        } catch (e) {
-          const ne = normDownloadError(e, job);
-          if (ne.cancelled) throw ne;
-          lastErr = ne;
-          if (ne.corrupt) {
-            corruptErr = ne;
-            try { await fsp.rm(partPath(asset), { force: true }); } catch (e2) {}
-          } else if (src.mirror) {
-            const fails = (sourceFails.get(src.prefix) || 0) + 1;
-            sourceFails.set(src.prefix, fails);
-            if (fails >= 2) badSources.set(src.prefix, Date.now() + 5 * 60 * 1000);
-          }
-          const rs = await getResumeInfo(asset);
-          log('source failed:', src.label, errText(ne), 'saved=', rs ? rs.done : 0);
+      }
+      if (attempts > 0) {
+        try { await waitRetry(350, job); }
+        catch (we) { if (we && we.cancelled) throw we; }
+      }
+      attempts++;
+      const resume = await getResumeInfo(asset);
+      state.progress = {
+        done: resume ? resume.done : 0,
+        total: (resume && resume.total) || asset.size || 0,
+        percent: resume ? Math.min(99.9, resume.percent) : 0,
+        speed: 0,
+        source: (failures[active] > 0 ? '重试 · ' : '') + src.label + (resume && resume.done > 0 ? ' · 断点续传' : ' · 连接中')
+      };
+      broadcast();
+      try {
+        const res = await downloadFrom(src, asset, function (p) {
+          if (state.status !== 'downloading') return;
+          state.progress = p;
+          broadcastThrottled();
+        }, job);
+        preferredPrefix = src.prefix || null;
+        if (src.mirror) { badSources.delete(src.prefix); sourceFails.delete(src.prefix); }
+        log('download ok:', src.label, res.size);
+        return res;
+      } catch (e) {
+        const ne = normDownloadError(e, job);
+        if (ne.cancelled) throw ne;
+        lastErr = ne;
+        if (ne.corrupt) {
+          corruptErr = ne;
+          try { await fsp.rm(partPath(asset), { force: true }); } catch (e2) {}
         }
+        const inc = (ne.slow || ne.corrupt) ? MAX_FAILURES_PER_SOURCE : 1;
+        failures[active] = Math.min(MAX_FAILURES_PER_SOURCE, failures[active] + inc);
+        if (src.mirror) {
+          const fails = (sourceFails.get(src.prefix) || 0) + 1;
+          sourceFails.set(src.prefix, fails);
+          if (failures[active] >= MAX_FAILURES_PER_SOURCE) badSources.set(src.prefix, Date.now() + 5 * 60 * 1000);
+        }
+        const rs = await getResumeInfo(asset);
+        log('source failed:', src.label, errText(ne), 'saved=', rs ? rs.done : 0);
       }
     }
     throw new Error((corruptErr ? errText(corruptErr) : (lastErr ? errText(lastErr) : '没有可用的下载源')) + '（已尝试 ' + attempts + ' 次）');
@@ -948,7 +1283,17 @@ function createUpdater(opts) {
     broadcast();
     checkPromise = (async function () {
       try {
-        const info = await fetchLatestInfo();
+        let info;
+        try {
+          info = await fetchLatestInfo();
+        } catch (fe) {
+          const cached = await loadLatestInfoCache();
+          if (!cached) throw fe;
+          info = cached;
+          log('check failed, use local cache:', errText(fe));
+        }
+        if (info.mirrors && info.mirrors.length) extraMirrors = info.mirrors.slice();
+        state.fromCache = !!info.fromCache;
         state.lastCheckedAt = Date.now();
         state.latestVersion = info.version;
         state.title = info.title;
@@ -990,6 +1335,7 @@ function createUpdater(opts) {
         return buildState();
       } catch (e) {
         state.status = 'error';
+        state.fromCache = false;
         state.error = '检查更新失败：' + errText(e);
         broadcast();
         log('check failed:', errText(e));
@@ -1008,7 +1354,8 @@ function createUpdater(opts) {
     function run() {
       if (!getSettings().autoCheck) return;
       checkForUpdates(false).then(function (st) {
-        if (st && st.status === 'error' && retries < 2 && getSettings().autoCheck) {
+        const needRetry = st && (st.status === 'error' || (st.fromCache && st.status === 'up-to-date'));
+        if (needRetry && retries < 2 && getSettings().autoCheck) {
           retries++;
           setTimeout(run, retries === 1 ? 15000 : 45000);
         }
@@ -1043,10 +1390,25 @@ function createUpdater(opts) {
     broadcast();
     return buildState();
   });
+  function browserDownloadUrl() {
+    if (!state.asset || !state.asset.url) return RELEASES_URL;
+    const url = state.asset.url;
+    const mirrorable = url.indexOf(ASSET_PREFIX) === 0 || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(url);
+    if (!mirrorable) return url;
+    const prefix = preferredPrefix || (mirrors()[0] || '');
+    return prefix ? (prefix + url) : url;
+  }
+
   ipcMain.handle('update:openRelease', async function () {
     try {
       const url = /^https:\/\/github\.com\/wang-stares\/astroread\//i.test(state.releaseUrl || '') ? state.releaseUrl : RELEASES_URL;
       await shell.openExternal(url);
+      return true;
+    } catch (e) { return false; }
+  });
+  ipcMain.handle('update:openDownload', async function () {
+    try {
+      await shell.openExternal(browserDownloadUrl());
       return true;
     } catch (e) { return false; }
   });
@@ -1062,4 +1424,4 @@ function createUpdater(opts) {
   };
 }
 
-module.exports = { createUpdater };
+module.exports = { createUpdater, DEFAULT_MIRRORS, CHUNK_BYTES };

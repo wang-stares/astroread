@@ -705,7 +705,9 @@
     const checked = st.lastCheckedAt ? (' · 上次检查 ' + updClock(st.lastCheckedAt)) : '';
     switch (st.status) {
       case 'checking': return { text: '正在检查更新…', cls: 'busy' };
-      case 'up-to-date': return { text: '已是最新版本' + checked, cls: 'ok' };
+      case 'up-to-date':
+        if (st.fromCache) return { text: '暂时无法连接更新服务，已使用上次保存的检查结果：当前已是最新版本' + checked, cls: 'warn' };
+        return { text: '已是最新版本' + checked, cls: 'ok' };
       case 'available':
         if (st.resume && st.resume.done > 0) return { text: '发现新版本 ' + v + '，上次下载已保存 ' + Math.round(st.resume.percent) + '% 进度', cls: 'warn' };
         return { text: '发现新版本 ' + v + '，可以立即下载', cls: 'warn' };
@@ -816,7 +818,7 @@
           primary = '继续下载';
           showProg = true; pct = rs.percent;
         } else {
-          text = '暂时没有可用的下载源，可以点击「重试下载」，或打开发布页面用浏览器下载。';
+          text = '暂时没有可用的下载源，可以点击「重试下载」，或在设置与更新里点击「浏览器下载安装包」。';
           primary = '重试下载';
         }
         action = 'download';
@@ -912,6 +914,8 @@
       const installerBtn = $('#updInstallerBtn');
       const showManualInstaller = st.status === 'downloaded' && !st.canInstall && st.platform === 'win32';
       installerBtn.classList.toggle('hidden', !showManualInstaller);
+      const browserBtn = $('#updBrowserBtn');
+      browserBtn.classList.toggle('hidden', !(st.status === 'error' && !!st.asset));
 
       const hint = $('#updHint');
       let hintText = '';
@@ -925,10 +929,13 @@
         hintText = canResume ? '已保留下载进度（' + Math.round(rs.percent) + '%），点击「继续下载」会从断点继续。' : '已暂停下载，点击「继续下载」重新开始。';
       } else if (st.status === 'error' && st.asset) {
         hintText = canResume
-          ? '已保留下载进度（' + Math.round(rs.percent) + '%），点击「继续下载」会从断点续传；多次失败时，可点击「打开发布页面」用浏览器下载。'
-          : '已自动尝试所有可用下载源，仍未完成；可点击「重试下载」，或点击「打开发布页面」用浏览器下载。';
+          ? '已保留下载进度（' + Math.round(rs.percent) + '%），点击「继续下载」会从断点续传；仍失败时，可点击「浏览器下载安装包」或「打开发布页面」。'
+          : '已自动尝试所有可用下载源，仍未完成；可点击「重试下载」，或点击「浏览器下载安装包」用浏览器下载。';
       } else if (st.status === 'available' && canResume) {
         hintText = '发现上次未完成的下载（已保存 ' + Math.round(rs.percent) + '%），开始后会从断点续传。';
+        if (st.fromCache) hintText += ' 当前为上次保存的检查结果，更新服务恢复后会自动刷新。';
+      } else if (st.status === 'available' && st.fromCache) {
+        hintText = '暂时无法连接更新服务，已使用上次保存的检查结果；仍可继续下载更新。';
       }
       hint.textContent = hintText;
       hint.className = 'upd-hint' + ((st.status === 'error' || st.status === 'paused') && st.asset ? ' err' : '') + (hintText ? '' : ' hidden');
@@ -1014,6 +1021,9 @@
     });
     $('#updInstallerBtn').addEventListener('click', function () {
       Promise.resolve(omni.update.openInstaller()).then(function (r) { if (r && r.ok === false) toastApp(r.error || '无法打开安装程序'); }).catch(function () {});
+    });
+    $('#updBrowserBtn').addEventListener('click', function () {
+      Promise.resolve(omni.update.openDownload()).then(function (r) { if (r === false) toastApp('无法打开浏览器下载'); }).catch(function () { toastApp('无法打开浏览器下载'); });
     });
     $('#updReleaseBtn').addEventListener('click', function () { try { omni.update.openRelease(); } catch (e) {} });
     $('#updNotes').addEventListener('click', function (e) {

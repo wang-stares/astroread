@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.7.2 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.7.3 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.7.2 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.7.3 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.7.2) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.7.3) 下载：
 
-- **`AstroRead-0.7.2-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.7.2-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.7.2-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.7.3-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.7.3-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.7.3-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -50,6 +50,12 @@
   - **PPTX**：可在「编辑文字」视图逐页直接修改所有幻灯片文字并写回原 PPTX，版式、图片、表格结构保持不变；`.ppt` 旧格式仍为只读文字提取
   - **压缩包**：打开 ZIP / 7Z / TAR.GZ 等后，点击任意非加密条目即可在应用内直接预览图片、Markdown、文本、代码、PDF、音视频等；顶部提供「返回压缩包」导航，压缩包内文件为只读预览
   - **安全保护**：支持 Ctrl / Cmd + S 保存；切换文件、切换文件夹、返回首页、历史前进/后退时会弹出未保存确认框，可选择「保存并继续」「不保存」或「取消」，关闭窗口时也会提示未保存修改；超过 8MB 或读取时被截断的文本文件、压缩包内文件保持只读
+- **自动更新可靠性（v0.7.3 增强）**：
+  - **双网络栈**：更新检查、下载源探测与安装包下载同时使用 Chromium `net.fetch`（跟随系统代理 / 系统证书）与 Node `fetch` 竞速，自动接管失败通道，避免 Windows 代理 / VPN 环境下集体 `fetch failed`
+  - **多清单源与旧缓存保护**：并行请求 GitHub raw / github.com raw、gh-proxy.org、gh-proxy.com、ghproxy.net 与 GitHub API；jsDelivr 仅作为缓存兜底，旧版本缓存不会遮蔽更新版本
+  - **2 MB 分块断点续传**：安装包按 2 MB Range 分块下载，连接超时 7 秒、9 秒无数据即切换，过慢（6 秒不足 96 KB）自动换线路，已写入字节全部保留，支持暂停 / 继续；所有来源完成后统一校验文件大小、PE 头和 SHA-256
+  - **检查失败不再直接报错**：网络完全不可用时回退读取上次成功检查的缓存（或安装包内置清单），继续显示可下载的新版本或上次结果，并标注「离线缓存」
+  - **浏览器下载兜底**：更新面板新增「浏览器下载安装包」按钮，自动选择最快镜像在系统浏览器中打开下载，作为网络受限时的最终兜底
 - **系统托盘（v0.7.2 新增）**：
   - **托盘图标与菜单**：应用启动后在系统托盘常驻图标，右键菜单提供「显示星阅 / 隐藏到系统托盘」「检查更新 / 查看新版本 / 在新版本下载中显示进度」「退出星阅」；左键单击托盘图标可显示或隐藏窗口（Windows）
   - **关闭窗口最小化到托盘**：默认点击关闭按钮后隐藏到系统托盘，应用继续在后台运行，并在第一次隐藏时弹出托盘提示；可在「设置与更新 → 系统托盘」关闭该行为，关闭后点击关闭按钮将直接退出应用
@@ -85,7 +91,7 @@ scripts/pack-win.js     打包 Windows 64 位绿色版（@electron/packager + re
 scripts/installer.nsi   NSIS 安装程序脚本（按用户安装、快捷方式、卸载项）
 scripts/pack-installer.js 用 makensis 把绿色版封装为 Setup.exe（需先运行 pack-win）
 scripts/make-update-manifest.js 生成更新清单（dist、上级目录与 update/AstroRead-update.json 静态 feed）
-scripts/test-updater.js  本地模拟更新服务器：断点续传、切源、暂停恢复、坏源与校验失败集成测试
+scripts/test-updater.js  本地模拟更新服务器：分块续传、切源、暂停恢复、坏源、校验失败、双网络通道与缓存回退集成测试（16 项）
 ```
 
 ## 开发与测试

@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const pkg = require('../package.json');
+const { DEFAULT_MIRRORS } = require('../src/main/updater.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -33,6 +34,7 @@ function main() {
     publishedAt: publishedAt,
     releaseUrl: `https://github.com/${REPO}/releases/tag/${TAG}`,
     notes: notes,
+    mirrors: DEFAULT_MIRRORS.slice(),
     asset: {
       name: SETUP_NAME,
       url: `https://github.com/${REPO}/releases/download/${TAG}/${encodeURIComponent(SETUP_NAME)}`,

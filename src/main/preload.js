@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('omni', {
     install: () => invoke('update:install'),
     openInstaller: () => invoke('update:openInstaller'),
     openRelease: () => invoke('update:openRelease'),
+    openDownload: () => invoke('update:openDownload'),
     setSettings: (patch) => invoke('update:setSettings', patch),
     onState: (cb) => {
       const listener = (_e, state) => { try { cb(state || null); } catch (err) {} };

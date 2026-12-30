@@ -6,11 +6,11 @@ const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
-const { createUpdater } = require('../src/main/updater.js');
+const { createUpdater, DEFAULT_MIRRORS, CHUNK_BYTES } = require('../src/main/updater.js');
 
 const VERSION = '0.7.1';
 const ASSET_NAME = `AstroRead-${VERSION}-Windows-x64-Setup.exe`;
-const DATA = crypto.randomBytes(1200 * 1024);
+const DATA = Buffer.concat([Buffer.from('MZ'), crypto.randomBytes(5 * 1024 * 1024 - 2)]);
 const SHA = crypto.createHash('sha256').update(DATA).digest('hex');
 
 function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -62,7 +62,8 @@ async function startServer() {
       res.end(DATA.slice(0, 32768));
       return;
     }
-    if (mode === 'drop-always' || (mode === 'drop-once' && !state.dropped[src] && (!range || range === 'bytes=0-'))) {
+    if (mode === 'drop-always' || (mode === 'drop-once' && !state.dropped[src] && /^bytes=0-/.test(range))) {
+      if (!/^bytes=0-/.test(range)) { res.writeHead(502); res.end('drop'); return; }
       state.dropped[src] = true;
       const end = 500 * 1024 - 1;
       res.writeHead(206, {
@@ -80,14 +81,18 @@ async function startServer() {
     }
     let payload = DATA;
     if (mode === 'corrupt') { payload = Buffer.from(DATA); payload[len - 1] ^= 0xff; }
-    let start = 0;
-    const m = /^bytes=(\d+)-$/.exec(range);
-    if (m) start = Number(m[1]);
+    let start = 0, end = len - 1;
+    const m = /^bytes=(\d+)-(\d*)$/.exec(range);
+    if (m) {
+      start = Number(m[1]);
+      if (m[2]) end = Math.min(Number(m[2]), len - 1);
+    }
     if (start >= len) { res.writeHead(416, { 'Content-Range': `bytes */${len}` }); res.end(); return; }
-    const chunk = payload.slice(start);
+    if (end < start) { res.writeHead(416, { 'Content-Range': `bytes */${len}` }); res.end(); return; }
+    const chunk = payload.slice(start, end + 1);
     const headers = { 'Content-Type': 'application/octet-stream', 'Content-Length': chunk.length };
-    if (start > 0 || range) headers['Content-Range'] = `bytes ${start}-${len - 1}/${len}`;
-    res.writeHead(start > 0 || range ? 206 : 200, headers);
+    if (range) headers['Content-Range'] = `bytes ${start}-${end}/${len}`;
+    res.writeHead(range ? 206 : 200, headers);
     if (mode === 'slow') {
       let pos = 0;
       const tick = () => {
@@ -110,7 +115,7 @@ async function startServer() {
   return state;
 }
 
-function makeHarness(server, userData, mirrors) {
+function makeHarness(server, userData, mirrors, extraOpts) {
   const handlers = {};
   const ipcMain = { handle(ch, fn) { handlers[ch] = fn; } };
   const store = { update: { autoCheck: false, autoDownload: false, autoInstall: false } };
@@ -121,12 +126,14 @@ function makeHarness(server, userData, mirrors) {
     getPath: (n) => n === 'userData' ? userData : path.join(userData, n),
     quit() {}
   };
+  const shell = { openPath: async () => '', openExternal: async () => true };
   const updater = createUpdater({
     app, ipcMain, getWindow: () => ({ isDestroyed: () => true }),
     getStore: () => store, scheduleSave() {},
-    shell: { openPath: async () => '' }, logger: (...a) => logs.push(a.join(' '))
+    shell, logger: (...a) => logs.push(a.join(' ')),
+    netFetch: extraOpts && extraOpts.netFetch
   });
-  return { updater, handlers, store, logs };
+  return { updater, handlers, store, logs, shell };
 }
 
 async function waitStatus(updater, statuses, timeoutMs) {
@@ -195,7 +202,7 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed');
     const file = path.join(tmpRoot, 'case-' + caseNo, 'updates', ASSET_NAME);
     assert(fs.existsSync(file), '安装包不存在');
     assert(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') === SHA, '文件内容 SHA 不符');
-    const resumed = server.requests.some(r => !r.isProbe && /^bytes=[1-9]\d*-$/.test(r.range));
+    const resumed = server.requests.some(r => !r.isProbe && /^bytes=[1-9]\d*-\d+$/.test(r.range));
     assert(resumed, '应发生 Range 断点续传请求，实际: ' + JSON.stringify(server.requests.filter(r => !r.isProbe)));
   });
 
@@ -206,7 +213,7 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed');
     await h.updater.checkForUpdates(true);
     const st = await h.updater.download();
     assert(st.status === 'downloaded', 'status=' + st.status + ' err=' + st.error);
-    const resumed = server.requests.some(r => !r.isProbe && /^bytes=[1-9]\d*-$/.test(r.range));
+    const resumed = server.requests.some(r => !r.isProbe && /^bytes=[1-9]\d*-\d+$/.test(r.range));
     assert(resumed, '切源后应断点续传');
   });
 
@@ -247,7 +254,7 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed');
     const st2 = await h.updater.download();
     assert(st2.status === 'downloaded', '续传应成功，实际=' + st2.status + ' err=' + st2.error);
     const after = server.requests.slice(before);
-    assert(after.some(r => !r.isProbe && /^bytes=[1-9]\d*-$/.test(r.range)), '重试应从断点续传: ' + JSON.stringify(after));
+    assert(after.some(r => !r.isProbe && /^bytes=[1-9]\d*-\d+$/.test(r.range)), '重试应从断点续传: ' + JSON.stringify(after));
   });
 
   await run('7. 暂停下载 -> 保留进度；继续下载 -> 断点续传完成', async () => {
@@ -272,7 +279,7 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed');
     const done = await h.updater.download();
     assert(done.status === 'downloaded', '继续下载状态=' + done.status + ' err=' + done.error);
     const after = server.requests.slice(before);
-    assert(after.some(r => !r.isProbe && r.range === 'bytes=' + partSize + '-'), '应从暂停位置续传，part=' + partSize + ' req=' + JSON.stringify(after));
+    assert(after.some(r => !r.isProbe && r.range.startsWith('bytes=' + partSize + '-')), '应从暂停位置续传，part=' + partSize + ' req=' + JSON.stringify(after));
   });
 
   await run('8. 内容损坏 SHA 不匹配 -> 清除坏进度并报错；换好源可重新下载', async () => {
@@ -325,6 +332,82 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed');
     assert(st.status === 'downloading' || st.status === 'downloaded', '检查后应自动下载，status=' + st.status);
     const done = await h.updater.waitForDownload();
     assert(done.status === 'downloaded', '自动下载完成状态=' + done.status + ' err=' + done.error);
+  });
+
+  await run('12. 下载线路只保留实测可用源，分块大小为 2 MB', async () => {
+    assert(Array.isArray(DEFAULT_MIRRORS) && DEFAULT_MIRRORS.length === 3, '线路数量=' + JSON.stringify(DEFAULT_MIRRORS));
+    assert(DEFAULT_MIRRORS[0] === 'https://gh-proxy.org/', '首选应为 gh-proxy.org');
+    assert(DEFAULT_MIRRORS.indexOf('https://gh-proxy.com/') > 0, '应保留 gh-proxy.com');
+    assert(DEFAULT_MIRRORS.indexOf('https://ghproxy.net/') > 0, '应保留 ghproxy.net 兜底');
+    const dead = ['ghfast.top', 'github.moeyy.xyz', 'ghproxy.cc', 'ghproxy.cfd'];
+    dead.forEach(function (h) { assert(!DEFAULT_MIRRORS.some(function (x) { return x.indexOf(h) >= 0; }), '不应包含失效源 ' + h); });
+    assert(CHUNK_BYTES === 2 * 1024 * 1024, 'CHUNK_BYTES=' + CHUNK_BYTES);
+  });
+
+  await run('13. 浏览器下载兜底入口返回可用的镜像安装包地址', async () => {
+    const h = freshHarness();
+    await h.updater.checkForUpdates(true);
+    let opened = null;
+    h.shell.openExternal = async (u) => { opened = u; };
+    const ok = await h.handlers['update:openDownload']();
+    assert(ok === true, 'openDownload 应返回 true');
+    assert(opened && opened.startsWith(`http://127.0.0.1:${server.port}/m1/`) && opened.endsWith('/' + ASSET_NAME), '应返回首个镜像的安装包地址，实际=' + opened);
+  });
+
+  await run('14. Chromium 通道失败时，Node 通道自动接管检查与下载', async () => {
+    const dir = path.join(tmpRoot, 'case-' + (++caseNo));
+    fs.mkdirSync(dir, { recursive: true });
+    server.modes = { m1: 'good', m2: 'good', official: 'good' };
+    server.dropped = {};
+    server.probeDelay = { m1: 0, m2: 0, official: 0 };
+    server.requests = [];
+    const h = makeHarness(server, dir, mirrors, { netFetch: async () => { throw new Error('net::ERR_PROXY_CONNECTION_FAILED'); } });
+    const st = await h.updater.checkForUpdates(true);
+    assert(st.status === 'available', 'check via node failed: ' + st.status + ' ' + st.error);
+    const done = await h.updater.download();
+    assert(done.status === 'downloaded', 'download via node failed: ' + done.status + ' ' + done.error);
+  });
+
+  await run('15. Node 通道 fetch failed 时，Chromium 通道自动接管检查与下载', async () => {
+    const dir = path.join(tmpRoot, 'case-' + (++caseNo));
+    fs.mkdirSync(dir, { recursive: true });
+    server.modes = { m1: 'good', m2: 'good', official: 'good' };
+    server.dropped = {};
+    server.probeDelay = { m1: 0, m2: 0, official: 0 };
+    server.requests = [];
+    const realFetch = global.fetch;
+    const h = makeHarness(server, dir, mirrors, { netFetch: (u, init) => realFetch(u, init) });
+    global.fetch = async () => { throw new TypeError('fetch failed'); };
+    try {
+      const st = await h.updater.checkForUpdates(true);
+      assert(st.status === 'available', 'check via chromium failed: ' + st.status + ' ' + st.error);
+      const done = await h.updater.download();
+      assert(done.status === 'downloaded', 'download via chromium failed: ' + done.status + ' ' + done.error);
+    } finally {
+      global.fetch = realFetch;
+    }
+  });
+
+  await run('16. 网络完全不可用时使用上次检查缓存，不显示检查失败', async () => {
+    const dir = path.join(tmpRoot, 'case-' + (++caseNo));
+    fs.mkdirSync(dir, { recursive: true });
+    server.modes = { m1: 'good', m2: 'good', official: 'good' };
+    server.dropped = {};
+    server.probeDelay = { m1: 0, m2: 0, official: 0 };
+    server.requests = [];
+    const h = makeHarness(server, dir, mirrors);
+    const first = await h.updater.checkForUpdates(true);
+    assert(first.status === 'available' && !first.fromCache, '首次检查应来自网络: ' + first.status);
+    const prevManifest = process.env.ASTRO_UPDATE_MANIFEST;
+    process.env.ASTRO_UPDATE_MANIFEST = 'http://127.0.0.1:1/manifest.json';
+    try {
+      const cached = await h.updater.checkForUpdates(true);
+      assert(cached.status === 'available', '缓存回退状态=' + cached.status + ' ' + cached.error);
+      assert(cached.fromCache === true, 'fromCache 应为 true');
+      assert(cached.latestVersion === VERSION, '缓存版本=' + cached.latestVersion);
+    } finally {
+      process.env.ASTRO_UPDATE_MANIFEST = prevManifest;
+    }
   });
 
   await server.close();

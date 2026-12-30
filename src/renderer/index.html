@@ -220,7 +220,7 @@
           <div class="wc-stat"><b>0</b><span>文件上传</span></div>
         </div>
       </div>
-      <div class="wc-foot">星阅 AstroRead v0.7.2 · Windows 10 / 11 · 本地离线，永不联网上传</div>
+      <div class="wc-foot">星阅 AstroRead v0.7.3 · Windows 10 / 11 · 本地离线，永不联网上传</div>
     </div>
 
     <!-- 拖放蒙层 -->
@@ -272,6 +272,7 @@
                 <button id="updDownloadBtn" class="btn primary sm hidden"><svg class="ic"><use href="#i-download"/></svg>立即下载</button>
                 <button id="updInstallBtn" class="btn primary sm hidden"><svg class="ic"><use href="#i-check"/></svg>立即安装并重启</button>
                 <button id="updInstallerBtn" class="btn ghost sm hidden">运行安装程序</button>
+                <button id="updBrowserBtn" class="btn ghost sm hidden"><svg class="ic"><use href="#i-download"/></svg>浏览器下载安装包</button>
                 <button id="updReleaseBtn" class="btn ghost sm"><svg class="ic"><use href="#i-external"/></svg>打开发布页面</button>
               </div>
               <div id="updHint" class="upd-hint hidden"></div>
@@ -284,14 +285,14 @@
               <button class="upd-switch" role="switch" aria-checked="true" data-upd-setting="autoCheck" aria-label="启动时自动检查更新"><i></i></button>
             </div>
             <div class="upd-setting-row">
-              <div class="upd-setting-text"><b>自动下载更新</b><span>发现新版本后，自动从最快的可用源下载，支持断点续传与自动重试</span></div>
+              <div class="upd-setting-text"><b>自动下载更新</b><span>发现新版本后自动探测可用线路，按 2 MB 分块断点续传，失败或过慢时自动切换</span></div>
               <button class="upd-switch" role="switch" aria-checked="true" data-upd-setting="autoDownload" aria-label="自动下载更新"><i></i></button>
             </div>
             <div class="upd-setting-row">
               <div class="upd-setting-text"><b>自动安装更新</b><span>下载并校验完成后自动安装并重启；有未保存文件时会暂缓</span></div>
               <button class="upd-switch" role="switch" aria-checked="true" data-upd-setting="autoInstall" aria-label="自动安装更新"><i></i></button>
             </div>
-            <div class="upd-note"><svg class="ic"><use href="#i-shield"/></svg><span>安装包支持多镜像自动切换与断点续传，网络中断后可继续下载；所有来源下载的安装包都必须通过 SHA-256 校验才会被安装。</span></div>
+            <div class="upd-note"><svg class="ic"><use href="#i-shield"/></svg><span>安装包按 2 MB 分块下载并保留断点，网络中断或线路过慢时自动换源续传；所有来源下载的安装包都必须通过文件大小、PE 头与 SHA-256 校验才会被安装。</span></div>
           </section>
           <section class="upd-settings">
             <div class="upd-sec-head"><span>系统托盘</span><small>更改后自动保存</small></div>

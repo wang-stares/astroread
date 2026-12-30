@@ -1,5 +1,5 @@
 /* 星阅 AstroRead — Electron 主进程 */
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen, Tray, nativeImage, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen, Tray, nativeImage, Notification, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -1036,6 +1036,7 @@ function registerIpc() {
   updater = createUpdater({
     app: app, ipcMain: ipcMain, getWindow: () => win, getStore: () => store,
     scheduleSave: scheduleSave, shell: shell, logger: console.log,
+    netFetch: (net && typeof net.fetch === 'function') ? function (url, init) { return net.fetch(url, init); } : null,
     onStateChange: onUpdaterStateChange
   });
   try { trayUpdateState = updater.getState(); } catch (e) {}
