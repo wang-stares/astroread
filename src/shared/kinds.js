@@ -1,0 +1,179 @@
+/* 星阅 AstroRead — 文件类型识别（主进程与渲染进程共用） */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Kinds = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const EXT = {};
+  function add(kind, exts) {
+    exts.split(/\s+/).forEach(function (e) { if (e) EXT[e] = kind; });
+  }
+
+  add('markdown', 'md markdown mdx mkd mdown');
+  add('text', 'txt text log nfo me lst note srt vtt ass ssa ics vcf vcard eml mht mhtml url pem crt cer');
+  add('code', 'js mjs cjs jsx ts tsx mts cts json jsonc json5 xml xsl xslt yaml yml toml ini cfg conf env properties html htm xhtml css scss sass less styl vue svelte astro py pyw pyi c h cpp cc cxx hpp hh hxx cs go rs rb php pl pm lua r sql graphql gql proto sh bash zsh fish bat cmd ps1 psm1 vbs asm s nasm kt kts scala sc groovy gradle dart swift m mm tex bib dockerfile makefile cmake mk tf tfvars hcl nix vim el clj cljs ex exs erl hrl hs lhs ml mli fs fsx f90 f95 pas pp d nim zig wast wat coffee sol move gitignore editorconfig gitattributes npmrc yarnrc browserslistrc babelrc eslintrc prettierrc');
+  add('docx', 'docx docm dotx dotm');
+  add('doc', 'doc dot wps');
+  add('rtf', 'rtf');
+  add('ofd', 'ofd');
+  add('odt', 'odt ott sxw');
+  add('pptx', 'pptx pptm ppsx ppsm potx potm');
+  add('ppt', 'ppt pps pot dps');
+  add('odp', 'odp otp');
+  add('xlsx', 'xlsx xlsm xlsb xltx xltm');
+  add('xls', 'xls xlt et');
+  add('ods', 'ods ots');
+  add('csv', 'csv tsv tab');
+  add('pdf', 'pdf');
+  add('epub', 'epub');
+  add('fb2', 'fb2');
+  add('ebook', 'mobi azw azw3 prc djvu cbz cbr');
+  add('image', 'jpg jpeg jfif pjpeg pjp png apng gif webp bmp dib svg ico cur avif');
+  add('tga', 'tga icb vda vst');
+  add('netpbm', 'ppm pgm pbm pnm');
+  add('icns', 'icns');
+  add('heic', 'heic heif hif heics heifs avci');
+  add('tiff', 'tif tiff');
+  add('psd', 'psd psb');
+  add('raw', 'cr2 cr3 crw nef nrw arw srf sr2 dng orf raf rw2 pef x3f 3fr iiq erf mef mos mrw rwl rwz kdc dcr');
+  add('video', 'mp4 m4v mov qt webm mkv avi wmv flv f4v mpg mpeg mpe m2v m2ts 3gp 3g2 ogv rm rmvb vob asf mxf divx');
+  add('audio', 'mp3 wav wave flac aac m4a m4b m4r ogg oga opus wma ape aiff aif aifc amr mid midi mka au caf dsf dff');
+  add('font', 'ttf otf ttc woff woff2 eot');
+  add('archive', 'zip rar 7z tar gz tgz bz2 tbz2 xz txz iso cab zst lz4 lzma lz');
+  add('apk', 'apk xapk apks aab apkm');
+  add('exe', 'exe dll msi sys com ocx cpl scr');
+  add('iwork', 'pages numbers key');
+  add('disk', 'dmg img vhd vhdx vmdk');
+  add('design', 'ai eps sketch fig xd');
+  add('binary', '');
+
+  const META = {
+    folder:   { label: '文件夹',              grad: ['#4f7dff', '#7aa2ff'], mark: 'folder' },
+    markdown: { label: 'Markdown',           grad: ['#586274', '#94a3b8'], mark: 'MD' },
+    text:     { label: '文本文件',            grad: ['#5b6678', '#94a3b8'], mark: 'TXT' },
+    code:     { label: '源代码',              grad: ['#0369a1', '#38bdf8'], mark: '</>' },
+    docx:     { label: 'Word 文档',           grad: ['#1d4ed8', '#60a5fa'], mark: 'W' },
+    doc:      { label: 'Word 文档 (.doc)',    grad: ['#1d4ed8', '#60a5fa'], mark: 'W' },
+    rtf:      { label: 'RTF 富文本',          grad: ['#4338ca', '#818cf8'], mark: 'RTF' },
+    odt:      { label: 'ODT 文档',            grad: ['#6d28d9', '#a78bfa'], mark: 'ODT' },
+    ofd:      { label: 'OFD 版式文档',        grad: ['#b91c1c', '#fb7185'], mark: 'OFD' },
+    pptx:     { label: 'PowerPoint 演示',     grad: ['#c2410c', '#fb8a5a'], mark: 'P' },
+    ppt:      { label: 'PowerPoint (.ppt)',   grad: ['#c2410c', '#fb8a5a'], mark: 'P' },
+    odp:      { label: 'ODP 演示',            grad: ['#c2410c', '#fdba74'], mark: 'ODP' },
+    xlsx:     { label: 'Excel 表格',          grad: ['#15803d', '#4ade80'], mark: 'X' },
+    xls:      { label: 'Excel 表格 (.xls)',   grad: ['#15803d', '#4ade80'], mark: 'X' },
+    ods:      { label: 'ODS 表格',            grad: ['#15803d', '#86efac'], mark: 'ODS' },
+    csv:      { label: 'CSV 表格',            grad: ['#0f766e', '#2dd4bf'], mark: 'CSV' },
+    pdf:      { label: 'PDF 文档',            grad: ['#b91c1c', '#fb7185'], mark: 'PDF' },
+    epub:     { label: 'EPUB 电子书',         grad: ['#6d28d9', '#c084fc'], mark: 'EPUB' },
+    fb2:      { label: 'FB2 电子书',          grad: ['#6d28d9', '#c084fc'], mark: 'FB2' },
+    ebook:    { label: '电子书',              grad: ['#6d28d9', '#c084fc'], mark: 'BOOK' },
+    image:    { label: '图片',                grad: ['#0e7490', '#22d3ee'], mark: 'IMG' },
+    tga:      { label: 'TGA 图片',            grad: ['#0e7490', '#22d3ee'], mark: 'TGA' },
+    netpbm:   { label: 'Netpbm 图片',         grad: ['#0e7490', '#22d3ee'], mark: 'PPM' },
+    icns:     { label: 'Apple 图标',          grad: ['#0e7490', '#67e8f9'], mark: 'ICNS' },
+    heic:     { label: 'HEIF 图片',           grad: ['#0e7490', '#67e8f9'], mark: 'HEIC' },
+    tiff:     { label: 'TIFF 图片',           grad: ['#0e7490', '#2dd4bf'], mark: 'TIFF' },
+    psd:      { label: 'Photoshop 文档',      grad: ['#1d4ed8', '#3b82f6'], mark: 'PSD' },
+    raw:      { label: '相机 RAW',            grad: ['#3f4a5c', '#94a3b8'], mark: 'RAW' },
+    video:    { label: '视频',                grad: ['#5b21b6', '#a78bfa'], mark: '▶' },
+    audio:    { label: '音频',                grad: ['#92400e', '#fbbf24'], mark: '♪' },
+    font:     { label: '字体',                grad: ['#9d174d', '#f472b6'], mark: 'Aa' },
+    archive:  { label: '压缩包',              grad: ['#854d0e', '#facc15'], mark: 'ZIP' },
+    apk:      { label: 'Android 应用包',      grad: ['#065f46', '#34d399'], mark: 'APK' },
+    exe:      { label: 'Windows 程序',        grad: ['#334155', '#64748b'], mark: 'EXE' },
+    iwork:    { label: 'iWork 文档',          grad: ['#1e40af', '#93c5fd'], mark: 'iWork' },
+    disk:     { label: '磁盘映像',            grad: ['#334155', '#64748b'], mark: 'IMG' },
+    design:   { label: '设计文件',            grad: ['#9d174d', '#f472b6'], mark: 'AI' },
+    binary:   { label: '文件',                grad: ['#334155', '#64748b'], mark: '?' }
+  };
+
+  const SPECIAL = {
+    dockerfile: 'dockerfile', makefile: 'makefile', 'cmakelists.txt': 'cmake',
+    license: 'text', licence: 'text', readme: 'text', changelog: 'text',
+    authors: 'text', notice: 'text', 'package.json': 'json', '.gitignore': 'gitignore',
+    '.env': 'env', '.npmrc': 'npmrc', '.editorconfig': 'editorconfig'
+  };
+
+  function classify(name) {
+    if (!name) return 'binary';
+    const low = String(name).toLowerCase();
+    if (SPECIAL[low]) return low === 'json' ? 'code' : 'code';
+    const i = low.lastIndexOf('.');
+    let ext = '';
+    if (i > 0) ext = low.slice(i + 1);
+    else if (i === 0) ext = low.slice(1); // 例如 .gitignore
+    if (SPECIAL[ext]) return 'code';
+    return EXT[ext] || 'binary';
+  }
+
+  function extOf(name) {
+    const low = String(name || '').toLowerCase();
+    const i = low.lastIndexOf('.');
+    if (i > 0) return low.slice(i + 1);
+    if (i === 0) return low.slice(1);
+    return '';
+  }
+
+  const LANG = {
+    js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
+    ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript', json: 'json', jsonc: 'json', json5: 'json',
+    xml: 'xml', xsl: 'xml', xslt: 'xml', html: 'xml', htm: 'xml', xhtml: 'xml', svg: 'xml',
+    css: 'css', scss: 'scss', less: 'less', vue: 'xml', svelte: 'xml',
+    py: 'python', pyw: 'python', pyi: 'python', java: 'java', c: 'c', h: 'c',
+    cpp: 'cpp', cc: 'cpp', cxx: 'cpp', hpp: 'cpp', hh: 'cpp', cs: 'csharp',
+    go: 'go', rs: 'rust', rb: 'ruby', php: 'php', swift: 'swift', kt: 'kotlin', kts: 'kotlin',
+    dart: 'dart', lua: 'lua', r: 'r', sql: 'sql', sh: 'bash', bash: 'bash', zsh: 'bash',
+    bat: 'dos', cmd: 'dos', ps1: 'powershell', psm1: 'powershell', vbs: 'vbnet',
+    yml: 'yaml', yaml: 'yaml', toml: 'ini', ini: 'ini', cfg: 'ini', conf: 'ini', env: 'ini',
+    properties: 'properties', tex: 'latex', bib: 'latex',
+    kt_: 'kotlin', scala: 'scala', sc: 'scala', groovy: 'groovy', gradle: 'groovy',
+    m: 'objectivec', mm: 'objectivec', asm: 'x86asm', s: 'x86asm', nasm: 'x86asm',
+    perl: 'perl', pl: 'perl', pm: 'perl', el: 'lisp', clj: 'clojure', cljs: 'clojure',
+    ex: 'elixir', exs: 'elixir', erl: 'erlang', hs: 'haskell', ml: 'ocaml',
+    fs: 'fsharp', f90: 'fortran', pas: 'delphi', d: 'd', nim: 'nim',
+    graphql: 'graphql', gql: 'graphql', proto: 'protobuf', mk: 'makefile', cmake: 'cmake',
+    dockerfile: 'dockerfile', makefile: 'makefile', tf: 'ini', hcl: 'ini', nix: 'nix',
+    md: 'markdown', markdown: 'markdown', mdx: 'markdown', mkd: 'markdown',
+    srt: 'plaintext', vtt: 'plaintext', log: 'plaintext', txt: 'plaintext',
+    gitignore: 'plaintext', editorconfig: 'ini', npmrc: 'ini'
+  };
+
+  function languageFor(ext) {
+    return LANG[(ext || '').toLowerCase()] || '';
+  }
+
+  const IMAGE_PLAIN = ['jpg', 'jpeg', 'jfif', 'pjpeg', 'pjp', 'png', 'apng', 'gif', 'webp', 'bmp', 'dib', 'svg', 'ico', 'cur', 'avif'];
+  const IMAGE_LIKE = ['image', 'heic', 'tiff', 'psd', 'raw'];
+  const TEXT_LIKE = ['markdown', 'text', 'code'];
+
+  function mimeFor(name) {
+    const ext = extOf(name);
+    const m = {
+      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+      bmp: 'image/bmp', svg: 'image/svg+xml', ico: 'image/x-icon', avif: 'image/avif',
+      heic: 'image/heic', heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff', psd: 'image/vnd.adobe.photoshop',
+      pdf: 'application/pdf', zip: 'application/zip', rar: 'application/vnd.rar', '7z': 'application/x-7z-compressed',
+      mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg',
+      mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo',
+      doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      md: 'text/markdown', txt: 'text/plain', json: 'application/json', html: 'text/html', xml: 'application/xml',
+      csv: 'text/csv', epub: 'application/epub+zip', rtf: 'application/rtf', odt: 'application/vnd.oasis.opendocument.text',
+      ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2', apk: 'application/vnd.android.package-archive',
+      exe: 'application/vnd.microsoft.portable-executable',
+      ofd: 'application/ofd', fb2: 'application/x-fictionbook+xml', icns: 'image/icns',
+      tga: 'image/x-tga', ppm: 'image/x-portable-pixmap', pgm: 'image/x-portable-graymap', pbm: 'image/x-portable-bitmap',
+      eml: 'message/rfc822', mht: 'multipart/related', mhtml: 'multipart/related',
+      wps: 'application/vnd.ms-works', et: 'application/vnd.ms-excel', dps: 'application/vnd.ms-powerpoint',
+      pages: 'application/vnd.apple.pages', numbers: 'application/vnd.apple.numbers', key: 'application/vnd.apple.keynote',
+      '7z': 'application/x-7z-compressed', tar: 'application/x-tar', gz: 'application/gzip', xz: 'application/x-xz', bz2: 'application/x-bzip2'
+    };
+    return m[ext] || 'application/octet-stream';
+  }
+
+  return {
+    EXT: EXT, META: META, classify: classify, extOf: extOf, languageFor: languageFor,
+    mimeFor: mimeFor, IMAGE_PLAIN: IMAGE_PLAIN, IMAGE_LIKE: IMAGE_LIKE, TEXT_LIKE: TEXT_LIKE
+  };
+});

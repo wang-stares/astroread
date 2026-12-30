@@ -1,0 +1,727 @@
+/* 星阅 AstroRead — Electron 主进程 */
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const fsp = fs.promises;
+const os = require('os');
+const { pathToFileURL } = require('url');
+const { spawn } = require('child_process');
+const Kinds = require('../shared/kinds.js');
+
+let iconv = null, jschardet = null, FileType = null, WordExtractor = null;
+try { iconv = require('iconv-lite'); } catch (e) { console.warn('iconv-lite missing', e.message); }
+try { jschardet = require('jschardet'); } catch (e) { console.warn('jschardet missing', e.message); }
+try { FileType = require('file-type'); } catch (e) { console.warn('file-type missing', e.message); }
+try { WordExtractor = require('word-extractor'); } catch (e) { console.warn('word-extractor missing', e.message); }
+
+const IS_TEST = !!process.env.OMNI_TEST;
+const SHOT_DIR = process.env.OMNI_SHOT_DIR || path.join(os.tmpdir(), 'omni-shots');
+const IS_WIN = process.platform === 'win32';
+
+// 让 Windows 上的 Chromium 尽可能启用平台 HEVC 解码（Live Photo 的 MOV 多为 HEVC）
+try { app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport'); } catch (e) {}
+
+let win = null;
+let store = null;
+let storePath = null;
+let saveTimer = null;
+
+const DEFAULT_STORE = {
+  theme: 'dark',
+  lastFolder: null,
+  recentFiles: [],
+  recentFolders: [],
+  view: 'grid',
+  sort: { key: 'name', dir: 'asc' },
+  textSize: 14,
+  windowBounds: null
+};
+
+/* ------------------------------ 存档 ------------------------------ */
+function loadStore() {
+  storePath = path.join(app.getPath('userData'), 'store.json');
+  try {
+    const raw = fs.readFileSync(storePath, 'utf8');
+    store = Object.assign({}, DEFAULT_STORE, JSON.parse(raw));
+  } catch (e) {
+    store = Object.assign({}, DEFAULT_STORE);
+  }
+  if (!store.sort || !store.sort.key) store.sort = { key: 'name', dir: 'asc' };
+}
+function saveStoreNow() {
+  if (!storePath || !store) return;
+  try {
+    fs.mkdirSync(path.dirname(storePath), { recursive: true });
+    fs.writeFileSync(storePath, JSON.stringify(store, null, 2), 'utf8');
+  } catch (e) { console.warn('save store failed', e.message); }
+}
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveStoreNow, 180);
+}
+
+/* ------------------------------ 类型辅助 ------------------------------ */
+const SKIP_NAMES = new Set(['desktop.ini', 'thumbs.db', '$recycle.bin', 'system volume information', '.ds_store', 'pagefile.sys', 'hiberfil.sys', 'swapfile.sys']);
+
+function classifyName(name) { return Kinds.classify(name); }
+function safeUrl(p) { try { return pathToFileURL(p).href; } catch (e) { return ''; } }
+function fmtCollator() { try { return new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' }); } catch (e) { return { compare: (a, b) => a.localeCompare(b) }; } }
+const collator = fmtCollator();
+
+function baseEntry(p, st, name) {
+  name = name || path.basename(p);
+  const isDir = st.isDirectory();
+  return {
+    name,
+    path: p,
+    url: safeUrl(p),
+    isDir,
+    size: isDir ? 0 : st.size,
+    mtimeMs: st.mtimeMs,
+    birthtimeMs: st.birthtimeMs || st.ctimeMs || st.mtimeMs,
+    ext: isDir ? '' : Kinds.extOf(name),
+    kind: isDir ? 'folder' : classifyName(name),
+    hidden: name.startsWith('.')
+  };
+}
+
+function findLivePair(dirPath, name, nameMap) {
+  const stem = name.replace(/\.[^.]+$/, '');
+  const tries = ['.mov', '.MOV', '.mp4'];
+  for (const t of tries) {
+    const key = (stem + t).toLowerCase();
+    const actual = nameMap ? (nameMap.get(key) || null) : null;
+    if (nameMap) {
+      if (actual) return actual;
+    } else {
+      try { if (fs.existsSync(path.join(dirPath, stem + t))) return stem + t; } catch (e) {}
+    }
+  }
+  return null;
+}
+
+
+/* .ts / .mts / .cts 既可能是 TypeScript 源码，也可能是 MPEG-TS 视频，按内容区分 */
+function isMpegTsHead(buf) {
+  if (!buf || buf.length < 1 || buf[0] !== 0x47) return false;
+  if (buf.length >= 189 && buf[188] !== 0x47) return false;
+  if (buf.length > 32) {
+    let zeros = 0;
+    const n = Math.min(buf.length, 188);
+    for (let i = 0; i < n; i++) if (buf[i] === 0) zeros++;
+    if (zeros < 4) return false;
+  }
+  return true;
+}
+async function refineByContent(e) {
+  if (!e || e.isDir) return;
+  const ext = String(e.ext || '').toLowerCase();
+  if (ext === 'ts' || ext === 'mts' || ext === 'cts') {
+    try {
+      const fh = await fsp.open(e.path, 'r');
+      const b = Buffer.alloc(192);
+      const r = await fh.read(b, 0, 192, 0);
+      await fh.close();
+      const head = b.subarray(0, r.bytesRead);
+      if (isMpegTsHead(head)) { e.kind = 'video'; e.mime = 'video/mp2t'; e.sniffed = true; }
+      else { e.kind = 'code'; }
+    } catch (err) {}
+  }
+}
+
+/* ------------------------------ 目录扫描 ------------------------------ */
+async function listDir(dirPath) {
+  dirPath = path.resolve(dirPath);
+  const dirents = await fsp.readdir(dirPath, { withFileTypes: true });
+  const names = dirents.filter(d => !SKIP_NAMES.has(d.name.toLowerCase())).map(d => d.name);
+  const nameMap = new Map(names.map(n => [n.toLowerCase(), n]));
+
+  const entries = [];
+  const CHUNK = 96;
+  for (let i = 0; i < names.length; i += CHUNK) {
+    const batch = names.slice(i, i + CHUNK);
+    const got = await Promise.all(batch.map(async (name) => {
+      try {
+        const p = path.join(dirPath, name);
+        const st = await fsp.stat(p);
+        if (!st.isDirectory() && !st.isFile()) return null;
+        const e = baseEntry(p, st, name);
+        await refineByContent(e);
+        if (!e.isDir && (e.kind === 'image' || e.kind === 'heic')) {
+          const mov = findLivePair(dirPath, name, nameMap);
+          if (mov) {
+            const mp = path.join(dirPath, mov);
+            e.live = { path: mp, url: safeUrl(mp), name: mov };
+          }
+        }
+        return e;
+      } catch (err) { return null; }
+    }));
+    for (const e of got) if (e) entries.push(e);
+  }
+
+  entries.sort((a, b) => {
+    if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+    const c = collator.compare(a.name, b.name);
+    return c;
+  });
+
+  const parent = path.dirname(dirPath);
+  return { path: dirPath, name: path.basename(dirPath) || dirPath, parent: parent === dirPath ? null : parent, entries };
+}
+
+/* ------------------------------ 单文件详情 ------------------------------ */
+async function statFile(filePath) {
+  filePath = path.resolve(filePath);
+  const st = await fsp.stat(filePath);
+  const name = path.basename(filePath);
+  const e = baseEntry(filePath, st, name);
+  e.isDir = st.isDirectory();
+  if (!e.isDir) {
+    e.mime = Kinds.mimeFor(name);
+    await refineByContent(e);
+    // 魔数嗅探：补充 MIME，并修正误命名的未知文件
+    try {
+      const fh = await fsp.open(filePath, 'r');
+      const head = Buffer.alloc(Math.min(4100, st.size));
+      if (head.length) await fh.read(head, 0, head.length, 0);
+      await fh.close();
+      if (FileType && head.length >= 12) {
+        const ft = await FileType.fromBuffer(head).catch(() => null);
+        if (ft) {
+          e.mime = ft.mime;
+          if (e.kind === 'binary' && ft.ext) {
+            const k = Kinds.classify('x.' + ft.ext);
+            if (k !== 'binary') { e.kind = k; e.ext = ft.ext; e.sniffed = true; }
+          }
+        }
+      }
+      if (e.kind === 'binary' && head.length) {
+        const txt = looksLikeText(head);
+        if (txt) { e.kind = 'text'; e.sniffed = true; }
+      }
+    } catch (err) {}
+    if (e.kind === 'image' || e.kind === 'heic') {
+      try {
+        const dir = path.dirname(filePath);
+        const mov = findLivePair(dir, name, null);
+        if (mov) {
+          const mp = path.join(dir, mov);
+          e.live = { path: mp, url: safeUrl(mp), name: mov };
+        }
+      } catch (err) {}
+    }
+  }
+  e.mime = e.mime || 'inode/directory';
+  return e;
+}
+
+function looksLikeText(buf) {
+  const n = Math.min(buf.length, 2048);
+  if (!n) return false;
+  let printable = 0;
+  for (let i = 0; i < n; i++) {
+    const b = buf[i];
+    if (b === 9 || b === 10 || b === 13 || (b >= 32 && b < 127) || b >= 128) printable++;
+    if (b === 0) return false;
+  }
+  if (printable / n < 0.92) return false;
+  // 高字节比例过高且 UTF-8 不合法 → 可能是二进制
+  let hi = 0;
+  for (let i = 0; i < n; i++) if (buf[i] >= 128) hi++;
+  if (hi > 0) {
+    try { new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { return false; }
+  }
+  return true;
+}
+
+/* ------------------------------ 读取文件 ------------------------------ */
+async function readBuffer(filePath, opts) {
+  opts = opts || {};
+  const st = await fsp.stat(filePath);
+  if (!st.isFile()) throw new Error('不是普通文件');
+  let start = Number.isFinite(opts.start) ? Math.max(0, opts.start) : 0;
+  let end = Number.isFinite(opts.end) ? Math.min(st.size, opts.end) : st.size;
+  let truncated = false;
+  if (Number.isFinite(opts.maxBytes) && end - start > opts.maxBytes) {
+    end = start + opts.maxBytes;
+    truncated = true;
+  }
+  const hardMax = 500 * 1024 * 1024;
+  if (end - start > hardMax) throw new Error('文件超过 500MB，超出内置预览上限');
+  const fh = await fsp.open(filePath, 'r');
+  const buf = Buffer.alloc(Math.max(0, end - start));
+  try {
+    if (buf.length) await fh.read(buf, 0, buf.length, start);
+  } finally { await fh.close(); }
+  return { data: buf, size: st.size, truncated, start, end };
+}
+
+function decodeBuffer(buf) {
+  const TD = TextDecoder;
+  if (!buf || !buf.length) return { text: '', encoding: 'UTF-8' };
+  // BOM
+  if (buf.length >= 3 && buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) {
+    return { text: new TD('utf-8').decode(buf.subarray(3)), encoding: 'UTF-8 (BOM)' };
+  }
+  if (buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE) {
+    return { text: iconv ? iconv.decode(buf.subarray(2), 'utf16le') : new TD('utf-16le').decode(buf.subarray(2)), encoding: 'UTF-16 LE' };
+  }
+  if (buf.length >= 2 && buf[0] === 0xFE && buf[1] === 0xFF) {
+    return { text: iconv ? iconv.decode(buf.subarray(2), 'utf16be') : new TD('utf-16be').decode(buf.subarray(2)), encoding: 'UTF-16 BE' };
+  }
+  // 无 BOM 的 UTF-16 启发式
+  const probe = buf.subarray(0, Math.min(buf.length, 8192));
+  if (probe.length >= 8) {
+    let zeroEven = 0, zeroOdd = 0;
+    const pairs = probe.length >> 1;
+    for (let i = 0; i + 1 < probe.length; i += 2) {
+      if (probe[i] === 0) zeroEven++;
+      if (probe[i + 1] === 0) zeroOdd++;
+    }
+    if (zeroOdd > pairs * 0.3 && zeroEven < pairs * 0.05) {
+      return { text: iconv ? iconv.decode(buf, 'utf16le') : new TD('utf-16le').decode(buf), encoding: 'UTF-16 LE' };
+    }
+    if (zeroEven > pairs * 0.3 && zeroOdd < pairs * 0.05) {
+      return { text: iconv ? iconv.decode(buf, 'utf16be') : new TD('utf-16be').decode(buf), encoding: 'UTF-16 BE' };
+    }
+  }
+  // 严格 UTF-8
+  try {
+    const text = new TD('utf-8', { fatal: true }).decode(buf);
+    return { text, encoding: 'UTF-8' };
+  } catch (e) {}
+
+  // 统计检测（GBK / Big5 / Shift_JIS …）
+  if (jschardet) {
+    try {
+      const sample = buf.subarray(0, Math.min(buf.length, 200000)).toString('latin1');
+      const det = jschardet.detect(sample) || {};
+      const enc = String(det.encoding || '').toLowerCase();
+      const map = {
+        'gb2312': 'gb18030', 'gbk': 'gb18030', 'gb18030': 'gb18030', 'hz-gb-2312': 'gb18030',
+        'big5': 'big5', 'big5-hkscs': 'big5', 'shift_jis': 'shift_jis', 'windows-31j': 'shift_jis',
+        'euc-jp': 'euc-jp', 'euc-kr': 'euc-kr', 'windows-1252': 'win1252', 'iso-8859-1': 'latin1',
+        'windows-1251': 'win1251', 'koi8-r': 'koi8-r', 'iso-8859-2': 'iso88592', 'utf-16le': 'utf16le',
+        'utf-16be': 'utf16be', 'utf-8': 'utf8', 'ascii': 'utf8'
+      };
+      const mapped = map[enc];
+      if (iconv && mapped && mapped !== 'utf8' && iconv.encodingExists(mapped)) {
+        const text = iconv.decode(buf, mapped);
+        return { text, encoding: prettyEnc(mapped) };
+      }
+    } catch (e) {}
+  }
+  if (iconv && iconv.encodingExists('gb18030')) {
+    return { text: iconv.decode(buf, 'gb18030'), encoding: 'GB18030' };
+  }
+  return { text: buf.toString('utf8'), encoding: 'UTF-8' };
+}
+
+function prettyEnc(m) {
+  const map = { gb18030: 'GB18030', big5: 'Big5', shift_jis: 'Shift_JIS', 'euc-jp': 'EUC-JP', 'euc-kr': 'EUC-KR', win1252: 'Windows-1252', win1251: 'Windows-1251', latin1: 'Windows-1252', 'iso88592': 'ISO-8859-2', 'koi8-r': 'KOI8-R', utf16le: 'UTF-16 LE', utf16be: 'UTF-16 BE' };
+  return map[m] || m;
+}
+
+async function readText(filePath, opts) {
+  opts = opts || {};
+  const max = Number.isFinite(opts.maxBytes) ? opts.maxBytes : 24 * 1024 * 1024;
+  const r = await readBuffer(filePath, { maxBytes: max });
+  const dec = decodeBuffer(r.data);
+  return { text: dec.text, encoding: dec.encoding, size: r.size, truncated: r.truncated };
+}
+
+async function extractDoc(filePath) {
+  if (!WordExtractor) throw new Error('缺少 .doc 解析组件');
+  const ex = new WordExtractor();
+  const doc = await ex.extract(filePath);
+  let body = '';
+  try { body = doc.getBody() || ''; } catch (e) {}
+  if (!body) { try { body = doc.getText() || ''; } catch (e) {} }
+  return { text: body };
+}
+
+async function resolveUrl(baseDir, rel) {
+  let clean = String(rel || '').trim();
+  if (/^(https?:|data:|blob:|file:|mailto:|tel:)/i.test(clean)) return { url: clean, external: true, exists: true };
+  clean = clean.split('#')[0].split('?')[0];
+  let decoded = clean;
+  try { decoded = decodeURIComponent(clean); } catch (e) {}
+  decoded = decoded.replace(/^file:\/\/\//i, '');
+  const abs = path.resolve(baseDir, decoded);
+  let exists = false;
+  try { await fsp.access(abs); exists = true; } catch (e) {}
+  return { url: safeUrl(abs), path: abs, exists };
+}
+
+
+/* ------------------------------ 压缩包（7za） ------------------------------ */
+function sevenZipPath() {
+  try {
+    if (process.env.OMNI_7ZA && fs.existsSync(process.env.OMNI_7ZA)) return process.env.OMNI_7ZA;
+    if (process.platform === 'win32') {
+      const arch = process.arch === 'ia32' ? 'ia32' : (process.arch === 'arm64' ? 'arm64' : 'x64');
+      const cands = [
+        process.resourcesPath ? path.join(process.resourcesPath, 'bin', '7za.exe') : '',
+        path.join(__dirname, '../../node_modules/7zip-bin/win', arch, '7za.exe')
+      ];
+      for (const c of cands) { if (c && fs.existsSync(c)) return c; }
+    } else {
+      const plat = process.platform === 'darwin' ? 'mac' : 'linux';
+      const arch = process.arch === 'arm64' ? 'arm64' : (process.arch === 'ia32' ? 'ia32' : 'x64');
+      const c = path.join(__dirname, '../../node_modules/7zip-bin', plat, arch, '7za');
+      if (fs.existsSync(c)) return c;
+    }
+  } catch (e) {}
+  return null;
+}
+
+function detectArchiveFormat(filePath) {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const b = Buffer.alloc(512);
+    const n = fs.readSync(fd, b, 0, 512, 0);
+    let tail = Buffer.alloc(0);
+    try { const size = fs.fstatSync(fd).size; if (size > 32769) { tail = Buffer.alloc(6); fs.readSync(fd, tail, 0, 6, 32769); } } catch (e) {}
+    fs.closeSync(fd);
+    const h = b.subarray(0, n);
+    if (n >= 4 && h[0] === 0x50 && h[1] === 0x4B) return 'ZIP';
+    if (n >= 7 && h[0] === 0x52 && h[1] === 0x61 && h[2] === 0x72 && h[3] === 0x21 && h[4] === 0x1A && h[5] === 0x07) return 'RAR';
+    if (n >= 6 && h[0] === 0x37 && h[1] === 0x7A && h[2] === 0xBC && h[3] === 0xAF && h[4] === 0x27 && h[5] === 0x1C) return '7Z';
+    if (n >= 2 && h[0] === 0x1F && h[1] === 0x8B) return 'GZIP';
+    if (n >= 3 && h[0] === 0x42 && h[1] === 0x5A && h[2] === 0x68) return 'BZIP2';
+    if (n >= 6 && h[0] === 0xFD && h[1] === 0x37 && h[2] === 0x7A && h[3] === 0x58 && h[4] === 0x5A && h[5] === 0x00) return 'XZ';
+    if (n >= 4 && h[0] === 0x28 && h[1] === 0xB5 && h[2] === 0x2F && h[3] === 0xFD) return 'ZSTD';
+    if (n >= 4 && h[0] === 0x04 && h[1] === 0x22 && h[2] === 0x4D && h[3] === 0x18) return 'LZ4';
+    if (n >= 4 && h[0] === 0x4D && h[1] === 0x53 && h[2] === 0x43 && h[3] === 0x46) return 'CAB';
+    if (n >= 265 && h.subarray(257, 262).toString('latin1') === 'ustar') return 'TAR';
+    if (tail.length >= 5 && tail.subarray(1, 6).toString('latin1') === 'CD001') return 'ISO';
+  } catch (e) {}
+  return '压缩包';
+}
+
+function run7zList(bin, filePath) {
+  return new Promise(function (resolve) {
+    let child;
+    try { child = spawn(bin, ['l', '-slt', '-ba', '-sccUTF-8', '--', filePath], { windowsHide: true }); }
+    catch (e) { return resolve({ ok: false, error: String((e && e.message) || e), text: '' }); }
+    let done = false, total = 0, err = '', tooBig = false;
+    const chunks = [];
+    const finish = function (v) { if (!done) { done = true; resolve(v); } };
+    const timer = setTimeout(function () { try { child.kill(); } catch (e) {} finish({ ok: false, error: '读取压缩包超时', text: '' }); }, 30000);
+    child.stdout.on('data', function (d) {
+      total += d.length;
+      if (total > 24 * 1024 * 1024) { tooBig = true; try { child.kill(); } catch (e) {} return; }
+      chunks.push(d);
+    });
+    child.stderr.on('data', function (d) { err += d.toString(); if (err.length > 2000) err = err.slice(-2000); });
+    child.on('error', function (e) { clearTimeout(timer); finish({ ok: false, error: String((e && e.message) || e), text: '' }); });
+    child.on('close', function () {
+      clearTimeout(timer);
+      finish({ ok: !tooBig, error: tooBig ? '文件列表太大，未能全部显示' : err.trim(), text: Buffer.concat(chunks).toString('utf8').replace(/\r/g, '') });
+    });
+  });
+}
+
+function parse7zList(text) {
+  const blocks = text.split(/\n\s*\n/);
+  const files = [], seen = new Set();
+  for (const block of blocks) {
+    const o = {};
+    for (const line of block.split('\n')) {
+      const m = line.match(/^([^=]+?)\s*=\s?(.*)$/);
+      if (m) o[m[1].trim()] = m[2].trim();
+    }
+    if (!o.Path) continue;
+    const name = o.Path; if (seen.has(name)) continue; seen.add(name);
+    const isDir = o.Folder === '+' || !!(o.Attributes && /^D/i.test(o.Attributes)) || /[\\/]$/.test(name);
+    const size = parseInt(o.Size, 10) || 0;
+    const compRaw = parseInt(o['Packed Size'], 10);
+    files.push({ name: name, size: size, comp: Number.isFinite(compRaw) ? compRaw : 0, dir: isDir, encrypted: o.Encrypted === '+' });
+    if (files.length >= 3000) break;
+  }
+  return files;
+}
+
+function extract7zToFile(bin, filePath, outPath, maxBytes) {
+  return new Promise(function (resolve) {
+    let child;
+    try { child = spawn(bin, ['e', '-so', '-bd', '--', filePath], { windowsHide: true }); }
+    catch (e) { return resolve(false); }
+    let done = false, total = 0, ok = true;
+    const ws = fs.createWriteStream(outPath);
+    const finish = function (v) { if (!done) { done = true; resolve(v); } };
+    const timer = setTimeout(function () { ok = false; try { child.kill(); } catch (e) {} try { ws.destroy(); } catch (e) {} finish(false); }, 30000);
+    child.stdout.on('data', function (d) {
+      total += d.length;
+      if (total > maxBytes) { ok = false; try { child.kill(); } catch (e) {} try { ws.destroy(); } catch (e) {} return; }
+      try { ws.write(d); } catch (e) {}
+    });
+    child.stderr.on('data', function () {});
+    child.on('error', function () { clearTimeout(timer); try { ws.destroy(); } catch (e) {} finish(false); });
+    child.on('close', function (code) {
+      clearTimeout(timer);
+      if (!ok) return finish(false);
+      ws.end(function () { finish(code === 0); });
+    });
+  });
+}
+
+function decodeTarName(buf) {
+  let s = buf.toString('utf8');
+  if (s.indexOf('\uFFFD') >= 0) { try { s = new TextDecoder('gbk').decode(buf); } catch (e) {} }
+  return s;
+}
+
+function parseTarFile(filePath) {
+  const st = fs.statSync(filePath);
+  if (st.size > 512 * 1024 * 1024) return [];
+  const buf = fs.readFileSync(filePath);
+  const files = [];
+  let off = 0, nextName = null, zeroRun = 0;
+  while (off + 512 <= buf.length) {
+    const hdr = buf.subarray(off, off + 512);
+    let allZero = true;
+    for (let i = 0; i < 512; i++) { if (hdr[i] !== 0) { allZero = false; break; } }
+    if (allZero) { zeroRun++; if (zeroRun >= 2) break; off += 512; continue; }
+    zeroRun = 0;
+    const nameRaw = hdr.subarray(0, 100);
+    let end = nameRaw.indexOf(0); if (end < 0) end = 100;
+    let name = decodeTarName(nameRaw.subarray(0, end));
+    const prefixRaw = hdr.subarray(345, 500);
+    let pEnd = prefixRaw.indexOf(0); if (pEnd < 0) pEnd = 155;
+    const prefix = decodeTarName(prefixRaw.subarray(0, pEnd));
+    const size = parseInt(hdr.subarray(124, 136).toString('ascii').replace(/\0.*$/, '').trim(), 8) || 0;
+    const type = String.fromCharCode(hdr[156] || 48);
+    const dataOff = off + 512;
+    const dataEnd = Math.min(buf.length, dataOff + size);
+    if (type === 'x' || type === 'g') {
+      const data = buf.subarray(dataOff, dataEnd).toString('utf8');
+      for (const line of data.split('\n')) {
+        const m = line.match(/^\d+ ([^=]+)=(.*)$/);
+        if (m && m[1] === 'path') nextName = m[2];
+      }
+    } else if (type === 'L') {
+      nextName = buf.subarray(dataOff, dataEnd).toString('utf8').replace(/\0+$/, '');
+    } else if (type === '0' || type === '\0' || type === '7' || type === '5') {
+      let full = nextName || (prefix ? prefix + '/' : '') + name;
+      nextName = null;
+      if (full.startsWith('./')) full = full.slice(2);
+      const isDir = type === '5' || full.endsWith('/');
+      if (full) files.push({ name: full, size: isDir ? 0 : size, comp: 0, dir: isDir, encrypted: false });
+      if (files.length >= 3000) break;
+    } else { nextName = null; }
+    off = dataOff + Math.ceil(size / 512) * 512;
+  }
+  return files;
+}
+
+async function listArchive7z(filePath) {
+  const bin = sevenZipPath();
+  if (!bin) return { ok: false, error: '缺少解压组件 7za' };
+  const fmt = detectArchiveFormat(filePath);
+  const res = await run7zList(bin, filePath);
+  if (!res.ok && !res.text) return { ok: false, error: res.error || '读取压缩包失败' };
+  let files = parse7zList(res.text);
+  // .tar.gz / .tar.bz2 / .tar.xz / .tar.zst：7za 第一层只看到里面的 .tar，再解一层列出真实文件
+  const isWrappedTar = files.length === 1 && !files[0].dir && /\.tar$/i.test(files[0].name) && /^(GZIP|BZIP2|XZ|ZSTD)$/.test(fmt);
+  if (isWrappedTar) {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'astroread-arc-'));
+    const tmpTar = path.join(tmpDir, 'inner.tar');
+    try {
+      if (await extract7zToFile(bin, filePath, tmpTar, 512 * 1024 * 1024)) {
+        const inner = parseTarFile(tmpTar);
+        if (inner.length) {
+          const label = ({ GZIP: 'TAR.GZ', BZIP2: 'TAR.BZ2', XZ: 'TAR.XZ', ZSTD: 'TAR.ZST' })[fmt] || 'TAR';
+          return { ok: true, files: inner, format: label };
+        }
+      }
+    } catch (e) {}
+    finally { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) {} }
+  }
+  if (!files.length) return { ok: false, error: res.error || '没有读取到文件列表（可能已加密或需要分卷）' };
+  return { ok: true, files: files, format: fmt };
+}
+
+/* ------------------------------ 窗口 ------------------------------ */
+function createWindow() {
+  let bounds = { width: 1480, height: 940 };
+  if (store.windowBounds && store.windowBounds.width >= 1000 && store.windowBounds.height >= 600) {
+    bounds = Object.assign({}, store.windowBounds);
+    try {
+      const wa = screen.getDisplayMatching(bounds).workArea;
+      if (bounds.x > wa.x + wa.width - 200 || bounds.y > wa.y + wa.height - 150 || bounds.x + bounds.width < wa.x + 200) {
+        delete bounds.x; delete bounds.y;
+      }
+    } catch (e) {}
+  }
+  win = new BrowserWindow({
+    width: bounds.width,
+    height: bounds.height,
+    x: bounds.x,
+    y: bounds.y,
+    minWidth: 1120,
+    minHeight: 700,
+    frame: false,
+    show: false,
+    backgroundColor: store.theme === 'dark' ? '#0c0c0e' : '#f2f2ee',
+    title: '星阅 AstroRead',
+    icon: path.join(__dirname, '../../assets/icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: false,
+      sandbox: false,
+      spellcheck: false,
+      backgroundThrottling: false
+    }
+  });
+  Menu.setApplicationMenu(null);
+
+  const q = IS_TEST ? ('?test=1' + (process.env.OMNI_TEST_DIR ? '&dir=' + encodeURIComponent(process.env.OMNI_TEST_DIR) : '')) : '';
+  win.loadFile(path.join(__dirname, '../renderer/index.html'), { search: q });
+
+  win.once('ready-to-show', () => {
+    win.show();
+  });
+  win.on('maximize', () => { if (win && win.webContents) win.webContents.send('win:maximized', true); });
+  win.on('unmaximize', () => { if (win && win.webContents) win.webContents.send('win:maximized', false); });
+
+  let bTimer = null;
+  const saveBounds = () => {
+    clearTimeout(bTimer);
+    bTimer = setTimeout(() => {
+      try {
+        if (!win || win.isDestroyed() || win.isMinimized()) return;
+        store.windowBounds = win.isMaximized() ? (store.windowBounds || null) : win.getNormalBounds();
+        if (win.isMaximized()) { const b = win.getNormalBounds(); store.windowBounds = b; }
+        scheduleSave();
+      } catch (e) {}
+    }, 400);
+  };
+  win.on('resize', saveBounds);
+  win.on('move', saveBounds);
+  win.on('close', () => {
+    try {
+      const b = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
+      store.windowBounds = b;
+      saveStoreNow();
+    } catch (e) {}
+  });
+  win.on('closed', () => { win = null; });
+
+  if (IS_TEST) {
+    win.webContents.on('console-message', (...args) => {
+      let level, message, line, sourceId;
+      if (args.length === 1 && args[0] && typeof args[0] === 'object' && 'message' in args[0]) {
+        level = args[0].level; message = args[0].message; line = args[0].lineNumber; sourceId = args[0].sourceId;
+      } else { level = args[1]; message = args[2]; line = args[3]; sourceId = args[4]; }
+      console.log('[renderer]', level, message, (sourceId || '') + ':' + (line || ''));
+    });
+    win.webContents.on('render-process-gone', (e, d) => console.log('[renderer-gone]', JSON.stringify(d)));
+  }
+}
+
+/* ------------------------------ IPC ------------------------------ */
+function registerIpc() {
+  ipcMain.on('win:minimize', () => { if (win) win.minimize(); });
+  ipcMain.on('win:toggleMaximize', () => { if (!win) return; if (win.isMaximized()) win.unmaximize(); else win.maximize(); });
+  ipcMain.on('win:close', () => { if (win) win.close(); });
+
+  ipcMain.handle('app:paths', () => {
+    const out = { platform: process.platform, sep: path.sep, home: app.getPath('home'), appVersion: app.getVersion(), userData: app.getPath('userData') };
+    for (const k of ['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos']) {
+      try { out[k] = app.getPath(k); } catch (e) { out[k] = null; }
+    }
+    const drives = [];
+    if (IS_WIN) {
+      for (let c = 67; c <= 90; c++) {
+        const L = String.fromCharCode(c);
+        const p = L + ':\\';
+        try { fs.accessSync(p); drives.push({ path: p, name: (c === 67 ? '系统盘 (C:)' : '磁盘 (' + L + ':)') }); } catch (e) {}
+      }
+    }
+    if (!drives.length) drives.push({ path: '/', name: '根目录 /' });
+    out.drives = drives;
+    return out;
+  });
+
+  ipcMain.handle('fs:listDir', async (e, p) => listDir(p));
+  ipcMain.handle('fs:listFiles', async (e, paths) => {
+    const out = [];
+    for (const p of (paths || [])) {
+      try { const e2 = await statFile(p); out.push(e2); } catch (err) {}
+    }
+    return out;
+  });
+  ipcMain.handle('fs:stat', async (e, p) => statFile(p));
+  ipcMain.handle('fs:readBuffer', async (e, p, opts) => readBuffer(p, opts));
+  ipcMain.handle('fs:readText', async (e, p, opts) => readText(p, opts));
+  ipcMain.handle('fs:extractDoc', async (e, p) => extractDoc(p));
+  ipcMain.handle('archive:list', async (e, p) => listArchive7z(p));
+  ipcMain.handle('fs:resolveUrl', async (e, base, rel) => resolveUrl(base, rel));
+  ipcMain.handle('fs:openPath', async (e, p) => { try { const err = await shell.openPath(p); return err || ''; } catch (err) { return String(err); } });
+  ipcMain.handle('fs:showInFolder', async (e, p) => { try { shell.showItemInFolder(p); return true; } catch (err) { return false; } });
+  ipcMain.handle('fs:openExternal', async (e, u) => {
+    try { if (/^(https?:|mailto:)/i.test(u)) await shell.openExternal(u); return true; } catch (err) { return false; }
+  });
+
+  ipcMain.handle('dialog:openFiles', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: '选择要阅读的文件', properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '所有文件', extensions: ['*'] }]
+    });
+    return r.canceled ? [] : r.filePaths;
+  });
+  ipcMain.handle('dialog:openFolder', async () => {
+    const r = await dialog.showOpenDialog(win, { title: '选择文件夹', properties: ['openDirectory'] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+
+  ipcMain.handle('store:get', () => store);
+  ipcMain.handle('store:set', (e, patch) => {
+    if (patch && typeof patch === 'object') {
+      for (const k of Object.keys(DEFAULT_STORE)) {
+        if (k in patch) store[k] = patch[k];
+      }
+      scheduleSave();
+    }
+    return true;
+  });
+
+  if (IS_TEST) {
+    ipcMain.handle('test:shot', async (e, name) => {
+      try {
+        const img = await win.webContents.capturePage();
+        fs.mkdirSync(SHOT_DIR, { recursive: true });
+        const fp = path.join(SHOT_DIR, name + '.png');
+        fs.writeFileSync(fp, img.toPNG());
+        return fp;
+      } catch (err) { return String(err); }
+    });
+    ipcMain.on('test:log', (e, ...a) => console.log('[test]', ...a));
+    ipcMain.on('test:done', () => { setTimeout(() => { app.quit(); }, 400); });
+    ipcMain.handle('test:size', () => win.getContentSize());
+    ipcMain.on('test:resize', (e, w, h) => { try { win.setContentSize(w, h); } catch (err) {} });
+  }
+}
+
+/* ------------------------------ 启动 ------------------------------ */
+if (!IS_TEST) {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) { app.quit(); } else {
+    app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  }
+}
+if (IS_WIN) { try { app.setAppUserModelId('com.astroread.app'); } catch (e) {} }
+
+app.whenReady().then(() => {
+  loadStore();
+  registerIpc();
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+
+app.on('window-all-closed', () => { app.quit(); });
+app.on('before-quit', () => { clearTimeout(saveTimer); saveStoreNow(); });

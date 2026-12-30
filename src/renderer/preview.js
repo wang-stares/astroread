@@ -1,0 +1,2279 @@
+/* 星阅 AstroRead — 预览引擎（所有格式的渲染器） */
+(function () {
+  'use strict';
+  const K = window.Kinds;
+  const omni = window.omni;
+  const P = {};
+  window.Preview = P;
+
+  /* ------------------------- 基础工具 ------------------------- */
+  const current = { seq: 0, blobUrls: [], cleanups: [], baseDir: '' };
+
+  function alive(token) { return token === current.seq; }
+  function check(token) { if (!alive(token)) { const e = new Error('cancelled'); e.cancelled = true; throw e; } }
+  function addBlob(url) { current.blobUrls.push(url); return url; }
+  function onCleanup(fn) { current.cleanups.push(fn); }
+  function runCleanups() {
+    for (const fn of current.cleanups) { try { fn(); } catch (e) {} }
+    for (const u of current.blobUrls) { try { URL.revokeObjectURL(u); } catch (e) {} }
+    current.cleanups = []; current.blobUrls = [];
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function escAttr(s) { return esc(s).replace(/\n/g, ' '); }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function fmtSize(n) {
+    if (!Number.isFinite(n)) return '—';
+    if (n < 1024) return n + ' B';
+    const u = ['KB', 'MB', 'GB', 'TB'];
+    let i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+    return (n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) : n.toFixed(2)) + ' ' + u[i];
+  }
+  function fmtDate(ms) {
+    if (!ms) return '—';
+    const d = new Date(ms);
+    const p = function (x) { return String(x).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function fmtDur(s) {
+    if (!isFinite(s)) return '0:00';
+    s = Math.round(s);
+    const m = Math.floor(s / 60), sec = s % 60;
+    if (m >= 60) { const h = Math.floor(m / 60); return h + ':' + String(m % 60).padStart(2, '0') + ':' + String(sec).padStart(2, '0'); }
+    return m + ':' + String(sec).padStart(2, '0');
+  }
+  function u8(data) { return data instanceof Uint8Array ? data : new Uint8Array(data); }
+  function toAB(data) {
+    const u = u8(data);
+    return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
+  }
+  function dirOf(p) { return String(p || '').replace(/[\\/][^\\/]*$/, ''); }
+  function kindLabel(entry) { const m = K.META[entry.kind]; return (m && m.label) || '文件'; }
+  function tileGrad(entry) { const m = K.META[entry.kind] || K.META.binary; return 'linear-gradient(140deg,' + m.grad[0] + ',' + m.grad[1] + ')'; }
+  function tileMark(entry) {
+    const m = K.META[entry.kind] || K.META.binary;
+    if (entry.kind === 'binary' && entry.ext) return entry.ext.slice(0, 4).toUpperCase();
+    return m.mark;
+  }
+  function setVeilText(body, text) {
+    const span = body.querySelector('.veil span');
+    if (span) span.textContent = text;
+  }
+  function copyText(text) {
+    try {
+      navigator.clipboard.writeText(text).then(function () { toast('已复制到剪贴板'); }, function () { legacyCopy(text); });
+    } catch (e) { legacyCopy(text); }
+  }
+  function legacyCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      toast('已复制到剪贴板');
+    } catch (e) { toast('复制失败'); }
+  }
+  let toastTimer = null;
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = msg; t.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.add('hidden'); }, 2400);
+  }
+
+  /* ------------------------- 入口 ------------------------- */
+  P.render = async function (entry, body, opts) {
+    const token = opts.seq;
+    current.seq = token;
+    runCleanups();
+    current.baseDir = dirOf(entry.path);
+    body.className = 'pv-body';
+    body.innerHTML = '';
+    if (entry.isDir) { renderFolder(entry, body, token, opts); return; }
+    body.innerHTML = '<div class="veil"><div class="spinner"></div><span>正在解析…</span></div>';
+    try {
+      switch (entry.kind) {
+        case 'markdown': await renderText(entry, body, token, opts, true); break;
+        case 'text': case 'code': await renderText(entry, body, token, opts, false); break;
+        case 'docx': await renderDocx(entry, body, token, opts); break;
+        case 'doc': await renderDocLegacy(entry, body, token, opts); break;
+        case 'rtf': await renderRtf(entry, body, token, opts); break;
+        case 'odt': await renderOdt(entry, body, token, opts); break;
+        case 'ofd': await renderOfd(entry, body, token, opts); break;
+        case 'pptx': await renderPptx(entry, body, token, opts); break;
+        case 'ppt': await renderPptLegacy(entry, body, token, opts); break;
+        case 'odp': await renderOdp(entry, body, token, opts); break;
+        case 'xlsx': case 'xls': case 'ods': case 'csv': await renderSheet(entry, body, token, opts); break;
+        case 'pdf': await renderPdf(entry, body, token, opts); break;
+        case 'epub': await renderEpub(entry, body, token, opts); break;
+        case 'fb2': await renderFb2(entry, body, token, opts); break;
+        case 'image': await renderImage(entry, body, token, opts); break;
+        case 'heic': await renderHeic(entry, body, token, opts); break;
+        case 'tiff': await renderTiff(entry, body, token, opts); break;
+        case 'psd': await renderPsd(entry, body, token, opts); break;
+        case 'raw': await renderRaw(entry, body, token, opts); break;
+        case 'icns': await renderIcns(entry, body, token, opts); break;
+        case 'tga': await renderTga(entry, body, token, opts); break;
+        case 'netpbm': await renderNetpbm(entry, body, token, opts); break;
+        case 'video': await renderVideo(entry, body, token, opts); break;
+        case 'audio': await renderAudio(entry, body, token, opts); break;
+        case 'font': await renderFont(entry, body, token, opts); break;
+        case 'archive': case 'apk': await renderArchive(entry, body, token, opts); break;
+        case 'exe': await renderExe(entry, body, token, opts); break;
+        case 'iwork': await renderProprietary(entry, body, token, opts, 'iwork'); break;
+        case 'ebook': await renderProprietary(entry, body, token, opts, 'ebook'); break;
+        case 'disk': await renderProprietary(entry, body, token, opts, 'disk'); break;
+        case 'design': await renderProprietary(entry, body, token, opts, 'design'); break;
+        default: await renderBinary(entry, body, token, opts); break;
+      }
+    } catch (err) {
+      if (err && err.cancelled) return;
+      console.error('[Preview] 渲染失败:', entry.name, err);
+      if (alive(token)) renderErrorCard(entry, body, token, opts, err);
+    }
+  };
+
+  /* ------------------------- 通用卡片 ------------------------- */
+  function metaRows(entry, extra) {
+    const rows = [];
+    rows.push(['类型', kindLabel(entry) + (entry.ext ? ' (.' + entry.ext + ')' : '') + (entry.sniffed ? ' · 通过内容识别' : '')]);
+    if (!entry.isDir) rows.push(['大小', fmtSize(entry.size) + ' · ' + Number(entry.size).toLocaleString('en-US') + ' 字节']);
+    rows.push(['修改时间', fmtDate(entry.mtimeMs)]);
+    if (entry.mime && entry.mime !== 'inode/directory') rows.push(['MIME', entry.mime]);
+    rows.push(['路径', entry.path]);
+    if (extra) for (const r of extra) rows.push(r);
+    return rows.map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('');
+  }
+
+  function cardHtml(entry, o) {
+    const mark = o.mark || tileMark(entry);
+    return '<div class="fb-shell"><div class="fb-card pv-anim">' +
+      '<div class="fb-head"><div class="fb-tile" style="background:' + (o.grad || tileGrad(entry)) + '"><span>' + (o.icon ? o.icon : esc(mark)) + '</span></div>' +
+      '<div><div class="fb-title">' + esc(entry.name) + '</div><div class="fb-kind">' + esc(o.sub || kindLabel(entry)) + '</div></div></div>' +
+      (o.msg ? '<div class="fb-msg">' + o.msg + '</div>' : '') +
+      (o.buttons ? '<div class="fb-actions">' + o.buttons + '</div>' : '') +
+      (o.extra || '') +
+      (o.meta === false ? '' : '<div><div class="fb-sec-h">文件信息</div><dl class="meta-grid">' + metaRows(entry, o.metaExtra) + '</dl></div>') +
+      '</div></div>';
+  }
+
+  const BTN_OPEN_EXT = '<button class="fb-btn primary" data-act="open-ext"><svg class="ic"><use href="#i-external"/></svg>用系统默认程序打开</button>';
+  const BTN_LOCATE = '<button class="fb-btn" data-act="locate"><svg class="ic"><use href="#i-folder-open"/></svg>在文件夹中显示</button>';
+
+  function bindCardActions(el, entry, opts, handlers) {
+    el.querySelectorAll('[data-act]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const act = btn.getAttribute('data-act');
+        if (act === 'open-ext') omni.openPath(entry.path);
+        else if (act === 'locate') omni.showInFolder(entry.path);
+        else if (handlers && handlers[act]) handlers[act](btn);
+      });
+    });
+  }
+
+  function renderErrorCard(entry, body, token, opts, err) {
+    const msg = (err && err.message) ? String(err.message) : String(err);
+    body.innerHTML = cardHtml(entry, {
+      grad: 'linear-gradient(140deg,#7f1d1d,#b91c1c)', mark: '!', sub: '解析失败',
+      msg: '这个文件在解析时出了问题：<b>' + esc(msg) + '</b><br>可能是文件损坏、受密码保护，或属于暂不支持的子格式。你可以用系统默认程序打开它。',
+      buttons: BTN_OPEN_EXT + BTN_LOCATE
+    });
+    bindCardActions(body, entry, opts);
+  }
+
+  /* ------------------------- 文件夹 ------------------------- */
+  function renderFolder(entry, body, token, opts) {
+    opts.setExtra(' · 文件夹');
+    body.innerHTML = cardHtml(entry, {
+      mark: '<svg class="ic" style="width:28px;height:28px"><use href="#i-folder"/></svg>',
+      sub: '文件夹', meta: true,
+      metaExtra: [['包含', '正在统计…']],
+      msg: '这是一个文件夹。双击左侧列表中的文件夹，或点击下方按钮进入浏览。',
+      buttons: '<button class="fb-btn primary" data-act="enter"><svg class="ic"><use href="#i-folder-open"/></svg>打开文件夹</button>' + BTN_LOCATE
+    });
+    bindCardActions(body, entry, opts, { enter: function () { opts.navigate(entry.path); } });
+    omni.listDir(entry.path).then(function (res) {
+      if (!alive(token)) return;
+      const dirs = res.entries.filter(function (e) { return e.isDir; }).length;
+      const files = res.entries.length - dirs;
+      const dd = body.querySelectorAll('.meta-grid dd');
+      if (dd.length >= 3) dd[dd.length - 2].textContent = res.entries.length + ' 项（' + dirs + ' 个文件夹，' + files + ' 个文件）';
+    }).catch(function () {});
+  }
+
+  /* ------------------------- 文本 / 代码 / Markdown ------------------------- */
+  async function renderText(entry, body, token, opts, isMd) {
+    const res = await omni.readText(entry.path);
+    check(token);
+    const text = res.text;
+    const lines = text.length ? text.split('\n').length : 0;
+    opts.setExtra(' · ' + res.encoding + ' · ' + lines.toLocaleString() + ' 行 · ' + text.length.toLocaleString() + ' 字符' + (res.truncated ? ' · 已截断（仅显示前 24MB）' : ''));
+    if (isMd) { await renderMarkdown(entry, body, token, opts, text, res); return; }
+
+    let code = text, lang = K.languageFor(entry.ext);
+    if ((entry.ext === 'json' || entry.ext === 'jsonc') && text.length < 1500000) {
+      try { code = JSON.stringify(JSON.parse(text), null, 2); lang = 'json'; } catch (e) {}
+    }
+    let html;
+    if (code.length > 500000) html = esc(code);
+    else if (lang && window.hljs && hljs.getLanguage(lang)) {
+      try { html = hljs.highlight(code, { language: lang, ignoreIllegals: true }).value; } catch (e) { html = esc(code); }
+    } else if (entry.kind === 'code' && window.hljs) {
+      try { html = hljs.highlightAuto(code).value; } catch (e) { html = esc(code); }
+    } else html = esc(code);
+
+    let nums = '';
+    if (lines > 0 && lines <= 150000) {
+      const arr = new Array(lines);
+      for (let i = 0; i < lines; i++) arr[i] = i + 1;
+      nums = arr.join('\n');
+    }
+    body.innerHTML =
+      '<div class="pv-strip">' +
+        '<span class="chip">' + (lang ? '语言 <b>' + esc(lang) + '</b>' : '<b>纯文本</b>') + '</span>' +
+        '<span class="chip">编码 <b>' + esc(res.encoding) + '</b></span>' +
+        '<span class="chip"><b>' + lines.toLocaleString() + '</b> 行</span>' +
+        '<span class="chip"><b>' + fmtSize(res.size) + '</b></span>' +
+        '<span class="strip-spacer"></span>' +
+        '<button class="mini-btn" data-txt="dec" title="减小字号">A−</button>' +
+        '<button class="mini-btn" data-txt="inc" title="增大字号">A＋</button>' +
+        '<button class="mini-btn" data-txt="copy"><svg class="ic"><use href="#i-copy"/></svg>复制全文</button>' +
+      '</div>' +
+      '<div class="text-shell pv-scroll"><div class="text-inner" style="font-size:var(--code-fs,13.5px)"><div class="gutter">' + nums + '</div><pre><code class="hljs">' + html + '</code></pre></div></div>';
+
+    let fs = 13.5;
+    const inner = body.querySelector('.text-inner');
+    body.querySelectorAll('[data-txt]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const t = b.getAttribute('data-txt');
+        if (t === 'inc') { fs = clamp(fs + 1, 9, 28); inner.style.fontSize = fs + 'px'; }
+        else if (t === 'dec') { fs = clamp(fs - 1, 9, 28); inner.style.fontSize = fs + 'px'; }
+        else if (t === 'copy') copyText(code);
+      });
+    });
+  }
+
+  async function renderMarkdown(entry, body, token, opts, text, res) {
+    let html = '';
+    try { html = window.marked.parse(text); } catch (e) { html = '<pre>' + esc(text) + '</pre>'; }
+    const doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
+    // 解析相对路径图片
+    const imgs = Array.prototype.slice.call(doc.querySelectorAll('img'));
+    await Promise.all(imgs.map(async function (img) {
+      let src = img.getAttribute('src') || '';
+      if (!src) return;
+      img.setAttribute('loading', 'lazy');
+      if (/^(https?:|data:|blob:|file:)/i.test(src)) return;
+      try {
+        const r = await omni.resolveUrl(current.baseDir, src);
+        if (r.exists) img.setAttribute('src', r.url); else { img.removeAttribute('src'); img.setAttribute('alt', img.getAttribute('alt') || '图片未找到'); }
+      } catch (e) {}
+    }));
+    check(token);
+    doc.querySelectorAll('a').forEach(function (a) {
+      const href = a.getAttribute('href') || '';
+      if (/^https?:/i.test(href)) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); }
+      else if (/^#/.test(href)) { const id = href.slice(1); a.setAttribute('href', 'javascript:void(0)'); a.dataset.anchor = id; }
+      else if (href) { a.dataset.local = href; a.setAttribute('href', 'javascript:void(0)'); }
+    });
+    const clean = window.DOMPurify.sanitize(doc.body.innerHTML, { ADD_ATTR: ['target', 'loading'], ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|file|blob|data):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i });
+    body.innerHTML =
+      '<div class="pv-strip">' +
+        '<span class="chip"><b>Markdown</b></span>' +
+        '<span class="chip">编码 <b>' + esc(res.encoding) + '</b></span>' +
+        '<span class="chip"><b>' + text.length.toLocaleString() + '</b> 字符</span>' +
+        '<span class="strip-spacer"></span>' +
+        '<button class="mini-btn" data-md="copy"><svg class="ic"><use href="#i-copy"/></svg>复制源码</button>' +
+      '</div>' +
+      '<div class="md-shell pv-scroll"><div class="rich md-body pv-anim">' + clean + '</div></div>';
+    const container = body.querySelector('.md-body');
+    container.querySelectorAll('pre code').forEach(function (b) { try { hljs.highlightElement(b); } catch (e) {} });
+    body.querySelector('[data-md="copy"]').addEventListener('click', function () { copyText(text); });
+    container.addEventListener('click', async function (ev) {
+      const a = ev.target.closest('a');
+      if (!a) return;
+      if (a.dataset.local) {
+        ev.preventDefault();
+        try {
+          const r = await omni.resolveUrl(current.baseDir, a.dataset.local);
+          if (!r.exists) { toast('找不到链接指向的文件：' + a.dataset.local); return; }
+          const st = await omni.stat(r.path);
+          if (st.isDir) opts.navigate(r.path); else opts.openPathInApp(r.path);
+        } catch (e) { toast('无法打开本地链接'); }
+      } else if (a.dataset.anchor) {
+        ev.preventDefault();
+        const el = container.querySelector('[id="' + CSS.escape(a.dataset.anchor) + '"]');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+    // 本地图片点击 → 全屏
+    container.querySelectorAll('img').forEach(function (img) {
+      img.style.cursor = 'zoom-in';
+      img.addEventListener('click', function () { if (img.src) opts.openLightbox({ name: entry.name, path: entry.path, kind: 'image', url: img.src, _virtual: true }, img.src); });
+    });
+  }
+
+  /* ------------------------- DOCX ------------------------- */
+  function docxTextFallback(ab) {
+    if (!window.JSZip) return '';
+    return JSZip.loadAsync(ab).then(function (zip) {
+      const f = zip.file('word/document.xml');
+      if (!f) return '';
+      return f.async('string').then(function (xml) {
+        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+        const ps = doc.getElementsByTagName('w:p');
+        const out = [];
+        for (let i = 0; i < ps.length; i++) {
+          const ts = ps[i].getElementsByTagName('w:t');
+          let s = '';
+          for (let j = 0; j < ts.length; j++) s += ts[j].textContent;
+          if (s.trim()) out.push(s.trim());
+        }
+        return out.join('\n');
+      });
+    }).catch(function () { return ''; });
+  }
+
+  async function renderDocx(entry, body, token, opts) {
+    const res = await omni.readBuffer(entry.path);
+    check(token);
+    const ab = toAB(res.data);
+    body.innerHTML = '<div class="doc-scroll pv-scroll"><div class="docx-host pv-anim"></div></div>';
+    const host = body.querySelector('.docx-host');
+    try {
+      await window.docx.renderAsync(ab, host, null, {
+        className: 'docx', inWrapper: true, ignoreWidth: false, ignoreHeight: false,
+        breakPages: true, renderHeaders: true, renderFooters: true, renderFootnotes: true,
+        renderEndnotes: false, useBase64URL: true, ignoreLastRenderedPageBreak: true
+      });
+      check(token);
+    } catch (e) {
+      console.warn('docx-preview failed, fallback to text:', e);
+      check(token);
+      const txt = await docxTextFallback(ab);
+      check(token);
+      if (!txt) throw e;
+      body.innerHTML = '<div class="pv-strip"><span class="chip warn">DOCX 版式渲染失败，已回退为文本提取</span></div>' +
+        '<div class="md-shell pv-scroll"><div class="rich pv-anim">' + txt.split(/\n{2,}/).map(function (p) { return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>'; }).join('') + '</div></div>';
+    }
+  }
+
+  /* ------------------------- 旧版 DOC ------------------------- */
+  async function renderDocLegacy(entry, body, token, opts) {
+    let r;
+    try { r = await omni.extractDoc(entry.path); } catch (e) { throw new Error('旧版 .doc 解析失败（' + e.message + '）'); }
+    check(token);
+    const text = (r.text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const paras = text.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!paras.length) throw new Error('未能从该 .doc 文件中提取到文字');
+    body.innerHTML =
+      '<div class="pv-strip"><span class="chip">旧版 Word <b>.doc</b></span><span class="chip"><b>' + paras.length + '</b> 段</span>' +
+      '<span class="chip">仅提取文字，版式会简化</span><span class="strip-spacer"></span>' +
+      '<button class="mini-btn" data-doc="copy"><svg class="ic"><use href="#i-copy"/></svg>复制全文</button></div>' +
+      '<div class="md-shell pv-scroll"><div class="rich pv-anim">' +
+      '<div class="notice info" style="margin-bottom:18px"><svg class="ic"><use href="#i-info"/></svg><span>这是旧版二进制 Word（.doc / .wps）格式。星阅已为你提取全部文字内容，图片与精细排版可能不会显示。</span></div>' +
+      paras.map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</div></div>';
+    body.querySelector('[data-doc="copy"]').addEventListener('click', function () { copyText(text); });
+  }
+
+  /* ------------------------- RTF ------------------------- */
+  function rtfToHtml(u8raw) {
+    let raw = '';
+    const CH = 0x8000;
+    for (let i = 0; i < u8raw.length; i += CH) raw += String.fromCharCode.apply(null, u8raw.subarray(i, i + CH));
+    const cpMatch = raw.match(/\\ansicpg(\d+)/);
+    let enc = 'windows-1252';
+    if (cpMatch) {
+      const cp = +cpMatch[1];
+      if (cp === 936) enc = 'gbk'; else if (cp === 950) enc = 'big5'; else if (cp === 932) enc = 'shift_jis';
+      else if (cp === 949) enc = 'euc-kr'; else if (cp === 65001) enc = 'utf-8';
+    }
+    let decoder; try { decoder = new TextDecoder(enc); } catch (e) { decoder = new TextDecoder('windows-1252'); }
+
+    let i = 0; const n = raw.length; const out = []; const stack = [];
+    let st = { b: 0, i: 0, u: 0 }; let skip = false; let skipDepth = 0;
+    let bytes = [];
+    function flushBytes() {
+      if (!bytes.length) return;
+      out.push(esc(decoder.decode(new Uint8Array(bytes))));
+      bytes = [];
+    }
+    function sync(from, to) {
+      for (const k of [['b', 'b'], ['i', 'i'], ['u', 'u']]) {
+        if (!!from[k[0]] !== !!to[k[0]]) out.push(to[k[0]] ? '<' + k[1] + '>' : '</' + k[1] + '>');
+      }
+    }
+    const SKIP_DEST = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'object', 'listtable', 'listoverridetable', 'revtbl', 'themedata', 'colorschememapping', 'latentstyles', 'datastore', 'xmlnstbl', 'rsidtbl', 'generator', 'filetbl', 'header', 'headerl', 'headerr', 'footer', 'footerl', 'footerr', 'footnote', 'annotation', 'bkmkstart', 'bkmkend', 'fldinst', 'fldrslt', 'shp', 'shpinst', 'nonshppict', 'pgdsctbl', 'pntext', 'pn']);
+    while (i < n) {
+      const c = raw[i];
+      if (c === '{') {
+        i++; stack.push({ st: Object.assign({}, st), skip: skip });
+        if (skip) skipDepth++;
+        continue;
+      }
+      if (c === '}') {
+        i++; flushBytes();
+        const prev = stack.pop();
+        if (prev) {
+          if (skip) { skipDepth--; if (skipDepth <= 0) { skip = false; skipDepth = 0; } }
+          if (!skip && !prev.skip) sync(st, prev.st);
+          st = prev.st;
+          if (!skip) out.push('\n');
+        }
+        continue;
+      }
+      if (c === '\\') {
+        i++;
+        const nc = raw[i];
+        if (nc === undefined) break;
+        if (nc === '\\' || nc === '{' || nc === '}') { if (!skip) { flushBytes(); out.push(esc(nc)); } i++; continue; }
+        if (nc === "'") {
+          const hex = raw.substr(i + 1, 2); i += 3;
+          if (!skip) { const b = parseInt(hex, 16); if (!isNaN(b)) bytes.push(b); }
+          continue;
+        }
+        if (nc === '*') { i++; if (!skip) { skip = true; skipDepth = 1; } continue; }
+        if (nc === '~') { if (!skip) { flushBytes(); out.push('&nbsp;'); } i++; continue; }
+        if (nc === '-' || nc === '_' || nc === ':') { i++; continue; }
+        if (nc === '\n' || nc === '\r') { i++; continue; }
+        const m = /^([a-zA-Z]+)(-?\d+)? ?/.exec(raw.slice(i, i + 48));
+        if (m) {
+          const word = m[1]; const num = m[2] !== undefined ? parseInt(m[2], 10) : null;
+          i += m[0].length;
+          if (skip) continue;
+          if (SKIP_DEST.has(word)) { skip = true; skipDepth = 1; continue; }
+          if (word === 'par' || word === 'sect') { flushBytes(); out.push('</p><p>'); continue; }
+          if (word === 'line') { flushBytes(); out.push('<br>'); continue; }
+          if (word === 'tab') { flushBytes(); out.push('&emsp;'); continue; }
+          if (word === 'b' || word === 'i' || word === 'ul') {
+            const next = Object.assign({}, st); next[word] = num === 0 ? 0 : 1; sync(st, next); st = next; continue;
+          }
+          if (word === 'plain') { const next = { b: 0, i: 0, u: 0 }; sync(st, next); st = next; continue; }
+          if (word === 'u' && num !== null) {
+            const code = num < 0 ? num + 65536 : num;
+            flushBytes(); out.push(esc(String.fromCharCode(code)));
+            i++; if (raw[i] === '?') i++;
+            continue;
+          }
+          if (word === 'emdash') { flushBytes(); out.push('—'); continue; }
+          if (word === 'endash') { flushBytes(); out.push('–'); continue; }
+          if (word === 'lquote') { out.push('‘'); continue; }
+          if (word === 'rquote') { out.push('’'); continue; }
+          if (word === 'ldblquote') { out.push('“'); continue; }
+          if (word === 'rdblquote') { out.push('”'); continue; }
+          if (word === 'bullet') { out.push('•'); continue; }
+          continue;
+        }
+        i++; continue;
+      }
+      if (c === '\r' || c === '\n') { i++; continue; }
+      if (!skip) { flushBytes(); out.push(esc(c)); }
+      i++;
+    }
+    flushBytes();
+    let html = out.join('');
+    html = html.replace(/(<\/p><p>)+/g, '</p><p>').replace(/<p>\s*<\/p>/g, '');
+    return '<p>' + html + '</p>';
+  }
+
+  async function renderRtf(entry, body, token, opts) {
+    const res = await omni.readBuffer(entry.path, { maxBytes: 24 * 1024 * 1024 });
+    check(token);
+    const html = rtfToHtml(u8(res.data));
+    const plain = html.replace(/<[^>]+>/g, '');
+    if (!plain.trim()) throw new Error('RTF 文件中没有可显示的文字');
+    body.innerHTML =
+      '<div class="pv-strip"><span class="chip"><b>RTF 富文本</b></span><span class="chip">已解析 <b>' + plain.length.toLocaleString() + '</b> 字符</span><span class="strip-spacer"></span>' +
+      '<button class="mini-btn" data-rtf="copy"><svg class="ic"><use href="#i-copy"/></svg>复制全文</button></div>' +
+      '<div class="md-shell pv-scroll"><div class="rich pv-anim">' + html + '</div></div>';
+    body.querySelector('[data-rtf="copy"]').addEventListener('click', function () { copyText(plain); });
+  }
+
+  /* ------------------------- ODT ------------------------- */
+  function odtTextOf(node) {
+    let s = '';
+    for (let i = 0; i < node.childNodes.length; i++) {
+      const c = node.childNodes[i];
+      if (c.nodeType === 3) s += c.nodeValue;
+      else if (c.nodeType === 1) {
+        const ln = c.localName;
+        if (ln === 's') s += ' '.repeat(Math.max(1, parseInt(c.getAttribute('text:c') || '1', 10)));
+        else if (ln === 'tab') s += '\t';
+        else if (ln === 'line-break') s += '\n';
+        else if (ln === 'note' || ln === 'annotation') {}
+        else s += odtTextOf(c);
+      }
+    }
+    return s;
+  }
+  function odtToHtml(contentXml) {
+    const doc = new DOMParser().parseFromString(contentXml, 'application/xml');
+    const err = doc.getElementsByTagName('parsererror');
+    if (err.length) throw new Error('ODT content.xml 解析失败');
+    const bodyEl = Array.prototype.find.call(doc.getElementsByTagName('*'), function (e) { return e.localName === 'text' && /office:text$/.test(e.namespaceURI || '') || (e.localName === 'text' && e.parentNode && e.parentNode.localName === 'body'); }) || doc.documentElement;
+    let out = '';
+    function walk(parent) {
+      for (let i = 0; i < parent.children.length; i++) {
+        const el = parent.children[i];
+        const ln = el.localName;
+        if (ln === 'h') {
+          const lvl = clamp(parseInt(el.getAttribute('text:outline-level') || '1', 10), 1, 4);
+          out += '<h' + lvl + '>' + esc(odtTextOf(el)) + '</h' + lvl + '>';
+        } else if (ln === 'p') {
+          const t = odtTextOf(el);
+          out += '<p>' + esc(t).replace(/\n/g, '<br>') + '</p>';
+        } else if (ln === 'list') {
+          out += '<ul>' + Array.prototype.map.call(el.children, function (li) {
+            if (li.localName === 'list-item' || li.localName === 'list-header') return '<li>' + (li.localName === 'list-header' ? '<strong>' + esc(odtTextOf(li)) + '</strong>' : Array.prototype.map.call(li.children, function (c) { return c.localName === 'p' ? esc(odtTextOf(c)) : (c.localName === 'list' ? '<ul>' + Array.prototype.map.call(c.children, function (x) { return '<li>' + esc(odtTextOf(x)) + '</li>'; }).join('') + '</ul>' : ''); }).join('<br>')) + '</li>';
+            return '';
+          }).join('') + '</ul>';
+        } else if (ln === 'table') {
+          let t = '<table>';
+          Array.prototype.forEach.call(el.children, function (row) {
+            if (row.localName !== 'table-row' && row.localName !== 'table-header-rows') return;
+            const rows = row.localName === 'table-header-rows' ? row.children : [row];
+            Array.prototype.forEach.call(rows, function (r) {
+              t += '<tr>';
+              Array.prototype.forEach.call(r.children, function (cell) {
+                if (cell.localName !== 'table-cell' && cell.localName !== 'covered-table-cell') return;
+                const span = parseInt(cell.getAttribute('table:number-columns-spanned') || '1', 10);
+                t += '<td' + (span > 1 ? ' colspan="' + span + '"' : '') + '>' + esc(Array.prototype.map.call(cell.children, function (p) { return p.localName === 'p' || p.localName === 'h' ? odtTextOf(p) : ''; }).filter(Boolean).join('\n')).replace(/\n/g, '<br>') + '</td>';
+              });
+              t += '</tr>';
+            });
+          });
+          t += '</table>';
+          out += t;
+        } else if (ln === 'section' || ln === 'index-body') {
+          walk(el);
+        }
+      }
+    }
+    walk(bodyEl);
+    return out;
+  }
+
+  async function renderOdt(entry, body, token, opts) {
+    const res = await omni.readBuffer(entry.path, { maxBytes: 60 * 1024 * 1024 });
+    check(token);
+    const zip = await JSZip.loadAsync(toAB(res.data));
+    const f = zip.file('content.xml');
+    if (!f) throw new Error('ODT 文件中缺少 content.xml');
+    const xml = await f.async('string');
+    check(token);
+    const html = odtToHtml(xml);
+    body.innerHTML =
+      '<div class="pv-strip"><span class="chip"><b>OpenDocument 文本</b></span><span class="chip">版式为简化还原</span><span class="strip-spacer"></span>' +
+      '<button class="mini-btn" data-odt="copy"><svg class="ic"><use href="#i-copy"/></svg>复制全文</button></div>' +
+      '<div class="doc-scroll pv-scroll"><div class="odt-paper pv-anim">' + html + '</div></div>';
+    body.querySelector('[data-odt="copy"]').addEventListener('click', function () { copyText(body.querySelector('.odt-paper').innerText); });
+  }
+
+  /* ------------------------- PPTX ------------------------- */
+  async function pptxTextFallback(ab) {
+    try {
+      const zip = await JSZip.loadAsync(ab);
+      const slides = Object.keys(zip.files).filter(function (k) { return /^ppt\/slides\/slide\d+\.xml$/.test(k); })
+        .sort(function (a, b) { return parseInt(a.match(/(\d+)\.xml/)[1], 10) - parseInt(b.match(/(\d+)\.xml/)[1], 10); });
+      const cards = [];
+      for (let i = 0; i < slides.length; i++) {
+        const xml = await zip.file(slides[i]).async('string');
+        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+        const ts = doc.getElementsByTagName('a:t');
+        const lines = [];
+        for (let j = 0; j < ts.length; j++) { const t = ts[j].textContent.trim(); if (t) lines.push(t); }
+        cards.push({ idx: i + 1, lines: lines });
+      }
+      return cards;
+    } catch (e) { return []; }
+  }
+  function pptCardsHtml(cards) {
+    return cards.map(function (c) {
+      return '<div class="ppt-text-card"><h4>幻灯片 ' + c.idx + '</h4>' + (c.lines.length ? c.lines.map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') : '<p style="color:#94a3b8">（本页没有可提取的文字）</p>') + '</div>';
+    }).join('');
+  }
+
+  async function renderPptx(entry, body, token, opts) {
+    const res = await omni.readBuffer(entry.path);
+    check(token);
+    const ab = toAB(res.data);
+    const availW = Math.max(480, Math.min(1120, body.clientWidth - 56));
+    const w = availW;
+    body.innerHTML = '<div class="pptx-scroll pv-scroll"><div class="pptx-host pv-anim"></div></div>';
+    const host = body.querySelector('.pptx-host');
+    try {
+      const pre = window.pptxPreview.init(host, { width: w, mode: 'list' });
+      await pre.preview(ab);
+      check(token);
+      const slideCount = pre.slideCount || host.querySelectorAll('.pptx-preview-slide-wrapper').length;
+      if (!slideCount) throw new Error('empty');
+      opts.setExtra(' · 共 ' + slideCount + ' 页 · 预览宽度 ' + w + 'px');
+    } catch (e) {
+      console.warn('pptx-preview 失败，回退文本:', e);
+      check(token);
+      const cards = await pptxTextFallback(ab);
+      check(token);
+      if (!cards.length) throw new Error('PPTX 解析失败');
+      opts.setExtra(' · 版式渲染失败，已回退为文字大纲（共 ' + cards.length + ' 页）');
+      body.innerHTML = '<div class="pptx-scroll pv-scroll"><div class="pptx-host pv-anim">' +
+        '<div class="notice info" style="width:min(840px,100%)"><svg class="ic"><use href="#i-info"/></svg><span>这一份 PPTX 使用了较复杂的版式，内置渲染器未能完整还原。以下为全部幻灯片的文字内容。</span></div>' +
+        pptCardsHtml(cards) + '</div></div>';
+    }
+  }
+
+  async function renderPptLegacy(entry, body, token, opts) {
+    const res = await omni.readBuffer(entry.path, { maxBytes: 64 * 1024 * 1024 });
+    check(token);
+    const strings = extractReadable(res.data).slice(0, 120);
+    if (!strings.length) throw new Error('未能从旧版 .ppt 中提取到文字');
+    body.innerHTML = '<div class="pptx-scroll pv-scroll"><div class="pptx-host pv-anim">' +
+      '<div class="notice info" style="width:min(840px,100%)"><svg class="ic"><use href="#i-info"/></svg><span>这是旧版二进制演示文稿（.ppt）。星阅已从中提取出可读文字；若要查看完整画面，请用 PowerPoint / WPS 打开。</span></div>' +
+      '<div class="ppt-text-card"><h4>提取到的文字片段</h4>' + strings.map(function (s) { return '<p>' + esc(s) + '</p>'; }).join('') + '</div>' +
+      '</div></div>';
+  }
+
+  /* ------------------------- ODP ------------------------- */
+  async function renderOdp(entry, body, token, opts) {
+    const res = await omni.readBuffer(entry.path);
+    check(token);
+    const zip = await JSZip.loadAsync(toAB(res.data));
+    const f = zip.file('content.xml');
+    if (!f) throw new Error('ODP 文件中缺少 content.xml');
+    const xml = await f.async('string');
+    check(token);
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const pages = doc.getElementsByTagNameNS('urn:oasis:names:tc:opendocument:xmlns:drawing:1.0', 'page');
+    const cards = [];
+    for (let i = 0; i < pages.length; i++) {
+      const ps = pages[i].getElementsByTagNameNS('urn:oasis:names:tc:opendocument:xmlns:text:1.0', 'p');
+      const lines = [];
+      for (let j = 0; j < ps.length; j++) { const t = ps[j].textContent.trim(); if (t) lines.push(t); }
+      cards.push({ idx: i + 1, lines: lines });
+    }
+    if (!cards.length) throw new Error('ODP 中没有幻灯片');
+    opts.setExtra(' · 共 ' + cards.length + ' 页');
+    body.innerHTML = '<div class="pptx-scroll pv-scroll"><div class="pptx-host pv-anim">' +
+      '<div class="notice info" style="width:min(840px,100%)"><svg class="ic"><use href="#i-info"/></svg><span>ODP 演示文稿：已按幻灯片提取全部文字内容。</span></div>' +
+      pptCardsHtml(cards) + '</div></div>';
+  }
+
+  /* ------------------------- 表格 XLSX / XLS / ODS / CSV ------------------------- */
+  async function renderSheet(entry, body, token, opts) {
+    let wb;
+    if (entry.kind === 'csv') {
+      const r = await omni.readText(entry.path, { maxBytes: 16 * 1024 * 1024 });
+      check(token);
+      wb = XLSX.read(r.text, { type: 'string' });
+      opts.setExtra(' · ' + r.encoding);
+    } else {
+      const res = await omni.readBuffer(entry.path);
+      check(token);
+      wb = XLSX.read(res.data, { type: 'array', cellDates: true });
+    }
+    check(token);
+    const names = wb.SheetNames;
+    if (!names || !names.length) throw new Error('工作簿中没有工作表');
+    body.innerHTML = '<div class="sheet-shell"><div class="sheet-tabs"></div><div class="sheet-scroll pv-scroll"><div class="sheet-note"></div><div class="sheet-card"></div></div></div>';
+    const tabs = body.querySelector('.sheet-tabs');
+    const scroll = body.querySelector('.sheet-scroll');
+    const note = body.querySelector('.sheet-note');
+    const card = body.querySelector('.sheet-card');
+    const tabBtns = [];
+    names.forEach(function (name, i) {
+      const b = document.createElement('button');
+      b.className = 'sheet-tab' + (i === 0 ? ' active' : '');
+      b.textContent = name;
+      b.addEventListener('click', function () { tabBtns.forEach(function (x) { x.classList.remove('active'); }); b.classList.add('active'); drawSheet(names[i]); });
+      tabs.appendChild(b); tabBtns.push(b);
+    });
+    if (names.length === 1) tabs.style.display = 'none';
+
+    function drawSheet(name) {
+      const ws = wb.Sheets[name];
+      card.innerHTML = ''; note.textContent = '';
+      if (!ws) { note.textContent = '空工作表'; return; }
+      const ref = ws['!ref'] || 'A1';
+      const range = XLSX.utils.decode_range(ref);
+      const MAXR = 3000, MAXC = 120;
+      const lastR = Math.min(range.e.r, range.s.r + MAXR - 1);
+      const lastC = Math.min(range.e.c, range.s.c + MAXC - 1);
+      const totalR = range.e.r - range.s.r + 1, totalC = range.e.c - range.s.c + 1;
+      const merges = ws['!merges'] || [];
+      const startMap = new Map(), covered = new Set();
+      for (let mi = 0; mi < merges.length; mi++) {
+        const m = merges[mi];
+        if (m.s.r > lastR || m.s.c > lastC || m.e.r < range.s.r || m.e.c < range.s.c) continue;
+        const sr = Math.max(m.s.r, range.s.r), sc = Math.max(m.s.c, range.s.c);
+        const er = Math.min(m.e.r, lastR), ec = Math.min(m.e.c, lastC);
+        startMap.set(sr + ',' + sc, { r: er, c: ec });
+        for (let r = sr; r <= er; r++) for (let c = sc; c <= ec; c++) { if (r !== sr || c !== sc) covered.add(r + ',' + c); }
+      }
+      const html = [];
+      html.push('<table>');
+      for (let r = range.s.r; r <= lastR; r++) {
+        html.push('<tr>');
+        for (let c = range.s.c; c <= lastC; c++) {
+          const key = r + ',' + c;
+          if (covered.has(key)) continue;
+          const cell = ws[XLSX.utils.encode_cell({ r: r, c: c })];
+          let v = '';
+          if (cell) {
+            if (cell.w !== undefined) v = cell.w;
+            else if (cell.v !== undefined) v = cell.v instanceof Date ? XLSX.SSF.format('yyyy-mm-dd', cell.v) : String(cell.v);
+            else v = String(cell.v == null ? '' : cell.v);
+          }
+          const isNum = cell && (cell.t === 'n') && !(cell.w && /[^\d.,%\-+eE\s]/.test(cell.w));
+          let span = '';
+          const st = startMap.get(key);
+          if (st && (st.r !== r || st.c !== c)) span = ' rowspan="' + (st.r - r + 1) + '" colspan="' + (st.c - c + 1) + '"';
+          html.push('<td' + (isNum ? ' class="num"' : '') + span + ' title="' + escAttr(v) + '">' + esc(v) + '</td>');
+        }
+        html.push('</tr>');
+      }
+      html.push('</table>');
+      card.innerHTML = html.join('');
+      const bits = [];
+      if (totalR > MAXR) bits.push('仅显示前 ' + MAXR.toLocaleString() + ' 行（共 ' + totalR.toLocaleString() + ' 行）');
+      if (totalC > MAXC) bits.push('仅显示前 ' + MAXC + ' 列（共 ' + totalC + ' 列）');
+      note.textContent = bits.join(' · ');
+      scroll.scrollTop = 0;
+      opts.setExtra(' · ' + names.length + ' 个工作表 · ' + totalR.toLocaleString() + ' 行 × ' + totalC + ' 列');
+    }
+    drawSheet(names[0]);
+  }
+
+  /* ------------------------- PDF ------------------------- */
+  function pdfWorkerInit() {
+    if (window.pdfjsLib) {
+      try { pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../../node_modules/pdfjs-dist/build/pdf.worker.min.js', document.baseURI).href; } catch (e) {}
+    }
+  }
+  pdfWorkerInit();
+
+  async function renderPdf(entry, body, token, opts) {
+    const res = await omni.readBuffer(entry.path);
+    check(token);
+    const ab = toAB(res.data);
+    const base = new URL('../../node_modules/pdfjs-dist/', document.baseURI).href;
+    const task = pdfjsLib.getDocument({ data: ab, cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/' });
+    const pdf = await task.promise;
+    check(token);
+    const pageCount = pdf.numPages;
+    opts.setExtra(' · 共 ' + pageCount + ' 页');
+
+    body.innerHTML =
+      '<div class="pdf-shell">' +
+        '<div class="pv-strip"><span class="chip">共 <b>' + pageCount + '</b> 页</span>' +
+          '<span class="pdf-ctl"><button class="icon-btn" data-pdf="out" title="缩小"><svg class="ic"><use href="#i-zoom-out"/></svg></button>' +
+          '<span class="pdf-zoomval" data-pdf="val">—</span>' +
+          '<button class="icon-btn" data-pdf="in" title="放大"><svg class="ic"><use href="#i-zoom-in"/></svg></button>' +
+          '<button class="mini-btn" data-pdf="fit">适应宽度</button></span>' +
+          '<span class="strip-spacer"></span>' +
+          '<button class="mini-btn" data-pdf="ext"><svg class="ic"><use href="#i-external"/></svg>系统打开</button>' +
+        '</div>' +
+        '<div class="pdf-scroll pv-scroll"><div class="pdf-pages"></div></div>' +
+      '</div>';
+    const scroller = body.querySelector('.pdf-scroll');
+    const pagesEl = body.querySelector('.pdf-pages');
+    const valEl = body.querySelector('[data-pdf="val"]');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const pageCache = new Map();
+    async function getPageObj(pageNo) {
+      if (!pageCache.has(pageNo)) pageCache.set(pageNo, await pdf.getPage(pageNo));
+      return pageCache.get(pageNo);
+    }
+    const p1 = await getPageObj(1);
+    const vp1unit = p1.getViewport({ scale: 1 });
+    let fitMode = true;
+    let scale = Math.max(0.3, (Math.max(320, scroller.clientWidth - 42)) / vp1unit.width);
+    let io = null;
+    let destroyed = false;
+
+    function updateVal() { valEl.textContent = Math.round(scale * 100) + '%'; }
+
+    function makeDiv(i) {
+      const div = document.createElement('div');
+      div.className = 'pdf-page';
+      div.dataset.idx = i;
+      div.innerHTML = '<div class="pdf-ph"></div>';
+      const wv = Math.floor(vp1unit.width * scale), hv = Math.floor(vp1unit.height * scale);
+      div.style.width = wv + 'px'; div.style.height = hv + 'px';
+      return div;
+    }
+
+    async function renderPage(div) {
+      if (div.dataset.rendered === '1' || div.dataset.busy === '1' || destroyed) return;
+      div.dataset.busy = '1';
+      try {
+        const idx = +div.dataset.idx;
+        const pageObj = await getPageObj(idx + 1);
+        if (destroyed || !alive(token)) return;
+        const vp = pageObj.getViewport({ scale: scale });
+        let canvas = div.querySelector('canvas');
+        if (!canvas) { canvas = document.createElement('canvas'); div.appendChild(canvas); }
+        canvas.width = Math.floor(vp.width * dpr); canvas.height = Math.floor(vp.height * dpr);
+        canvas.style.width = Math.floor(vp.width) + 'px'; canvas.style.height = Math.floor(vp.height) + 'px';
+        div.style.width = Math.floor(vp.width) + 'px'; div.style.height = Math.floor(vp.height) + 'px';
+        const ph = div.querySelector('.pdf-ph'); if (ph) ph.remove();
+        await pageObj.render({ canvasContext: canvas.getContext('2d'), viewport: pageObj.getViewport({ scale: scale * dpr }) }).promise;
+        if (!destroyed) div.dataset.rendered = '1';
+      } catch (e) {
+        if (e && e.name === 'RenderingCancelledException') { div.dataset.rendered = ''; }
+        else console.warn('pdf page render failed', e);
+      }
+      div.dataset.busy = '';
+    }
+
+    function buildPages() {
+      if (io) { io.disconnect(); io = null; }
+      pagesEl.innerHTML = '';
+      updateVal();
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < pageCount; i++) frag.appendChild(makeDiv(i));
+      pagesEl.appendChild(frag);
+      io = new IntersectionObserver(function (entries) {
+        for (const en of entries) {
+          if (en.isIntersecting) { io.unobserve(en.target); renderPage(en.target); }
+        }
+      }, { root: scroller, rootMargin: '1200px 0px' });
+      pagesEl.querySelectorAll('.pdf-page').forEach(function (d) { io.observe(d); });
+      onCleanup(function () { if (io) io.disconnect(); });
+    }
+
+    async function refit() {
+      fitMode = true;
+      const w = Math.max(320, scroller.clientWidth - 42);
+      scale = Math.max(0.3, w / vp1unit.width);
+      buildPages();
+      scroller.scrollTop = 0;
+    }
+
+    body.querySelectorAll('[data-pdf]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const act = btn.getAttribute('data-pdf');
+        if (act === 'in') { fitMode = false; scale = clamp(scale * 1.25, 0.2, 6); buildPages(); }
+        else if (act === 'out') { fitMode = false; scale = clamp(scale / 1.25, 0.2, 6); buildPages(); }
+        else if (act === 'fit') refit();
+        else if (act === 'ext') omni.openPath(entry.path);
+      });
+    });
+
+    buildPages();
+    onCleanup(function () {
+      destroyed = true;
+      try { task.destroy(); } catch (e) {}
+    });
+  }
+
+  /* ------------------------- EPUB ------------------------- */
+  function zipResolve(baseDir, rel) {
+    rel = String(rel || '').split('#')[0].split('?')[0];
+    try { rel = decodeURIComponent(rel); } catch (e) {}
+    const parts = (baseDir + rel).split('/'); const out = [];
+    for (const p of parts) { if (p === '' || p === '.') continue; if (p === '..') out.pop(); else out.push(p); }
+    return out.join('/');
+  }
+  function zipDir(p) { const i = p.lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i + 1); }
+
+  async function renderEpub(entry, body, token, opts) {
+    const res = await omni.readBuffer(entry.path);
+    check(token);
+    const ab = toAB(res.data);
+    const zip = await JSZip.loadAsync(ab);
+    check(token);
+    const cfile = zip.file('META-INF/container.xml');
+    if (!cfile) throw new Error('不是有效的 EPUB：缺少 container.xml');
+    const cdoc = new DOMParser().parseFromString(await cfile.async('string'), 'application/xml');
+    const rf = cdoc.getElementsByTagName('rootfile')[0];
+    if (!rf) throw new Error('EPUB container.xml 无效');
+    const opfPath = rf.getAttribute('full-path');
+    const ofile = zip.file(opfPath);
+    if (!ofile) throw new Error('EPUB 缺少 OPF 文件');
+    const odoc = new DOMParser().parseFromString(await ofile.async('string'), 'application/xml');
+    const titleEl = odoc.getElementsByTagName('dc:title')[0];
+    const creatorEl = odoc.getElementsByTagName('dc:creator')[0];
+    const bookTitle = (titleEl && titleEl.textContent || entry.name).trim();
+    const author = (creatorEl && creatorEl.textContent || '').trim();
+    const opfDir = zipDir(opfPath);
+    const manifest = {};
+    const items = odoc.getElementsByTagName('item');
+    for (let i = 0; i < items.length; i++) manifest[items[i].getAttribute('id')] = { href: items[i].getAttribute('href'), type: items[i].getAttribute('media-type') || '' };
+    const refs = odoc.getElementsByTagName('itemref');
+    const spine = [];
+    for (let i = 0; i < refs.length; i++) { const it = manifest[refs[i].getAttribute('idref')]; if (it) spine.push(it); }
+    if (!spine.length) throw new Error('EPUB 中没有可读章节');
+
+    const MAX_CH = 80;
+    const chapters = [];
+    for (let ci = 0; ci < Math.min(spine.length, MAX_CH); ci++) {
+      const item = spine[ci];
+      if (item.type && item.type.indexOf('html') < 0 && item.type.indexOf('xml') < 0) continue;
+      const path = zipResolve(opfDir, item.href);
+      const zf = zip.file(path);
+      if (!zf) continue;
+      let html = '';
+      try { html = await zf.async('string'); } catch (e) { continue; }
+      check(token);
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const h = doc.querySelector('h1,h2,h3');
+      let label = (h && h.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40) || ('第 ' + (chapters.length + 1) + ' 节');
+      const images = Array.prototype.slice.call(doc.querySelectorAll('img, image'));
+      for (const im of images) {
+        let src = im.getAttribute('src') || im.getAttribute('xlink:href') || im.getAttribute('href') || '';
+        if (!src) continue;
+        if (/^(https?:|data:)/i.test(src)) continue;
+        const ip = zipResolve(zipDir(path), src);
+        const zimg = zip.file(ip);
+        if (zimg) {
+          try {
+            const b64 = await zimg.async('base64');
+            const ext = (ip.split('.').pop() || '').toLowerCase();
+            const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'svg' ? 'image/svg+xml' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+            const url = 'data:' + mime + ';base64,' + b64;
+            if (im.tagName.toLowerCase() === 'image') { im.setAttribute('href', url); im.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url); }
+            else im.setAttribute('src', url);
+          } catch (e) {}
+        } else { im.removeAttribute('src'); im.removeAttribute('href'); }
+      }
+      check(token);
+      const clean = window.DOMPurify.sanitize(doc.body ? doc.body.innerHTML : html, { ADD_TAGS: ['svg', 'image'], ADD_ATTR: ['xlink:href', 'href'] });
+      chapters.push({ label: label, html: clean });
+    }
+    if (!chapters.length) throw new Error('EPUB 中没有可提取的章节');
+    opts.setExtra(' · ' + bookTitle + (author ? ' · ' + author : '') + ' · ' + spine.length + ' 章');
+
+    body.innerHTML =
+      '<div class="epub-shell pv-scroll"><div class="epub-wrap">' +
+        '<div class="epub-head pv-anim">' +
+          '<div class="epub-cover"><svg class="ic"><use href="#i-doc"/></svg></div>' +
+          '<div class="epub-info"><div class="epub-title">' + esc(bookTitle) + '</div>' +
+          '<div class="epub-author">' + esc(author || '佚名') + ' · ' + spine.length + ' 章' + (spine.length > MAX_CH ? '（预览前 ' + MAX_CH + ' 章）' : '') + '</div></div>' +
+        '</div>' +
+        '<div class="epub-toc">' + chapters.map(function (c, i) { return '<button class="epub-toc-btn" data-ch="' + i + '">' + esc(c.label) + '</button>'; }).join('') + '</div>' +
+        '<div class="epub-body rich">' + chapters.map(function (c, i) { return '<section class="epub-ch" id="epub-ch-' + i + '"><div class="epub-ch-no">' + String(i + 1).padStart(2, '0') + '</div>' + c.html + '</section>'; }).join('') + '</div>' +
+      '</div></div>';
+    body.querySelectorAll('.epub-toc-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const sec = body.querySelector('#epub-ch-' + b.getAttribute('data-ch'));
+        if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  }
+
+  /* ------------------------- OFD 版式文档 ------------------------- */
+  function xmlLocal(node, local) {
+    if (!node) return null;
+    const arr = node.getElementsByTagName('*');
+    const l = String(local).toLowerCase();
+    for (let i = 0; i < arr.length; i++) {
+      const el = arr[i];
+      if ((el.localName || el.nodeName.split(':').pop() || '').toLowerCase() === l) return el;
+    }
+    return null;
+  }
+  function xmlLocalAll(node, local) {
+    const out = [];
+    if (!node) return out;
+    const arr = node.getElementsByTagName('*');
+    const l = String(local).toLowerCase();
+    for (let i = 0; i < arr.length; i++) {
+      const el = arr[i];
+      if ((el.localName || el.nodeName.split(':').pop() || '').toLowerCase() === l) out.push(el);
+    }
+    return out;
+  }
+  function xmlAttr(el, name) {
+    if (!el) return '';
+    if (el.hasAttribute && el.hasAttribute(name)) return el.getAttribute(name);
+    const attrs = el.attributes || [];
+    for (let i = 0; i < attrs.length; i++) {
+      const a = attrs[i];
+      if ((a.localName || a.name.split(':').pop()) === name) return a.value;
+    }
+    return '';
+  }
+  function parseOfdBox(s) {
+    const a = String(s || '').trim().split(/\s+/).map(Number);
+    if (a.length < 4 || !a.slice(0, 4).every(Number.isFinite)) return null;
+    return a.slice(0, 4);
+  }
+  function parseOfdColor(str) {
+    if (!str) return '#1b1b19';
+    const a = String(str).trim().split(/\s+/).map(parseFloat);
+    if (a.length >= 3 && a.slice(0, 3).every(Number.isFinite)) {
+      let r = a[0], g = a[1], b = a[2];
+      const m = Math.max(r, g, b);
+      if (m <= 1.0001) { r *= 255; g *= 255; b *= 255; }
+      return 'rgb(' + Math.round(clamp(r, 0, 255)) + ',' + Math.round(clamp(g, 0, 255)) + ',' + Math.round(clamp(b, 0, 255)) + ')';
+    }
+    return '#1b1b19';
+  }
+
+  async function renderOfd(entry, body, token, opts) {
+    setVeilText(body, '正在解析 OFD 版式文档…');
+    const res = await omni.readBuffer(entry.path, { maxBytes: 400 * 1024 * 1024 });
+    check(token);
+    let zip;
+    try { zip = await JSZip.loadAsync(toAB(res.data)); } catch (e) { throw new Error('OFD 解析失败：不是有效的 OFD 容器'); }
+    check(token);
+    function parseXml(text) {
+      const d = new DOMParser().parseFromString(text, 'application/xml');
+      if (d.getElementsByTagName('parsererror').length) throw new Error('OFD XML 损坏');
+      return d;
+    }
+    let ofdFile = zip.file('OFD.xml');
+    if (!ofdFile) { const k = Object.keys(zip.files).find(function (n) { return /(^|\/)ofd\.xml$/i.test(n); }); if (k) ofdFile = zip.file(k); }
+    if (!ofdFile) throw new Error('不是有效的 OFD：缺少 OFD.xml');
+    const ofdDoc = parseXml(await ofdFile.async('string'));
+    let docRoot = ((xmlLocal(ofdDoc, 'DocRoot') || {}).textContent || '').trim().replace(/^\/+/, '');
+    if (!docRoot) {
+      const cand = Object.keys(zip.files).find(function (k) { return /Document\.xml$/i.test(k) && !/Res\//i.test(k); });
+      if (cand) docRoot = cand;
+    }
+    let docFile = zip.file(docRoot);
+    if (!docFile) docFile = zip.file('Doc_0/Document.xml');
+    if (!docFile) throw new Error('OFD 缺少 Document.xml');
+    docRoot = docFile.name || docRoot;
+    const docDir = zipDir(docRoot);
+    const docXml = parseXml(await docFile.async('string'));
+    const docInfo = xmlLocal(docXml, 'DocInfo');
+    const docTitle = ((xmlLocal(docInfo || docXml, 'DocTitle') || {}).textContent || '').trim();
+
+    const pageLocs = [];
+    for (const pe of xmlLocalAll(docXml, 'Page')) {
+      const base = xmlAttr(pe, 'BaseLoc');
+      if (base) pageLocs.push(zipResolve(docDir, base));
+    }
+    if (!pageLocs.length) {
+      const keys = Object.keys(zip.files).filter(function (k) { return /Pages\/[^/]+Content\.xml$/i.test(k) || /Pages\/Page_\d+\/Content\.xml$/i.test(k); }).sort();
+      for (const k of keys) pageLocs.push(k);
+    }
+    if (!pageLocs.length) throw new Error('OFD 中没有找到页面内容');
+
+    // 资源表（DocumentRes / PublicRes）
+    const resMap = {};
+    const resXmlKeys = Object.keys(zip.files).filter(function (k) { return /\.xml$/i.test(k) && !zip.files[k].dir && (/(^|\/)[A-Za-z0-9_]*Res\.xml$/i.test(k) || /Res\//i.test(k)); });
+    for (const k of resXmlKeys) {
+      let rd; try { rd = parseXml(await zip.file(k).async('string')); } catch (e) { continue; }
+      for (const mm of xmlLocalAll(rd, 'MultiMedia')) {
+        const id = xmlAttr(mm, 'ID'), mf = xmlAttr(mm, 'MediaFile');
+        if (!id || !mf) continue;
+        let p = zipResolve(zipDir(k), mf);
+        if (!zip.file(p)) {
+          const found = Object.keys(zip.files).find(function (kk) { return kk.toLowerCase().endsWith('/' + mf.toLowerCase()) || kk.toLowerCase() === mf.toLowerCase(); });
+          if (found) p = found;
+        }
+        resMap[id] = p;
+      }
+    }
+    let defBox = null;
+    const area0 = xmlLocal(xmlLocal(docXml, 'CommonData') || docXml, 'PageArea');
+    if (area0) { const pb = xmlLocal(area0, 'PhysicalBox'); if (pb) defBox = parseOfdBox(pb.textContent); }
+
+    const imgUrlCache = {};
+    async function resUrl(id) {
+      if (imgUrlCache[id] !== undefined) return imgUrlCache[id];
+      const path = resMap[id];
+      const zf = path ? zip.file(path) : null;
+      if (!zf) { imgUrlCache[id] = ''; return ''; }
+      try {
+        const b64 = await zf.async('base64');
+        const ext = (path.split('.').pop() || '').toLowerCase();
+        const mime = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'svg' ? 'image/svg+xml' : ext === 'bmp' ? 'image/bmp' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        imgUrlCache[id] = 'data:' + mime + ';base64,' + b64;
+      } catch (e) { imgUrlCache[id] = ''; }
+      return imgUrlCache[id];
+    }
+
+    const MAX_PAGES = 60;
+    const pagesHtml = [];
+    for (let pi = 0; pi < Math.min(pageLocs.length, MAX_PAGES); pi++) {
+      let pdoc;
+      try { pdoc = parseXml(await zip.file(pageLocs[pi]).async('string')); }
+      catch (e) { pagesHtml.push('<div class="ofd-page ofd-empty">第 ' + (pi + 1) + ' 页解析失败</div>'); continue; }
+      const pageEl = xmlLocal(pdoc, 'Page') || pdoc.documentElement;
+      let box = defBox;
+      const area = xmlLocal(pageEl, 'Area');
+      if (area) { const pb = xmlLocal(area, 'PhysicalBox'); if (pb) { const b = parseOfdBox(pb.textContent); if (b) box = b; } }
+      if (!box) box = [0, 0, 210, 297];
+      const pw = Math.max(10, box[2]), ph = Math.max(10, box[3]);
+      const PW = Math.max(420, Math.min(840, (body.clientWidth || 900) - 76)), unit = PW / pw, PH = Math.round(ph * unit);
+      const pageDiv = document.createElement('div');
+      pageDiv.className = 'ofd-page';
+      pageDiv.style.width = PW + 'px'; pageDiv.style.height = PH + 'px';
+      const inner = document.createElement('div');
+      inner.className = 'ofd-inner';
+      pageDiv.appendChild(inner);
+      const ox = box[0] || 0, oy = box[1] || 0;
+
+      for (const to of xmlLocalAll(pageEl, 'TextObject')) {
+        const codes = xmlLocalAll(to, 'TextCode');
+        if (!codes.length) continue;
+        const size = parseFloat(xmlAttr(to, 'Size')) || 3.5;
+        const color = parseOfdColor(xmlAttr(to, 'Color'));
+        const bnd = parseOfdBox(xmlAttr(to, 'Boundary'));
+        const weight = parseInt(xmlAttr(to, 'FontWeight') || xmlAttr(to, 'Weight') || '0', 10);
+        for (const tc of codes) {
+          const txt = (tc.textContent || '').replace(/\r/g, '');
+          if (!txt.trim()) continue;
+          let x = parseFloat(xmlAttr(tc, 'X')), y = parseFloat(xmlAttr(tc, 'Y'));
+          if (!Number.isFinite(x) && bnd) x = bnd[0];
+          if (!Number.isFinite(y) && bnd) y = bnd[1];
+          if (!Number.isFinite(x)) x = 0;
+          if (!Number.isFinite(y)) y = 0;
+          const sp = document.createElement('div');
+          sp.className = 'ofd-el ofd-text';
+          sp.style.left = ((x - ox) * unit) + 'px';
+          sp.style.top = ((y - oy) * unit) + 'px';
+          sp.style.fontSize = Math.max(6, size * unit) + 'px';
+          sp.style.color = color;
+          if (weight >= 600) sp.style.fontWeight = '700';
+          if (txt.indexOf('\n') >= 0) sp.style.whiteSpace = 'pre';
+          sp.textContent = txt;
+          inner.appendChild(sp);
+        }
+      }
+      for (const io of xmlLocalAll(pageEl, 'ImageObject')) {
+        const rid = xmlAttr(io, 'ResourceID');
+        const bnd = parseOfdBox(xmlAttr(io, 'Boundary'));
+        if (!bnd) continue;
+        const url = await resUrl(rid);
+        if (!url) continue;
+        const img = document.createElement('img');
+        img.className = 'ofd-el ofd-img';
+        img.src = url; img.alt = '';
+        img.style.left = ((bnd[0] - ox) * unit) + 'px';
+        img.style.top = ((bnd[1] - oy) * unit) + 'px';
+        img.style.width = Math.max(1, bnd[2] * unit) + 'px';
+        img.style.height = Math.max(1, bnd[3] * unit) + 'px';
+        inner.appendChild(img);
+      }
+      if (!inner.children.length) inner.innerHTML = '<div class="ofd-blank">此页没有可提取的文字或图片（可能是矢量路径或扫描页）</div>';
+      pagesHtml.push(pageDiv.outerHTML);
+    }
+
+    opts.setExtra(' · ' + pageLocs.length + ' 页' + (docTitle ? ' · ' + docTitle : '') + (pageLocs.length > MAX_PAGES ? '（预览前 ' + MAX_PAGES + ' 页）' : ''));
+    body.innerHTML =
+      '<div class="ofd-shell pv-scroll">' +
+        (docTitle ? '<div class="ofd-doc-head"><span class="ofd-tag">OFD</span><span class="ofd-doc-title">' + esc(docTitle) + '</span><span class="ofd-doc-sub">' + pageLocs.length + ' 页 · 固定版式文档</span></div>' : '') +
+        '<div class="ofd-pages">' + pagesHtml.map(function (h, i) {
+          return '<div class="ofd-page-wrap"><div class="ofd-pageno">第 ' + (i + 1) + ' 页 / 共 ' + pageLocs.length + ' 页</div>' + h + '</div>';
+        }).join('') + '</div>' +
+        (pageLocs.length > MAX_PAGES ? '<div class="ofd-more">仅预览前 ' + MAX_PAGES + ' 页，完整内容请用系统程序打开</div>' : '') +
+      '</div>';
+  }
+
+  /* ------------------------- FB2 电子书 ------------------------- */
+  function fb2Inner(node, binaries) {
+    let out = '';
+    const kids = node.childNodes || [];
+    for (let i = 0; i < kids.length; i++) {
+      const n = kids[i];
+      if (n.nodeType === 3) { out += esc(n.nodeValue); continue; }
+      if (n.nodeType !== 1) continue;
+      const name = (n.localName || n.nodeName.split(':').pop() || '').toLowerCase();
+      if (name === 'image') {
+        const href = xmlAttr(n, 'href') || xmlAttr(n, 'src');
+        const id = String(href || '').replace(/^#/, '');
+        const b = binaries[id];
+        if (b) out += '<img class="fb2-img" src="data:' + b.type + ';base64,' + b.data + '" alt="">';
+        continue;
+      }
+      if (name === 'empty-line') { out += '<br>'; continue; }
+      const inner = fb2Inner(n, binaries);
+      if (name === 'section') out += '<section>' + inner + '</section>';
+      else if (name === 'title') out += '<h2>' + inner + '</h2>';
+      else if (name === 'subtitle') out += '<h3>' + inner + '</h3>';
+      else if (name === 'p') out += '<p>' + inner + '</p>';
+      else if (name === 'v') out += '<p class="fb2-v">' + inner + '</p>';
+      else if (name === 'emphasis') out += '<em>' + inner + '</em>';
+      else if (name === 'strong') out += '<strong>' + inner + '</strong>';
+      else if (name === 'strikethrough') out += '<s>' + inner + '</s>';
+      else if (name === 'code') out += '<code>' + inner + '</code>';
+      else if (name === 'sup') out += '<sup>' + inner + '</sup>';
+      else if (name === 'sub') out += '<sub>' + inner + '</sub>';
+      else if (name === 'a') out += '<span class="fb2-link">' + inner + '</span>';
+      else if (name === 'cite') out += '<blockquote>' + inner + '</blockquote>';
+      else if (name === 'epigraph') out += '<blockquote class="fb2-epigraph">' + inner + '</blockquote>';
+      else if (name === 'poem') out += '<div class="fb2-poem">' + inner + '</div>';
+      else if (name === 'stanza') out += '<div class="fb2-stanza">' + inner + '</div>';
+      else if (name === 'text-author') out += '<div class="fb2-author">' + inner + '</div>';
+      else if (name === 'table') out += '<table>' + inner + '</table>';
+      else if (name === 'tr') out += '<tr>' + inner + '</tr>';
+      else if (name === 'td' || name === 'th') out += '<' + name + '>' + inner + '</' + name + '>';
+      else out += inner;
+    }
+    return out;
+  }
+
+  async function renderFb2(entry, body, token, opts) {
+    setVeilText(body, '正在解析 FB2 电子书…');
+    const res = await omni.readText(entry.path);
+    check(token);
+    const doc = new DOMParser().parseFromString(res.text, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('FB2 解析失败：XML 格式无效');
+    const ti = xmlLocal(doc, 'title-info');
+    const bookTitle = ((xmlLocal(ti || doc, 'book-title') || {}).textContent || '').trim() || entry.name.replace(/\.fb2$/i, '');
+    const authors = xmlLocalAll(ti, 'author').map(function (a) {
+      return ['first-name', 'middle-name', 'last-name'].map(function (n) { return ((xmlLocal(a, n) || {}).textContent || '').trim(); }).filter(Boolean).join(' ');
+    }).filter(Boolean).join('、');
+    const binaries = {};
+    for (const b of xmlLocalAll(doc, 'binary')) {
+      const id = xmlAttr(b, 'id');
+      let ct = (xmlAttr(b, 'content-type') || 'image/jpeg').toLowerCase();
+      if (!/^image\/(png|jpeg|jpg|gif|webp|svg\+xml)$/.test(ct)) ct = 'image/jpeg';
+      if (id) binaries[id] = { type: ct, data: (b.textContent || '').replace(/\s+/g, '') };
+    }
+    const bodies = xmlLocalAll(doc, 'body');
+    const html = bodies.map(function (b) { return fb2Inner(b, binaries); }).join('');
+    if (!html.trim()) throw new Error('FB2 中没有可显示的正文');
+    opts.setExtra(' · ' + bookTitle + (authors ? ' · ' + authors : '') + ' · FB2');
+    body.innerHTML =
+      '<div class="fb2-shell pv-scroll"><div class="fb2-wrap">' +
+        '<div class="fb2-head pv-anim">' +
+          '<div class="fb2-cover">FB2</div>' +
+          '<div><div class="fb2-title">' + esc(bookTitle) + '</div><div class="fb2-author">' + esc(authors || '佚名') + ' · FictionBook</div></div>' +
+        '</div>' +
+        '<article class="fb2-body rich">' + html + '</article>' +
+      '</div></div>';
+  }
+
+  /* ------------------------- 图片查看器 ------------------------- */
+  function openImageStage(body, opts, cfg) {
+    const stage = document.createElement('div');
+    stage.className = 'img-stage';
+    stage.innerHTML =
+      '<div class="img-canvas"></div>' +
+      '<div class="img-top-left"></div>' +
+      '<div class="img-top-right"></div>' +
+      '<div class="img-toolbar">' +
+        '<button class="icon-btn" data-img="out" title="缩小（滚轮）"><svg class="ic"><use href="#i-zoom-out"/></svg></button>' +
+        '<span class="zoom-val">100%</span>' +
+        '<button class="icon-btn" data-img="in" title="放大（滚轮）"><svg class="ic"><use href="#i-zoom-in"/></svg></button>' +
+        '<button class="icon-btn" data-img="fit" title="适应窗口（双击）"><svg class="ic"><use href="#i-fit"/></svg></button>' +
+        '<button class="icon-btn" data-img="one" title="原始尺寸 1:1" style="font-size:10.5px;font-weight:700">1:1</button>' +
+        '<div class="vsep"></div>' +
+        '<button class="icon-btn" data-img="rot" title="旋转 90°"><svg class="ic"><use href="#i-rotate"/></svg></button>' +
+        '<button class="icon-btn" data-img="full" title="全屏查看（空格）"><svg class="ic"><use href="#i-fullscreen"/></svg></button>' +
+      '</div>';
+    const canvasBox = stage.querySelector('.img-canvas');
+    const tl = stage.querySelector('.img-top-left');
+    const tr = stage.querySelector('.img-top-right');
+    const zoomVal = stage.querySelector('.zoom-val');
+    const infoChip = document.createElement('span');
+    infoChip.className = 'img-chip';
+    tr.appendChild(infoChip);
+
+    let target = null, zoom = 1, rot = 0, tx = 0, ty = 0, oneZoom = 1, nw = 0, nh = 0;
+    let videoEl = null, liveBtn = null;
+
+    function apply() {
+      if (target) target.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + zoom + ') rotate(' + rot + 'deg)';
+      zoomVal.textContent = Math.round(zoom * 100) + '%';
+    }
+    function reset() { zoom = 1; rot = 0; tx = 0; ty = 0; apply(); }
+    function refreshInfo() {
+      const dims = (nw && nh) ? (nw + ' × ' + nh + ' px') : '';
+      infoChip.textContent = dims + (cfg.sizeText ? (dims ? ' · ' : '') + cfg.sizeText : '');
+      const dispW = target ? target.clientWidth : 0;
+      oneZoom = (nw && dispW) ? Math.max(1, nw / dispW) : 1;
+    }
+    function setContent(el, w, h) {
+      canvasBox.innerHTML = '';
+      target = el;
+      el.draggable = false;
+      nw = w || 0; nh = h || 0;
+      canvasBox.appendChild(el);
+      reset();
+      requestAnimationFrame(refreshInfo);
+    }
+
+    if (cfg.src) {
+      const img = new Image();
+      img.alt = '';
+      if (cfg.plain) img.className = 'plain';
+      img.decoding = 'async';
+      img.onload = function () {
+        nw = img.naturalWidth || cfg.width || 0;
+        nh = img.naturalHeight || cfg.height || 0;
+        refreshInfo();
+      };
+      img.onerror = function () { if (cfg.onError) cfg.onError(); };
+      img.src = cfg.src;
+      setContent(img, cfg.width || 0, cfg.height || 0);
+    } else if (cfg.element) {
+      setContent(cfg.element, cfg.width || cfg.element.width || 0, cfg.height || cfg.element.height || 0);
+    }
+
+    if (cfg.badge) {
+      const chip = document.createElement('span');
+      chip.className = 'img-chip'; chip.textContent = cfg.badge;
+      tl.appendChild(chip);
+    }
+
+    if (cfg.live) {
+      const liveLabel = cfg.live.label || '实况照片';
+      liveBtn = document.createElement('button');
+      liveBtn.className = 'live-btn';
+      liveBtn.title = '播放' + liveLabel + '视频';
+      liveBtn.innerHTML = '<span class="live-dot"></span>' + esc(liveLabel);
+      liveBtn.addEventListener('click', toggleLive);
+      tl.appendChild(liveBtn);
+    }
+    function toggleLive() {
+      if (videoEl) { try { videoEl.pause(); } catch (e) {} videoEl.remove(); videoEl = null; liveBtn.classList.remove('on'); return; }
+      videoEl = document.createElement('video');
+      videoEl.className = 'live-video';
+      videoEl.src = cfg.live.url;
+      videoEl.loop = true; videoEl.autoplay = true; videoEl.playsInline = true; videoEl.muted = false;
+      stage.appendChild(videoEl);
+      liveBtn.classList.add('on');
+      videoEl.play().catch(function () {});
+      videoEl.addEventListener('error', function () {
+        if (videoEl) { videoEl.remove(); videoEl = null; }
+        liveBtn.classList.remove('on');
+        toast('当前环境无法解码' + (cfg.live.label || '实况') + '视频（可能是 HEVC 编码），已保留静态画面');
+      });
+      onCleanup(function () { try { videoEl && videoEl.pause(); } catch (e) {} });
+    }
+
+    // 控件
+    stage.querySelectorAll('[data-img]').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const act = btn.getAttribute('data-img');
+        if (act === 'in') zoom = clamp(zoom * 1.25, 0.05, 30);
+        else if (act === 'out') zoom = clamp(zoom / 1.25, 0.05, 30);
+        else if (act === 'fit') { reset(); return; }
+        else if (act === 'one') { zoom = oneZoom; tx = ty = 0; }
+        else if (act === 'rot') rot = (rot + 90) % 360;
+        else if (act === 'full') {
+          let src = cfg.src || (nw && nh && target ? target.toDataURL('image/png') : null);
+          if (opts.openLightbox) opts.openLightbox(cfg.lbEntry || null, src);
+          return;
+        }
+        apply();
+      });
+    });
+    stage.addEventListener('wheel', function (e) {
+      if (e.target.closest('.img-toolbar')) return;
+      e.preventDefault();
+      zoom = clamp(zoom * Math.exp(-e.deltaY * 0.0014), 0.05, 30);
+      apply();
+    }, { passive: false });
+    let dragging = false, sx = 0, sy = 0, stx = 0, sty = 0;
+    canvasBox.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || zoom <= 1.001) return;
+      dragging = true; sx = e.clientX; sy = e.clientY; stx = tx; sty = ty;
+      canvasBox.classList.add('grabbing');
+      try { canvasBox.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    canvasBox.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      tx = stx + (e.clientX - sx); ty = sty + (e.clientY - sy); apply();
+    });
+    ['pointerup', 'pointercancel'].forEach(function (ev) {
+      canvasBox.addEventListener(ev, function () { dragging = false; canvasBox.classList.remove('grabbing'); });
+    });
+    canvasBox.addEventListener('dblclick', function () {
+      if (Math.abs(zoom - 1) < 0.01) { zoom = Math.min(Math.max(2, Math.min(oneZoom, 4)), 4); tx = ty = 0; }
+      else { zoom = 1; tx = ty = 0; rot = rot; }
+      apply();
+    });
+
+    body.appendChild(stage);
+    return { stage: stage, setContent: setContent, reset: reset, refreshInfo: refreshInfo, topLeft: tl };
+  }
+
+  // 安卓动态照片（Motion Photo）：JPEG 尾部内嵌 MP4，形如 ....ftyp 的 ISO BMFF 盒
+  function findMotionPhotoMp4(u) {
+    if (!u || u.length < 8192 || u[0] !== 0xFF || u[1] !== 0xD8) return null;
+    const start = 2048;
+    const brands = { isom: 1, iso2: 1, mp41: 1, mp42: 1, avc1: 1, 'qt  ': 1, msnv: 1, dash: 1, 'M4V ': 1, '3gp4': 1, '3gp5': 1, '3g2a': 1, mmp4: 1 };
+    let i = start;
+    while (i < u.length - 12) {
+      const f = u.indexOf(0x66, i);
+      if (f < 0 || f >= u.length - 12) break;
+      i = f + 1;
+      if (u[f + 1] !== 0x74 || u[f + 2] !== 0x79 || u[f + 3] !== 0x70) continue;
+      const b = f - 4;
+      if (b < 0) continue;
+      const size = ((u[b] << 24) | (u[b + 1] << 16) | (u[b + 2] << 8) | u[b + 3]) >>> 0;
+      if (size < 8 || size > 4096) continue;
+      const brand = String.fromCharCode(u[f + 4], u[f + 5], u[f + 6], u[f + 7]);
+      if (!brands[brand]) continue;
+      if (u.length - b < 8192) continue;
+      return u.subarray(b);
+    }
+    return null;
+  }
+
+  async function renderImage(entry, body, token, opts) {
+    const isSvg = entry.ext === 'svg';
+    let live = entry.live || null;
+    let motion = false;
+    if (!live && /^(jpg|jpeg|jfif|pjpeg|pjp)$/i.test(entry.ext || '') && entry.size > 60 * 1024 && entry.size < 260 * 1024 * 1024) {
+      try {
+        const res = await omni.readBuffer(entry.path, { maxBytes: 260 * 1024 * 1024 });
+        check(token);
+        const mp4 = findMotionPhotoMp4(u8(res.data));
+        if (mp4) {
+          const url = addBlob(URL.createObjectURL(new Blob([mp4], { type: 'video/mp4' })));
+          live = { url: url, label: '动态照片', motion: true };
+          motion = true;
+        }
+      } catch (e) { /* 扫描失败不影响静态图显示 */ }
+    }
+    opts.setExtra('' + (live ? (motion ? ' · 含动态照片视频' : ' · 含实况视频') : ''));
+    body.innerHTML = '';
+    openImageStage(body, opts, {
+      src: entry.url, plain: isSvg, sizeText: fmtSize(entry.size), live: live,
+      lbEntry: entry,
+      onError: function () { throw new Error('图片解码失败，可能文件已损坏'); }
+    });
+    check(token);
+  }
+
+  /* ------------------------- HEIC ------------------------- */
+  async function renderHeic(entry, body, token, opts) {
+    setVeilText(body, '正在解码 HEIC / HEIF 图片…');
+    const res = await omni.readBuffer(entry.path);
+    check(token);
+    const blob = new Blob([u8(res.data)], { type: 'image/heic' });
+    let out;
+    try {
+      if (!window.heic2any) throw new Error('解码组件未加载');
+      out = await window.heic2any({ blob: blob, toType: 'image/jpeg', quality: 0.93 });
+    } catch (e) {
+      throw new Error('HEIC 解码失败：' + ((e && e.message) || e) + '。可尝试更新系统 HEIF 扩展，或用系统默认程序打开。');
+    }
+    check(token);
+    if (Array.isArray(out)) out = out[0];
+    const url = addBlob(URL.createObjectURL(out));
+    body.innerHTML = '';
+    openImageStage(body, opts, {
+      src: url, sizeText: fmtSize(entry.size), badge: 'HEIC → JPEG', live: entry.live || null,
+      lbEntry: entry, overrideSrc: url,
+      onError: function () { toast('HEIC 解码结果无法显示'); }
+    });
+    opts.setExtra(' · 已转为 JPEG 显示');
+  }
+
+  /* ------------------------- TIFF ------------------------- */
+  async function renderTiff(entry, body, token, opts) {
+    const res = await omni.readBuffer(entry.path, { maxBytes: 120 * 1024 * 1024 });
+    check(token);
+    const ab = toAB(res.data);
+    let ifds;
+    try { ifds = UTIF.decode(ab); } catch (e) { throw new Error('TIFF 解析失败：' + e.message); }
+    const pages = [];
+    for (const ifd of (ifds || [])) {
+      try {
+        UTIF.decodeImage(ab, ifd);
+        if (ifd.width && ifd.height && ifd.data && ifd.data.length) pages.push(ifd);
+      } catch (e) { /* 跳过无法解码的页 */ }
+    }
+    if (!pages.length) throw new Error('TIFF 中没有可显示的图像页');
+    const total = pages.length;
+    function drawPage(i) {
+      const rgba = UTIF.toRGBA8(pages[i]);
+      const w = pages[i].width, h = pages[i].height;
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), w, h), 0, 0);
+      return { canvas: canvas, w: w, h: h };
+    }
+    const first = drawPage(0);
+    body.innerHTML = '';
+    const api = openImageStage(body, opts, {
+      element: first.canvas, width: first.w, height: first.h, sizeText: fmtSize(entry.size),
+      badge: 'TIFF' + (total > 1 ? ' · ' + total + ' 页' : ''), lbEntry: entry,
+      onError: function () {}
+    });
+    if (total > 1) {
+      let cur = 0;
+      const pager = document.createElement('div');
+      pager.className = 'tiff-pager';
+      pager.innerHTML = '<button class="icon-btn" data-pg="prev" title="上一页"><svg class="ic"><use href="#i-prev"/></svg></button><span>1 / ' + total + '</span><button class="icon-btn" data-pg="next" title="下一页"><svg class="ic"><use href="#i-next"/></svg></button>';
+      const label = pager.querySelector('span');
+      pager.querySelectorAll('[data-pg]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          cur = (cur + (b.getAttribute('data-pg') === 'next' ? 1 : total - 1)) % total;
+          try { const p = drawPage(cur); api.setContent(p.canvas, p.w, p.h); label.textContent = (cur + 1) + ' / ' + total; }
+          catch (e) { toast('这一页 TIFF 解码失败'); }
+        });
+      });
+      api.stage.appendChild(pager);
+    }
+    opts.setExtra(' · ' + total + ' 页');
+  }
+
+  /* ------------------------- PSD ------------------------- */
+  async function renderPsd(entry, body, token, opts) {
+    setVeilText(body, '正在解析 Photoshop 文档…');
+    const res = await omni.readBuffer(entry.path, { maxBytes: 260 * 1024 * 1024 });
+    check(token);
+    let psd;
+    try { psd = agPsd.readPsd(toAB(res.data), { skipLayerImageData: true, skipThumbnail: true, useImageData: true }); }
+    catch (e) { throw new Error('PSD 解析失败：' + (e.message || e)); }
+    check(token);
+    let imgData = psd.imageData;
+    if ((!imgData || !imgData.width) && psd.canvas) {
+      const ctx = psd.canvas.getContext('2d');
+      imgData = ctx.getImageData(0, 0, psd.canvas.width, psd.canvas.height);
+    }
+    if (!imgData || !imgData.width) throw new Error('PSD 中没有可用的合成图像（可能只有图层数据）');
+    let idata;
+    try {
+      const data = imgData.data instanceof Uint8ClampedArray ? imgData.data : new Uint8ClampedArray(imgData.data);
+      idata = new ImageData(data, imgData.width, imgData.height);
+    } catch (e) { throw new Error('PSD 合成图像数据异常'); }
+    const canvas = document.createElement('canvas');
+    canvas.width = imgData.width; canvas.height = imgData.height;
+    canvas.getContext('2d').putImageData(idata, 0, 0);
+    body.innerHTML = '';
+    openImageStage(body, opts, { element: canvas, width: canvas.width, height: canvas.height, sizeText: fmtSize(entry.size), badge: 'PSD 合成图', lbEntry: entry });
+    opts.setExtra(' · 合成图像 ' + canvas.width + '×' + canvas.height + ' · 图层 ' + ((psd.children && psd.children.length) || 0));
+  }
+
+  /* ------------------------- RAW ------------------------- */
+  function findEmbeddedJpeg(u) {
+    let best = null, bestLen = 0;
+    for (let i = 0; i + 3 < u.length; i++) {
+      if (u[i] === 0xFF && u[i + 1] === 0xD8 && u[i + 2] === 0xFF) {
+        for (let j = i + 3; j + 1 < u.length; j++) {
+          if (u[j] === 0xFF && u[j + 1] === 0xD9) {
+            const len = j + 2 - i;
+            if (len > bestLen && len > 4096) { bestLen = len; best = i; }
+            break;
+          }
+          if (j - i > 40 * 1024 * 1024) break;
+        }
+        if (bestLen > 8 * 1024 * 1024) break;
+      }
+    }
+    if (best === null) return null;
+    return u.subarray(best, best + bestLen);
+  }
+  async function renderRaw(entry, body, token, opts) {
+    setVeilText(body, '正在寻找 RAW 内嵌预览图…');
+    const res = await omni.readBuffer(entry.path, { maxBytes: 160 * 1024 * 1024 });
+    check(token);
+    const jpg = findEmbeddedJpeg(u8(res.data));
+    if (!jpg) {
+      body.innerHTML = cardHtml(entry, {
+        sub: '相机 RAW 原片',
+        msg: '这个 RAW 文件中没有找到可用的内嵌 JPEG 预览。<br>RAW 格式高度依赖相机厂商的解码算法，建议使用相机附带软件或导出为 JPEG / TIFF 后阅读。',
+        buttons: BTN_OPEN_EXT + BTN_LOCATE
+      });
+      bindCardActions(body, entry, opts);
+      return;
+    }
+    const blob = new Blob([jpg], { type: 'image/jpeg' });
+    const url = addBlob(URL.createObjectURL(blob));
+    body.innerHTML = '';
+    openImageStage(body, opts, { src: url, sizeText: fmtSize(entry.size), badge: 'RAW → 内嵌预览', lbEntry: entry, overrideSrc: url });
+    opts.setExtra(' · 已显示内嵌 JPEG 预览');
+  }
+
+  /* ------------------------- Apple ICNS ------------------------- */
+  function readU32BE(u, o) { return ((u[o] << 24) | (u[o + 1] << 16) | (u[o + 2] << 8) | u[o + 3]) >>> 0; }
+  function pngDims(u) {
+    if (u.length < 24) return { w: 0, h: 0 };
+    const dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
+    return { w: dv.getUint32(16, false), h: dv.getUint32(20, false) };
+  }
+  async function renderIcns(entry, body, token, opts) {
+    setVeilText(body, '正在解析 Apple 图标…');
+    const res = await omni.readBuffer(entry.path, { maxBytes: 64 * 1024 * 1024 });
+    check(token);
+    const u = u8(res.data);
+    if (u.length < 8 || String.fromCharCode(u[0], u[1], u[2], u[3]) !== 'icns') throw new Error('不是有效的 ICNS 图标文件');
+    const total = Math.min(u.length, readU32BE(u, 4) || u.length);
+    let best = null, off = 8;
+    while (off + 8 <= total) {
+      const type = String.fromCharCode(u[off], u[off + 1], u[off + 2], u[off + 3]);
+      const len = readU32BE(u, off + 4);
+      if (len < 8 || off + len > u.length) break;
+      const data = u.subarray(off + 8, off + len);
+      if (data.length > 24 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4E && data[3] === 0x47) {
+        const d = pngDims(data);
+        const area = (d.w || 1) * (d.h || 1);
+        if (!best || area > best.area) best = { data: data, type: type, w: d.w, h: d.h, area: area };
+      }
+      off += len;
+    }
+    if (!best) {
+      body.innerHTML = cardHtml(entry, {
+        sub: 'Apple 图标集 (.icns)',
+        msg: '这个 ICNS 图标集中没有找到 PNG 格式的图像块（可能是旧式 RLE / JPEG 2000 图标格式）。可以用系统工具转换为 PNG 后查看。',
+        buttons: BTN_OPEN_EXT + BTN_LOCATE
+      });
+      bindCardActions(body, entry, opts);
+      return;
+    }
+    const url = addBlob(URL.createObjectURL(new Blob([best.data], { type: 'image/png' })));
+    body.innerHTML = '';
+    openImageStage(body, opts, {
+      src: url, sizeText: fmtSize(entry.size), width: best.w || 0, height: best.h || 0,
+      badge: 'ICNS → PNG', lbEntry: entry,
+      onError: function () { toast('ICNS 图标无法显示'); }
+    });
+    opts.setExtra(' · 最佳图像 ' + (best.w || '?') + '×' + (best.h || '?') + ' (' + best.type.trim() + ')');
+  }
+
+  /* ------------------------- TGA ------------------------- */
+  function decodeTga(u) {
+    if (u.length < 18) throw new Error('TGA 文件过短');
+    const idLen = u[0], cmapType = u[1], imgType = u[2];
+    const cmapLen = u[5] | (u[6] << 8), cmapBpp = u[7];
+    const w = u[12] | (u[13] << 8), h = u[14] | (u[15] << 8);
+    const bpp = u[16], desc = u[17];
+    if (!w || !h) throw new Error('TGA 尺寸无效');
+    if ([1, 2, 3, 9, 10, 11].indexOf(imgType) < 0) throw new Error('不支持的 TGA 图像类型');
+    const bytes = Math.ceil(bpp / 8);
+    let off = 18 + idLen;
+    let palette = null;
+    if (cmapType === 1) {
+      const es = Math.ceil(cmapBpp / 8);
+      palette = [];
+      for (let i = 0; i < cmapLen; i++) {
+        const p = off + i * es;
+        if (p + es > u.length) break;
+        if (es >= 3) palette.push([u[p + 2], u[p + 1], u[p], es === 4 ? u[p + 3] : 255]);
+        else palette.push([u[p], u[p], u[p], 255]);
+      }
+      off += cmapLen * es;
+    }
+    const total = w * h;
+    const pixels = new Uint8Array(total * bytes);
+    const rle = (imgType === 9 || imgType === 10 || imgType === 11);
+    if (!rle) {
+      if (off + pixels.length > u.length) throw new Error('TGA 数据不完整');
+      pixels.set(u.subarray(off, off + pixels.length));
+    } else {
+      let p = 0, o = off;
+      while (p < total) {
+        if (o >= u.length) throw new Error('TGA RLE 数据不完整');
+        const hdr = u[o++], cnt = (hdr & 0x7f) + 1;
+        if (hdr & 0x80) {
+          if (o + bytes > u.length) throw new Error('TGA 数据不完整');
+          const px = u.subarray(o, o + bytes); o += bytes;
+          for (let k = 0; k < cnt && p < total; k++) { pixels.set(px, p * bytes); p++; }
+        } else {
+          const n = Math.min(cnt, total - p);
+          if (o + n * bytes > u.length) throw new Error('TGA 数据不完整');
+          pixels.set(u.subarray(o, o + n * bytes), p * bytes); o += n * bytes; p += n;
+        }
+      }
+    }
+    const rgba = new Uint8ClampedArray(total * 4);
+    const grayType = (imgType === 3 || imgType === 11);
+    for (let i = 0; i < total; i++) {
+      const p = i * bytes;
+      let r = 0, g = 0, b = 0, a = 255;
+      if (palette) {
+        const c = palette[pixels[p]] || [0, 0, 0, 255];
+        r = c[0]; g = c[1]; b = c[2]; a = c[3];
+      } else if (grayType) {
+        if (bpp === 16) { r = g = b = pixels[p]; a = pixels[p + 1]; }
+        else { r = g = b = pixels[p]; }
+      } else if (bpp === 32) { b = pixels[p]; g = pixels[p + 1]; r = pixels[p + 2]; a = pixels[p + 3]; }
+      else if (bpp === 24) { b = pixels[p]; g = pixels[p + 1]; r = pixels[p + 2]; }
+      else if (bpp === 16) {
+        const v = pixels[p] | (pixels[p + 1] << 8);
+        r = Math.round(((v >> 10) & 31) * 255 / 31); g = Math.round(((v >> 5) & 31) * 255 / 31); b = Math.round((v & 31) * 255 / 31);
+        a = (v & 0x8000) ? 255 : 255;
+      } else if (bpp === 8) { r = g = b = pixels[p]; }
+      else throw new Error('不支持的 TGA 像素深度：' + bpp);
+      rgba[i * 4] = r; rgba[i * 4 + 1] = g; rgba[i * 4 + 2] = b; rgba[i * 4 + 3] = a;
+    }
+    const topOrigin = !!(desc & 0x20), rightOrigin = !!(desc & 0x10);
+    if (!topOrigin || rightOrigin) {
+      const out = new Uint8ClampedArray(total * 4);
+      for (let y = 0; y < h; y++) {
+        const sy = topOrigin ? y : (h - 1 - y);
+        for (let x = 0; x < w; x++) {
+          const sx = rightOrigin ? (w - 1 - x) : x;
+          const si = (sy * w + sx) * 4, di = (y * w + x) * 4;
+          out[di] = rgba[si]; out[di + 1] = rgba[si + 1]; out[di + 2] = rgba[si + 2]; out[di + 3] = rgba[si + 3];
+        }
+      }
+      return { width: w, height: h, rgba: out };
+    }
+    return { width: w, height: h, rgba: rgba };
+  }
+  function rgbaCanvas(w, h, rgba) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').putImageData(new ImageData(rgba, w, h), 0, 0);
+    return canvas;
+  }
+  async function renderTga(entry, body, token, opts) {
+    setVeilText(body, '正在解码 TGA 图片…');
+    const res = await omni.readBuffer(entry.path, { maxBytes: 160 * 1024 * 1024 });
+    check(token);
+    let img;
+    try { img = decodeTga(u8(res.data)); } catch (e) { throw new Error('TGA 解码失败：' + e.message); }
+    const canvas = rgbaCanvas(img.width, img.height, img.rgba);
+    body.innerHTML = '';
+    openImageStage(body, opts, {
+      element: canvas, width: img.width, height: img.height, sizeText: fmtSize(entry.size),
+      badge: 'TGA', lbEntry: entry
+    });
+    opts.setExtra(' · ' + img.width + '×' + img.height);
+  }
+
+  /* ------------------------- Netpbm (PPM / PGM / PBM) ------------------------- */
+  function decodeNetpbm(u) {
+    const len = u.length; let pos = 0;
+    function skipWs() {
+      while (pos < len) {
+        const c = u[pos];
+        if (c === 35) { while (pos < len && u[pos] !== 10) pos++; }
+        else if (c === 32 || c === 9 || c === 10 || c === 13) pos++;
+        else break;
+      }
+    }
+    function token() {
+      skipWs(); let s = '';
+      while (pos < len && u[pos] !== 32 && u[pos] !== 9 && u[pos] !== 10 && u[pos] !== 13 && u[pos] !== 35) { s += String.fromCharCode(u[pos++]); }
+      return s;
+    }
+    const magic = token();
+    if (!/^P[1-6]$/.test(magic)) throw new Error('不是有效的 Netpbm 图片');
+    const w = parseInt(token(), 10), h = parseInt(token(), 10);
+    if (!w || !h) throw new Error('Netpbm 尺寸无效');
+    const isBitmap = (magic === 'P1' || magic === 'P4');
+    const maxv = isBitmap ? 1 : (parseInt(token(), 10) || 255);
+    if (isBitmap || magic === 'P2' || magic === 'P3') skipWs();
+    else { if (u[pos] === 13 && u[pos + 1] === 10) pos += 2; else if (u[pos] === 32 || u[pos] === 9 || u[pos] === 10 || u[pos] === 13) pos++; }
+    const total = w * h;
+    const rgba = new Uint8ClampedArray(total * 4);
+    const scale = function (v) { return maxv === 255 ? v : Math.round(clamp(v / maxv, 0, 1) * 255); };
+    if (magic === 'P4') {
+      const rowBytes = Math.ceil(w / 8);
+      if (pos + rowBytes * h > len) throw new Error('Netpbm 数据不完整');
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const bit = (u[pos + y * rowBytes + (x >> 3)] >> (7 - (x & 7))) & 1;
+        const v = bit ? 0 : 255;
+        const i = (y * w + x) * 4; rgba[i] = rgba[i + 1] = rgba[i + 2] = v; rgba[i + 3] = 255;
+      }
+      return { width: w, height: h, rgba: rgba };
+    }
+    if (magic === 'P5' || magic === 'P6') {
+      const ch = magic === 'P6' ? 3 : 1;
+      const by = maxv > 255 ? 2 : 1;
+      if (pos + total * ch * by > len) throw new Error('Netpbm 数据不完整');
+      for (let i = 0; i < total; i++) {
+        if (ch === 3) {
+          let r, g, b;
+          if (by === 2) { r = (u[pos] << 8) | u[pos + 1]; g = (u[pos + 2] << 8) | u[pos + 3]; b = (u[pos + 4] << 8) | u[pos + 5]; pos += 6; }
+          else { r = u[pos]; g = u[pos + 1]; b = u[pos + 2]; pos += 3; }
+          rgba[i * 4] = scale(r); rgba[i * 4 + 1] = scale(g); rgba[i * 4 + 2] = scale(b); rgba[i * 4 + 3] = 255;
+        } else {
+          let g;
+          if (by === 2) { g = (u[pos] << 8) | u[pos + 1]; pos += 2; } else g = u[pos++];
+          const v = scale(g); rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = v; rgba[i * 4 + 3] = 255;
+        }
+      }
+      return { width: w, height: h, rgba: rgba };
+    }
+    const ch = magic === 'P3' ? 3 : 1;
+    for (let i = 0; i < total; i++) {
+      for (let c = 0; c < ch; c++) {
+        const t = token();
+        if (!t) throw new Error('Netpbm 数据不完整');
+        let v = parseInt(t, 10);
+        v = isBitmap ? (v ? 0 : 255) : scale(v);
+        if (ch === 3) rgba[i * 4 + c] = v;
+        else { rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = v; }
+      }
+      rgba[i * 4 + 3] = 255;
+    }
+    return { width: w, height: h, rgba: rgba };
+  }
+  async function renderNetpbm(entry, body, token, opts) {
+    setVeilText(body, '正在解码 Netpbm 图片…');
+    const res = await omni.readBuffer(entry.path, { maxBytes: 160 * 1024 * 1024 });
+    check(token);
+    let img;
+    try { img = decodeNetpbm(u8(res.data)); } catch (e) { throw new Error('Netpbm 解码失败：' + e.message); }
+    const canvas = rgbaCanvas(img.width, img.height, img.rgba);
+    body.innerHTML = '';
+    openImageStage(body, opts, {
+      element: canvas, width: img.width, height: img.height, sizeText: fmtSize(entry.size),
+      badge: entry.ext.toUpperCase(), lbEntry: entry
+    });
+    opts.setExtra(' · ' + img.width + '×' + img.height);
+  }
+
+  /* ------------------------- 视频 ------------------------- */
+  async function renderVideo(entry, body, token, opts) {
+    body.innerHTML =
+      '<div class="media-shell"><div class="video-stage"><video controls preload="metadata" playsinline></video></div>' +
+      '<div class="media-caption"></div></div>';
+    const vid = body.querySelector('video');
+    const cap = body.querySelector('.media-caption');
+    vid.src = entry.url;
+    let failed = false;
+    vid.addEventListener('loadedmetadata', function () {
+      if (!alive(token)) return;
+      const bits = [];
+      if (vid.videoWidth) bits.push('<span class="chip"><b>' + vid.videoWidth + ' × ' + vid.videoHeight + '</b></span>');
+      if (isFinite(vid.duration)) bits.push('<span class="chip">时长 <b>' + fmtDur(vid.duration) + '</b></span>');
+      bits.push('<span class="chip">' + esc(entry.ext.toUpperCase()) + '</span>');
+      bits.push('<span class="chip"><b>' + fmtSize(entry.size) + '</b></span>');
+      cap.innerHTML = bits.join('') + '<span class="strip-spacer"></span><button class="mini-btn" data-v="ext"><svg class="ic"><use href="#i-external"/></svg>系统打开</button>';
+      cap.querySelector('[data-v="ext"]').addEventListener('click', function () { omni.openPath(entry.path); });
+      opts.setExtra(' · ' + (vid.videoWidth || '?') + '×' + (vid.videoHeight || '?') + ' · ' + fmtDur(vid.duration));
+    });
+    vid.addEventListener('error', function () {
+      if (failed || !alive(token)) return;
+      failed = true;
+      const canPlay = vid.canPlayType && (vid.canPlayType('video/mp4') || '');
+      body.innerHTML =
+        '<div class="media-shell"><div class="media-unsupported">' +
+        '<div class="big-ic"><svg class="ic"><use href="#i-video"/></svg></div>' +
+        '<p><b>内置内核无法解码这段视频</b><br>可能是 HEVC / WMV / AVI / RMVB 等较老的编码格式（本机支持 ' + esc(canPlay || '有限') + '）。<br>你可以用系统默认播放器打开观看。</p>' +
+        '<div class="fb-actions"><button class="fb-btn primary" data-act="open-ext"><svg class="ic"><use href="#i-external"/></svg>用系统播放器打开</button>' + BTN_LOCATE + '</div>' +
+        '</div></div>';
+      bindCardActions(body, entry, opts);
+    });
+    onCleanup(function () { try { vid.pause(); vid.removeAttribute('src'); vid.load(); } catch (e) {} });
+    check(token);
+  }
+
+  /* ------------------------- 音频 ------------------------- */
+  function parseId3(u) {
+    try {
+      if (u.length < 10 || !(u[0] === 0x49 && u[1] === 0x44 && u[2] === 0x33)) return null;
+      const ver = u[3];
+      const size = ((u[6] & 0x7f) << 21) | ((u[7] & 0x7f) << 14) | ((u[8] & 0x7f) << 7) | (u[9] & 0x7f);
+      let pos = 10; const end = Math.min(u.length, 10 + size);
+      const out = { title: null, artist: null, album: null, cover: null, coverMime: null };
+      const dec = function (bytes, enc) {
+        try {
+          if (enc === 0) return new TextDecoder('windows-1252').decode(bytes);
+          if (enc === 1) return new TextDecoder('utf-16').decode(bytes);
+          if (enc === 2) return new TextDecoder('utf-16be').decode(bytes);
+          return new TextDecoder('utf-8').decode(bytes);
+        } catch (e) { return ''; }
+      };
+      while (pos + 10 <= end) {
+        const id = String.fromCharCode(u[pos], u[pos + 1], u[pos + 2], u[pos + 3]);
+        if (!/^[A-Z0-9]{4}$/.test(id)) break;
+        let fsize;
+        if (ver === 4) fsize = ((u[pos + 4] & 0x7f) << 21) | ((u[pos + 5] & 0x7f) << 14) | ((u[pos + 6] & 0x7f) << 7) | (u[pos + 7] & 0x7f);
+        else fsize = (u[pos + 4] << 24) | (u[pos + 5] << 16) | (u[pos + 6] << 8) | u[pos + 7];
+        const dstart = pos + 10; const dend = Math.min(end, dstart + fsize);
+        if (fsize <= 0 || dstart >= u.length) break;
+        if (id === 'TIT2' || id === 'TPE1' || id === 'TALB') {
+          const enc = u[dstart];
+          const text = dec(u.subarray(dstart + 1, dend), enc).replace(/\0+$/g, '').trim();
+          if (text) { if (id === 'TIT2') out.title = text; else if (id === 'TPE1') out.artist = text; else out.album = text; }
+        } else if (id === 'APIC' && dend - dstart > 100) {
+          let p = dstart + 1; const enc = u[dstart];
+          const mstart = p; while (p < dend && u[p] !== 0) p++;
+          const mime = dec(u.subarray(mstart, p), 0); p++;
+          p++; // picture type
+          if (enc === 1 || enc === 2) { while (p + 1 < dend && !(u[p] === 0 && u[p + 1] === 0)) p += 2; p += 2; }
+          else { while (p < dend && u[p] !== 0) p++; p++; }
+          if (p < dend) { out.coverMime = mime || 'image/jpeg'; out.cover = u.subarray(p, dend); }
+        }
+        pos = dstart + fsize;
+      }
+      return out;
+    } catch (e) { return null; }
+  }
+
+  async function renderAudio(entry, body, token, opts) {
+    body.innerHTML =
+      '<div class="audio-shell"><div class="audio-card pv-anim">' +
+        '<div class="audio-art"><svg class="audio-note"><use href="#i-music"/></svg></div>' +
+        '<div class="audio-title"></div><div class="audio-sub">正在读取音频信息…</div>' +
+        '<div class="eq"><span></span><span></span><span></span><span></span></div>' +
+        '<div class="audio-progress"><span class="audio-time" data-t="cur">0:00</span><input class="rng" type="range" min="0" max="1000" value="0" data-a="seek"><span class="audio-time" data-t="dur">0:00</span></div>' +
+        '<div class="audio-controls"><button class="play-big" title="播放 / 暂停"><svg class="ic"><use href="#i-play"/></svg></button></div>' +
+        '<div class="audio-vol"><svg class="ic"><use href="#i-volume"/></svg><input class="rng" type="range" min="0" max="100" value="80" data-a="vol"></div>' +
+      '</div></div>';
+    const card = body.querySelector('.audio-card');
+    const art = body.querySelector('.audio-art');
+    const titleEl = body.querySelector('.audio-title');
+    const subEl = body.querySelector('.audio-sub');
+    const seek = body.querySelector('[data-a="seek"]');
+    const vol = body.querySelector('[data-a="vol"]');
+    const curEl = body.querySelector('[data-t="cur"]');
+    const durEl = body.querySelector('[data-t="dur"]');
+    const playBtn = body.querySelector('.play-big');
+    const playIco = playBtn.querySelector('use');
+
+    titleEl.textContent = entry.name.replace(/\.[^.]+$/, '');
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    audio.volume = 0.8;
+    audio.src = entry.url;
+    onCleanup(function () { try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {} });
+
+    // ID3 标签
+    (async function () {
+      try {
+        const r = await omni.readBuffer(entry.path, { end: 400 * 1024 });
+        if (!alive(token)) return;
+        const tags = parseId3(u8(r.data));
+        if (tags) {
+          if (tags.title) titleEl.textContent = tags.title;
+          const parts = [];
+          if (tags.artist) parts.push(tags.artist);
+          if (tags.album) parts.push(tags.album);
+          parts.push(entry.ext.toUpperCase());
+          subEl.textContent = parts.join(' · ');
+          if (tags.cover) {
+            const url = addBlob(URL.createObjectURL(new Blob([tags.cover], { type: tags.coverMime || 'image/jpeg' })));
+            const img = document.createElement('img');
+            img.src = url; img.alt = '';
+            art.appendChild(img);
+          }
+        } else {
+          subEl.textContent = entry.ext.toUpperCase() + ' 音频';
+        }
+      } catch (e) { subEl.textContent = entry.ext.toUpperCase() + ' 音频'; }
+    })();
+
+    function setRange(el, pct) { el.style.setProperty('--val', pct + '%'); }
+    function setPlaying(on) {
+      card.classList.toggle('playing', on);
+      art.classList.toggle('playing', on);
+      playIco.setAttribute('href', on ? '#i-pause' : '#i-play');
+    }
+    playBtn.addEventListener('click', function () {
+      if (audio.paused) audio.play().catch(function () { toast('无法播放此音频'); });
+      else audio.pause();
+    });
+    audio.addEventListener('play', function () { setPlaying(true); });
+    audio.addEventListener('pause', function () { setPlaying(false); });
+    audio.addEventListener('ended', function () { setPlaying(false); seek.value = 0; setRange(seek, 0); });
+    audio.addEventListener('loadedmetadata', function () {
+      if (!alive(token)) return;
+      durEl.textContent = fmtDur(audio.duration);
+      opts.setExtra(' · ' + fmtDur(audio.duration) + ' · ' + fmtSize(entry.size));
+    });
+    audio.addEventListener('timeupdate', function () {
+      if (!isFinite(audio.duration) || !audio.duration) return;
+      const pct = audio.currentTime / audio.duration;
+      seek.value = Math.round(pct * 1000);
+      setRange(seek, pct * 100);
+      curEl.textContent = fmtDur(audio.currentTime);
+    });
+    audio.addEventListener('error', function () {
+      if (!alive(token)) return;
+      body.innerHTML =
+        '<div class="media-shell"><div class="media-unsupported">' +
+        '<div class="big-ic"><svg class="ic"><use href="#i-music"/></svg></div>' +
+        '<p><b>内置内核无法解码这段音频</b><br>可能是 WMA / APE / AMR / MIDI 等格式。<br>你可以用系统默认播放器播放。</p>' +
+        '<div class="fb-actions"><button class="fb-btn primary" data-act="open-ext"><svg class="ic"><use href="#i-external"/></svg>用系统播放器打开</button>' + BTN_LOCATE + '</div>' +
+        '</div></div>';
+      bindCardActions(body, entry, opts);
+    });
+    seek.addEventListener('input', function () {
+      if (isFinite(audio.duration)) {
+        audio.currentTime = (seek.value / 1000) * audio.duration;
+        setRange(seek, seek.value / 10);
+      }
+    });
+    function volSync() { audio.volume = vol.value / 100; setRange(vol, vol.value); }
+    vol.addEventListener('input', volSync); volSync(); setRange(seek, 0);
+    check(token);
+  }
+
+  /* ------------------------- 字体 ------------------------- */
+  async function renderFont(entry, body, token, opts) {
+    const res = await omni.readBuffer(entry.path, { maxBytes: 120 * 1024 * 1024 });
+    check(token);
+    const family = 'OmniFont_' + token;
+    let ok = false;
+    try {
+      const ff = new FontFace(family, toAB(res.data));
+      await ff.load();
+      document.fonts.add(ff);
+      onCleanup(function () { try { document.fonts.delete(ff); } catch (e) {} });
+      ok = true;
+    } catch (e) { ok = false; }
+    if (!ok) {
+      body.innerHTML = cardHtml(entry, {
+        sub: '字体文件',
+        msg: '这个字体文件无法被预览内核加载（TTC 集合、EOT 或受保护字体可能不支持）。你可以把它安装到系统后使用。',
+        buttons: BTN_OPEN_EXT + BTN_LOCATE
+      });
+      bindCardActions(body, entry, opts);
+      return;
+    }
+    const f = "font-family:'" + family + "',var(--font)";
+    const glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@#%&?!¥$€';
+    body.innerHTML =
+      '<div class="font-shell pv-scroll"><div class="font-card pv-anim">' +
+        '<div><div class="font-hero" style="' + f + '">星阅 AstroRead</div>' +
+        '<div class="font-cjk" style="' + f + '">天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。</div></div>' +
+        '<div class="font-block"><div class="font-lab">字号预览</div><div class="font-scale" style="' + f + '">' +
+          '<div style="font-size:64px">星阅 AstroRead 2026</div>' +
+          '<div style="font-size:44px">万物皆可阅 · 一个窗口读懂所有文件</div>' +
+          '<div style="font-size:30px">The quick brown fox jumps over the lazy dog</div>' +
+          '<div style="font-size:22px">天不生仲尼，万古如长夜。— 字体预览 0123456789</div>' +
+          '<div style="font-size:16px">支持中文、English、日本語、한국어、€£¥₩ 多种文字与符号</div>' +
+          '<div style="font-size:12px">小字号预览：把每一次阅读都变成一种享受。</div>' +
+        '</div></div>' +
+        '<div class="font-block"><div class="font-lab">字符集</div><div class="font-glyphs" style="' + f + '">' +
+          glyphs.split('').map(function (c) { return '<span>' + esc(c) + '</span>'; }).join('') +
+          '永国字文福爱梦书墨山水风云'.split('').map(function (c) { return '<span>' + esc(c) + '</span>'; }).join('') +
+        '</div></div>' +
+      '</div></div>';
+    opts.setExtra(' · 已在预览内核中加载字体');
+  }
+
+  /* ------------------------- 压缩包 / APK ------------------------- */
+  async function renderArchive(entry, body, token, opts) {
+    let files = null, totalRaw = 0, totalComp = 0, formatLabel = '', heroHtml = '';
+    let zipObj = null, zipAll = [];
+
+    // 先看文件头，ZIP 系（含 APK）用 JSZip 取得更精确的压缩前后大小；其余交给 7za
+    let pk = false;
+    try {
+      const h = await omni.readBuffer(entry.path, { end: 4 });
+      const b = u8(h.data);
+      pk = b.length >= 2 && b[0] === 0x50 && b[1] === 0x4B;
+    } catch (e) {}
+    if (pk) {
+      try {
+        const res = await omni.readBuffer(entry.path, { maxBytes: 400 * 1024 * 1024 });
+        check(token);
+        try { zipObj = await JSZip.loadAsync(toAB(res.data)); } catch (e2) { zipObj = null; }
+        if (zipObj) {
+          zipAll = Object.keys(zipObj.files).filter(function (k) { return !zipObj.files[k].dir; });
+          files = zipAll.map(function (k) {
+            const f = zipObj.files[k];
+            const d = f._data || {};
+            return { name: k, size: d.uncompressedSize || 0, comp: d.compressedSize || 0 };
+          });
+          formatLabel = 'ZIP';
+        }
+      } catch (e) { /* 超过 400MB 或损坏，交给 7za 兜底 */ }
+    }
+    if (files) {
+      files.sort(function (a, b) { return a.name.localeCompare(b.name); });
+      totalRaw = files.reduce(function (s, f) { return s + f.size; }, 0);
+      totalComp = files.reduce(function (s, f) { return s + f.comp; }, 0);
+      if (entry.kind === 'apk') {
+        let iconUrl = '';
+        try {
+          const cands = zipAll.filter(function (n) { return /^res\/(mipmap|drawable)[^/]*\/(ic_launcher|app_icon|icon|launcher)[^/]*\.(png|webp|jpg)$/i.test(n); });
+          if (cands.length) {
+            cands.sort(function (a, b) { return ((zipObj.files[b]._data || {}).uncompressedSize || 0) - ((zipObj.files[a]._data || {}).uncompressedSize || 0); });
+            const blob = await zipObj.file(cands[0]).async('blob');
+            iconUrl = addBlob(URL.createObjectURL(blob));
+          }
+        } catch (e) {}
+        const dex = zipAll.filter(function (n) { return /^classes\d*\.dex$/.test(n); }).length;
+        heroHtml = '<div class="apk-hero pv-anim">' +
+          '<div class="apk-ico">' + (iconUrl ? '<img src="' + iconUrl + '" alt="">' : '<svg class="ic"><use href="#i-folder"/></svg>') + '</div>' +
+          '<div><div class="apk-name">' + esc(entry.name.replace(/\.(apk|xapk|apks|aab|apkm)$/i, '')) + '</div>' +
+          '<div class="apk-sub">Android 应用安装包 · ' + files.length + ' 个文件' + (dex ? ' · ' + dex + ' 个 DEX' : '') + ' · 解压后约 ' + fmtSize(totalRaw) + '</div></div></div>';
+      }
+    } else {
+      // 非 ZIP / 加密 ZIP：交给 7za 列出目录（RAR、7Z、TAR、GZ、BZ2、XZ、ISO、CAB…）
+      if (typeof omni.archiveList === 'function') {
+        let r = null;
+        try { r = await omni.archiveList(entry.path); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+        check(token);
+        if (r && r.ok) {
+          formatLabel = r.format || '压缩包';
+          files = (r.files || []).filter(function (f) { return !f.dir; }).map(function (f) { return { name: f.name, size: f.size || 0, comp: f.comp || 0, enc: !!f.encrypted }; });
+          files.sort(function (a, b) { return a.name.localeCompare(b.name); });
+          totalRaw = files.reduce(function (s, f) { return s + f.size; }, 0);
+          totalComp = files.reduce(function (s, f) { return s + f.comp; }, 0);
+        } else {
+          body.innerHTML = cardHtml(entry, {
+            sub: '压缩包' + (formatLabel ? ' · ' + formatLabel : ''),
+            msg: '这个压缩包暂时无法列出内部文件：<b>' + esc((r && r.error) || '格式不受支持') + '</b><br>可能是加密压缩包、分卷压缩包或文件已损坏。你仍然可以用系统默认的解压软件打开它。',
+            buttons: BTN_OPEN_EXT + BTN_LOCATE
+          });
+          bindCardActions(body, entry, opts);
+          return;
+        }
+      } else {
+        throw new Error('无法解析压缩包（可能不是 ZIP 格式，或已加密）');
+      }
+    }
+
+    const MAX = 400;
+    const rows = files.slice(0, MAX).map(function (f) {
+      return '<div class="arch-row"><span class="arch-name" title="' + escAttr(f.name) + '">' + esc(f.name) + (f.enc ? ' <span class="chip" style="padding:1px 6px;font-size:10px">加密</span>' : '') + '</span><span class="arch-size">' + fmtSize(f.size) + '</span><span class="arch-comp">' + (f.comp ? fmtSize(f.comp) : '—') + '</span></div>';
+    }).join('');
+
+    body.innerHTML =
+      '<div class="arch-shell"><div class="arch-scroll pv-scroll"><div class="arch-inner">' + heroHtml +
+        '<div class="pv-strip" style="border:none;padding:0 4px 10px">' +
+          '<span class="chip"><b>' + files.length.toLocaleString() + '</b> 个文件</span>' +
+          '<span class="chip">格式 <b>' + esc(formatLabel || '压缩包') + '</b></span>' +
+          '<span class="chip">解压后 <b>' + fmtSize(totalRaw) + '</b></span>' +
+          (totalComp > 0 ? '<span class="chip">压缩后 <b>' + fmtSize(totalComp) + '</b></span>' : '') +
+          (totalComp > 0 && totalRaw > 0 ? '<span class="chip">压缩率 <b>' + Math.max(0, Math.round((1 - totalComp / Math.max(1, totalRaw)) * 100)) + '%</b></span>' : '') +
+          (files.length > MAX ? '<span class="chip">仅列出前 ' + MAX + ' 项</span>' : '') +
+        '</div>' +
+        '<div class="arch-card"><div class="arch-row head"><span>文件</span><span class="arch-size">原始大小</span><span class="arch-comp">' + (totalComp > 0 ? '压缩后' : '备注') + '</span></div>' + rows + (files.length ? '' : '<div class="arch-row"><span>空压缩包</span><span></span><span></span></div>') + '</div>' +
+      '</div></div></div>';
+    opts.setExtra(' · ' + (formatLabel || '压缩包') + ' · ' + files.length + ' 个文件 · ' + fmtSize(totalRaw));
+  }
+
+  /* ------------------------- 旧格式 / 专有格式 ------------------------- */
+  function extractReadable(u) {
+    const out = [];
+    let cur = '';
+    for (let i = 0; i < u.length; i++) {
+      const b = u[i];
+      if (b >= 32 && b < 127) { cur += String.fromCharCode(b); }
+      else { if (cur.length >= 8 && /[A-Za-z]{3,}/.test(cur)) out.push(cur); cur = ''; }
+    }
+    if (cur.length >= 8) out.push(cur);
+    let s = '';
+    const flush = function () { if (s.length >= 3 && /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(s)) out.push(s.trim()); s = ''; };
+    for (let i = 0; i + 1 < u.length; i += 2) {
+      const code = u[i] | (u[i + 1] << 8);
+      if ((code >= 0x20 && code < 0xD800) || (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3000 && code <= 0x303f) || (code >= 0xff00 && code <= 0xffef) || code === 10 || code === 13 || code === 9) {
+        s += String.fromCharCode(code);
+        if (s.length > 3000) flush();
+      } else flush();
+    }
+    flush();
+    const seen = new Set(); const res = [];
+    for (let i = 0; i < out.length && res.length < 300; i++) {
+      const t = out[i].replace(/\s+/g, ' ').trim();
+      if (t.length >= 4 && !seen.has(t)) { seen.add(t); res.push(t); }
+    }
+    return res;
+  }
+
+  const PROP_MSG = {
+    iwork: 'Pages / Numbers / Keynote 使用 Apple 的私有文档格式，内置引擎无法还原版式。你可以查看下面提取出的可读文本片段；完整阅读建议在 iWork 中导出为 PDF 或 Office 格式。',
+    ebook: 'MOBI / AZW / FB2 / DJVU 等电子书格式暂不支持完整排版渲染（内置支持 EPUB）。下面展示的是文件信息与可提取的文本片段。',
+    disk: '磁盘映像（DMG / ISO / VHD 等）不是可直接阅读的文档。可以用系统工具挂载后查看其中的文件。',
+    design: 'AI / EPS / Sketch / XD 等设计源文件暂不支持渲染预览。建议导出为图片或 PDF 后再查看。'
+  };
+
+  async function renderProprietary(entry, body, token, opts, type) {
+    let strings = [];
+    try {
+      const res = await omni.readBuffer(entry.path, { maxBytes: 10 * 1024 * 1024 });
+      check(token);
+      strings = extractReadable(u8(res.data)).slice(0, 40);
+    } catch (e) {}
+    check(token);
+    body.innerHTML = cardHtml(entry, {
+      sub: kindLabel(entry) + ' · 仅文件信息',
+      msg: PROP_MSG[type] || '这个格式暂不支持完整渲染。',
+      buttons: BTN_OPEN_EXT + BTN_LOCATE,
+      extra: strings.length ? '<div><div class="fb-sec-h">提取到的文本片段</div><div class="extract-box">' + esc(strings.join('\n')) + '</div></div>' : ''
+    });
+    bindCardActions(body, entry, opts);
+  }
+
+  /* ------------------------- 可执行文件 / 二进制兜底 ------------------------- */
+  function parsePe(u) {
+    try {
+      if (u.length < 64 || u[0] !== 0x4d || u[1] !== 0x5a) return null;
+      const dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
+      const pe = dv.getUint32(0x3c, true);
+      if (pe + 96 > u.length || u[pe] !== 0x50 || u[pe + 1] !== 0x45 || u[pe + 2] !== 0 || u[pe + 3] !== 0) return null;
+      const machine = dv.getUint16(pe + 4, true);
+      const ts = dv.getUint32(pe + 8, true);
+      const optSize = dv.getUint16(pe + 20, true);
+      const chars = dv.getUint16(pe + 22, true);
+      const magic = dv.getUint16(pe + 24, true);
+      const subsys = optSize >= 70 ? dv.getUint16(pe + 24 + 68, true) : 0;
+      const mNames = { 0x14c: 'x86 (32 位)', 0x8664: 'x64 (64 位)', 0xaa64: 'ARM64', 0x1c0: 'ARM' };
+      return {
+        arch: mNames[machine] || ('0x' + machine.toString(16)),
+        bits: magic === 0x20b ? 'PE32+' : 'PE32',
+        time: ts ? new Date(ts * 1000).toLocaleString() : '未知',
+        dll: (chars & 0x2000) ? 'DLL 库' : '可执行程序',
+        subsys: subsys === 2 ? '图形界面 (GUI)' : subsys === 3 ? '控制台 (Console)' : String(subsys || '未知')
+      };
+    } catch (e) { return null; }
+  }
+
+  function hexDump(u, maxBytes) {
+    const n = Math.min(u.length, maxBytes || 1024);
+    const lines = [];
+    for (let i = 0; i < n; i += 16) {
+      let hex = '', asc = '';
+      for (let j = 0; j < 16; j++) {
+        if (i + j < n) {
+          const b = u[i + j];
+          hex += b.toString(16).padStart(2, '0') + ' ';
+          asc += (b >= 32 && b < 127) ? String.fromCharCode(b) : '.';
+        } else hex += '   ';
+      }
+      lines.push(i.toString(16).padStart(8, '0') + '  ' + hex + ' |' + asc + '|');
+    }
+    return lines.join('\n');
+  }
+
+  async function renderExe(entry, body, token, opts) {
+    let head = new Uint8Array(0);
+    try { const r = await omni.readBuffer(entry.path, { end: 64 * 1024 }); check(token); head = u8(r.data); } catch (e) {}
+    const pe = parsePe(head);
+    const extra = pe ? '<div><div class="fb-sec-h">可执行文件信息</div><dl class="meta-grid">' +
+      '<dt>架构</dt><dd>' + esc(pe.arch) + ' · ' + esc(pe.bits) + '</dd>' +
+      '<dt>类型</dt><dd>' + esc(pe.dll) + ' · ' + esc(pe.subsys) + '</dd>' +
+      '<dt>编译时间</dt><dd>' + esc(pe.time) + '</dd></dl></div>' : '';
+    body.innerHTML = cardHtml(entry, {
+      sub: pe ? 'Windows ' + pe.dll : 'Windows 程序 / 系统文件',
+      msg: '这是可执行文件或系统组件，不是文档。星阅可以展示它的基础信息与原始字节，但不会运行它。',
+      buttons: BTN_OPEN_EXT + BTN_LOCATE + '<button class="fb-btn" data-act="hex">查看十六进制</button>',
+      extra: extra + '<div class="hex-wrap" data-hex="1"></div>'
+    });
+    bindCardActions(body, entry, opts, {
+      hex: async function () {
+        const r = await omni.readBuffer(entry.path, { end: 1024 });
+        if (!alive(token)) return;
+        const host = body.querySelector('[data-hex]');
+        host.innerHTML = '<div class="fb-sec-h">文件头（前 1024 字节）</div><div class="hex-dump">' + esc(hexDump(u8(r.data), 1024)) + '</div>';
+        host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    });
+  }
+
+  async function renderBinary(entry, body, token, opts) {
+    let head = new Uint8Array(0);
+    try { const r = await omni.readBuffer(entry.path, { end: Math.min(entry.size || 4096, 4096) }); check(token); head = u8(r.data); } catch (e) {}
+    let strings = [];
+    if ((entry.size || 0) < 24 * 1024 * 1024) {
+      try {
+        const r = await omni.readBuffer(entry.path, { maxBytes: 4 * 1024 * 1024 });
+        check(token);
+        strings = extractReadable(u8(r.data)).slice(0, 40);
+      } catch (e) {}
+    }
+    check(token);
+    body.innerHTML = cardHtml(entry, {
+      sub: kindLabel(entry) + (entry.ext ? ' · .' + entry.ext : ''),
+      msg: '星阅暂时无法为这个文件做富文本渲染。下面展示了它的文件信息、文件头字节' + (strings.length ? '，以及按启发式规则提取出的可读文本片段' : '') + '。<br>你也可以尝试「作为文本打开」，或者用系统默认程序打开它。',
+      buttons: '<button class="fb-btn" data-act="as-text">作为文本打开</button>' + BTN_OPEN_EXT + BTN_LOCATE,
+      extra:
+        (strings.length ? '<div><div class="fb-sec-h">提取到的文本片段</div><div class="extract-box">' + esc(strings.join('\n')) + '</div></div>' : '') +
+        (head.length ? '<div><div class="fb-sec-h">文件头（十六进制）</div><div class="hex-dump">' + esc(hexDump(head, 512)) + '</div></div>' : '')
+    });
+    bindCardActions(body, entry, opts, {
+      'as-text': async function () {
+        body.innerHTML = '<div class="veil"><div class="spinner"></div><span>正在按文本解码…</span></div>';
+        try { await renderText(entry, body, token, opts, false); }
+        catch (e) { renderErrorCard(entry, body, token, opts, e); }
+      }
+    });
+  }
+})();

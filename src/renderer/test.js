@@ -1,0 +1,285 @@
+/* 仅在 OMNI_TEST=1 的自动化验收中运行：逐格式打开样本并截图，日志打到主进程 stdout */
+(function () {
+  const $ = function (s) { return document.querySelector(s); };
+  const wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  function log() {
+    try { omni.test.log.apply(null, Array.prototype.map.call(arguments, function (x) { return typeof x === 'string' ? x : JSON.stringify(x); })); } catch (e) {}
+  }
+  async function shot(name) {
+    try { const r = await omni.test.shot(name); if (typeof r === 'string' && r.indexOf('Error') >= 0) log('SHOT_FAIL ' + name + ' ' + r); } catch (e) { log('SHOT_FAIL ' + name + ' ' + e); }
+  }
+
+  // 文件 → 等待时间(ms)；顺序经过安排（大致按界面顶栏分类的直观顺序）
+  const FILES = [
+    ['说明.md', 1100],
+    ['笔记.txt', 550],
+    ['GBK编码.txt', 550],
+    ['数据.json', 550],
+    ['server.py', 550],
+    ['Dockerfile', 450],
+    ['脚本.ts', 600],
+    ['录制片段.ts', 1300],
+    ['项目周报.docx', 2200],
+    ['项目周报.doc', 1500],
+    ['简报.rtf', 700],
+    ['会议纪要.odt', 900],
+    ['产品发布会.pptx', 3200],
+    ['产品发布会.ppt', 1000],
+    ['销售数据.xlsx', 1500],
+    ['销售数据.xls', 900],
+    ['employees.csv', 1000],
+    ['使用手册.pdf', 3200],
+    ['山海之间.epub', 1600],
+    ['电子发票样例.ofd', 1500],
+    ['书摘.fb2', 950],
+    ['photo.jpg', 900],
+    ['wide.jpg', 700],
+    ['alpha.png', 700],
+    ['anim.gif', 700],
+    ['pic.webp', 700],
+    ['山峦.tga', 850],
+    ['像素画.ppm', 850],
+    ['动态照片.jpg', 1200],
+    ['风景.heic', 3800],
+    ['scan.tiff', 1600],
+    ['vector.svg', 800],
+    ['设计稿.psd', 1600],
+    ['DSC_0001.cr2', 1200],
+    ['icon.icns', 850],
+    ['年度总结.pages', 800],
+    ['演示视频.mp4', 1100],
+    ['演示视频.webm', 1100],
+    ['夜色温柔.mp3', 1200],
+    ['NotoSansSC.otf', 1800],
+    ['资料包.zip', 1100],
+    ['资料包.7z', 1200],
+    ['资料包.tar.gz', 1200],
+    ['示例应用.apk', 1100],
+    ['unknown.bin', 700]
+  ];
+
+  async function inspect(name, idx) {
+    const body = $('#pvBody');
+    const txt = ((body && body.innerText) || '').replace(/\s+/g, ' ').trim();
+    const loading = !!(body && body.querySelector('.veil'));
+    const failed = txt.indexOf('解析失败') >= 0;
+    const empty = !!(body && body.children.length === 0);
+    log('RESULT ' + (idx != null ? '#' + idx + ' ' : '') + name + ' | chars=' + txt.length + ' | loading=' + loading + ' | failed=' + failed + ' | empty=' + empty + ' | ' + txt.slice(0, 96));
+    return { txt: txt, loading: loading, failed: failed, empty: empty };
+  }
+
+  async function run() {
+    window.addEventListener('error', function (e) { log('WINDOW_ERROR: ' + e.message + ' @' + (e.filename || '') + ':' + e.lineno); });
+    window.addEventListener('unhandledrejection', function (e) {
+      const r = e.reason;
+      if (r && r.cancelled) return;
+      log('UNHANDLED_REJECTION: ' + ((r && (r.stack || r.message)) || String(r)));
+    });
+    const origErr = console.error, origWarn = console.warn;
+    console.error = function () { try { log('CONSOLE_ERROR: ' + Array.prototype.map.call(arguments, function (a) { return (a && a.stack) || String(a); }).join(' ')); } catch (e) {} origErr.apply(console, arguments); };
+    console.warn = function () { try { log('CONSOLE_WARN: ' + Array.prototype.map.call(arguments, function (a) { return (a && a.stack) || String(a); }).join(' ')); } catch (e) {} origWarn.apply(console, arguments); };
+
+    const qs = new URLSearchParams(location.search);
+    const dir = qs.get('dir') || '/home/user/Doubao/chats/38413048027238437/wanyue/test-files';
+    log('TEST_START dir=' + dir, 'size=' + JSON.stringify(await omni.test.size()));
+
+    // 1. 目录网格视图
+    await OmniUI.navigate(dir);
+    await wait(1000);
+    await shot('01-folder-grid');
+    await inspect('目录');
+
+    // 2. 逐个打开样本文件
+    let i = 0;
+    const results = [];
+    for (const [name, ms] of FILES) {
+      i++;
+      const tag = String(i).padStart(2, '0');
+      await OmniUI.openFileInFolder(dir + '/' + name);
+      await wait(ms);
+      const r = await inspect(name, i);
+      results.push({ name: name, ok: !r.failed && !r.loading && !r.empty && r.txt.length > 0 });
+      await shot('f' + tag);
+    }
+    log('SUMMARY ' + JSON.stringify(results));
+
+    // 2b. 滚动检查：Markdown 底部图片/代码、EPUB 章节插图、PDF 第 2 页
+    await OmniUI.openFileInFolder(dir + '/说明.md');
+    await wait(900);
+    {
+      const imgs = Array.prototype.slice.call(document.querySelectorAll('#pvBody img'));
+      log('MD_IMGS ' + JSON.stringify(imgs.map(function (im) { return { src: (im.getAttribute('src') || '').slice(0, 40), w: im.naturalWidth, h: im.naturalHeight }; })));
+      const sc = document.querySelector('#pvBody .pv-scroll'); if (sc) sc.scrollTop = sc.scrollHeight;
+      await wait(500);
+      await shot('x01-md-bottom');
+    }
+    await OmniUI.openFileInFolder(dir + '/山海之间.epub');
+    await wait(1200);
+    {
+      const ch = document.getElementById('epub-ch-1');
+      if (ch) ch.scrollIntoView({ block: 'start' });
+      await wait(600);
+      const imgs = Array.prototype.slice.call(document.querySelectorAll('#pvBody img'));
+      log('EPUB_IMGS ' + JSON.stringify(imgs.map(function (im) { return { src: (im.getAttribute('src') || '').slice(0, 30), w: im.naturalWidth, h: im.naturalHeight }; })));
+      await shot('x02-epub-image');
+    }
+    await OmniUI.openFileInFolder(dir + '/使用手册.pdf');
+    await wait(2200);
+    {
+      const p2 = document.querySelector('#pvBody .pdf-page[data-idx="1"]');
+      if (p2) p2.scrollIntoView({ block: 'start' }); else { const sc = document.querySelector('#pvBody .pv-scroll'); if (sc) sc.scrollTop = sc.scrollHeight; }
+      await wait(1800);
+      const stats = Array.prototype.map.call(document.querySelectorAll('#pvBody canvas'), function (c) {
+        let dark = -1;
+        try {
+          const d = c.getContext('2d').getImageData(0, 0, Math.min(c.width, 500), Math.min(c.height, 500)).data;
+          dark = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] < 200) dark++; }
+        } catch (e) { dark = String(e); }
+        return { w: c.width, h: c.height, dark: dark, rendered: c.parentNode ? c.parentNode.dataset.rendered : '', busy: c.parentNode ? c.parentNode.dataset.busy : '' };
+      });
+      log('PDF_CANVAS_STATS ' + JSON.stringify(stats));
+      await wait(1500);
+      log('PDF_CANVASES ' + document.querySelectorAll('#pvBody canvas').length);
+      await shot('x03-pdf-page2');
+    }
+
+    // 3. Live Photo：打开后点击「实况照片」
+    await OmniUI.openFileInFolder(dir + '/IMG_2048.JPG');
+    await wait(900);
+    await inspect('IMG_2048.JPG');
+    await shot('l01-live-image');
+    const liveBtn = document.querySelector('.live-btn');
+    log('LIVE_BTN ' + !!liveBtn);
+    if (liveBtn) {
+      liveBtn.click();
+      await wait(1600);
+      const v = document.querySelector('.live-video');
+      log('LIVE_VIDEO ' + JSON.stringify(v ? { readyState: v.readyState, duration: v.duration, paused: v.paused, err: v.error ? v.error.code : null, w: v.videoWidth, h: v.videoHeight } : null));
+      await shot('l02-live-playing');
+      if (v) liveBtn.click();
+      await wait(300);
+    }
+
+    // 3b. 安卓动态照片：JPEG 尾部内嵌 MP4
+    await OmniUI.openFileInFolder(dir + '/动态照片.jpg');
+    await wait(1300);
+    await inspect('动态照片.jpg');
+    const mBtn = document.querySelector('.live-btn');
+    log('MOTION_BTN ' + (mBtn ? mBtn.textContent.trim() : 'none'));
+    await shot('l03-motion-image');
+    if (mBtn) {
+      mBtn.click();
+      await wait(1600);
+      const mv = document.querySelector('.live-video');
+      log('MOTION_VIDEO ' + JSON.stringify(mv ? { readyState: mv.readyState, duration: mv.duration, paused: mv.paused, err: mv.error ? mv.error.code : null, w: mv.videoWidth, h: mv.videoHeight } : null));
+      await shot('l04-motion-playing');
+      if (mv) mBtn.click();
+      await wait(300);
+    }
+
+    // 3c. 新格式结构检查：OFD / FB2 / 7za 压缩包列表
+    await OmniUI.openFileInFolder(dir + '/电子发票样例.ofd');
+    await wait(1400);
+    log('OFD_CHECK ' + JSON.stringify({
+      pages: document.querySelectorAll('#pvBody .ofd-page').length,
+      texts: document.querySelectorAll('#pvBody .ofd-text').length,
+      imgs: Array.prototype.filter.call(document.querySelectorAll('#pvBody .ofd-img'), function (im) { return im.naturalWidth > 0; }).length,
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await shot('x04-ofd-pages');
+    await OmniUI.openFileInFolder(dir + '/书摘.fb2');
+    await wait(800);
+    log('FB2_CHECK ' + JSON.stringify({
+      sections: document.querySelectorAll('#pvBody .fb2-body section').length,
+      poems: document.querySelectorAll('#pvBody .fb2-poem').length,
+      chars: ((document.querySelector('#pvBody .fb2-body') || {}).innerText || '').length
+    }));
+    await shot('x05-fb2');
+    await OmniUI.openFileInFolder(dir + '/资料包.tar.gz');
+    await wait(1200);
+    log('TAR_GZ_CHECK ' + JSON.stringify({
+      rows: document.querySelectorAll('#pvBody .arch-row:not(.head)').length,
+      head: ((document.querySelector('#pvBody') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 180)
+    }));
+    await OmniUI.openFileInFolder(dir + '/脚本.ts');
+    await wait(700);
+    log('TS_KIND ' + JSON.stringify((function () {
+      const list = OmniUI.state.entries || [];
+      const pick = function (n) { const e = list.find(function (x) { return x.name === n; }); return e ? { kind: e.kind, ext: e.ext } : null; };
+      return { code: pick('脚本.ts'), video: pick('录制片段.ts') };
+    })()));
+
+    // 4. 全屏灯箱
+    const st = OmniUI.state;
+    const pe = (st.filtered || []).find(function (e) { return e.name === 'photo.jpg'; });
+    if (pe) {
+      OmniUI.openLightbox(pe);
+      await wait(900);
+      await shot('u01-lightbox');
+      OmniUI.closeLightbox();
+      await wait(300);
+    } else { log('LIGHTBOX entry not found'); }
+
+    // 5. 列表视图 + 搜索 + 排序
+    OmniUI.setView('list');
+    await wait(500);
+    await shot('u02-list-view');
+    OmniUI.setSearch('周报');
+    await wait(500);
+    await shot('u03-search');
+    log('SEARCH_COUNT ' + (st.filtered || []).length);
+    OmniUI.setSearch('');
+    OmniUI.setView('grid');
+    await wait(300);
+
+    // 6. 浅色主题（Markdown + DOCX）
+    OmniUI.setTheme('light');
+    OmniUI.setSort('name', 'asc');
+    await OmniUI.openFileInFolder(dir + '/说明.md');
+    await wait(900);
+    await shot('u04-light-md');
+    await OmniUI.openFileInFolder(dir + '/项目周报.docx');
+    await wait(1800);
+    await shot('u05-light-docx');
+    OmniUI.setTheme('dark');
+    await wait(300);
+
+    // 7. 小窗口布局
+    omni.test.resize(1120, 700);
+    await wait(800);
+    await OmniUI.openFileInFolder(dir + '/销售数据.xlsx');
+    await wait(1300);
+    await shot('u06-small-window');
+    omni.test.resize(1480, 940);
+    await wait(600);
+
+    // 8b. 多文件打开（虚拟列表）与右键菜单
+    await OmniUI.openPaths([dir + '/说明.md', dir + '/photo.jpg', dir + '/项目周报.docx']);
+    await wait(1000);
+    log('VIRTUAL_COUNT ' + (OmniUI.state.entries || []).length + ' location=' + (OmniUI.state.location && OmniUI.state.location.type));
+    await shot('u08-multi-files');
+    {
+      const it = document.querySelector('#fileList [data-path]');
+      if (it) {
+        it.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 320, clientY: 320 }));
+        await wait(450);
+        log('CTX_MENU ' + !document.querySelector('#ctxMenu').classList.contains('hidden'));
+        await shot('u09-context-menu');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await wait(250);
+      }
+    }
+
+    // 8. 欢迎页
+    OmniUI.showWelcome(false);
+    await wait(700);
+    await shot('u07-welcome');
+
+    // 9. 汇总行
+    log('FAILED_LIST ' + JSON.stringify(results.filter(function (x) { return !x.ok; }).map(function (x) { return x.name; })));
+    await wait(200);
+    omni.test.done();
+  }
+
+  window.OmniTest = { run: run };
+})();

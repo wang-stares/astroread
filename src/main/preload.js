@@ -1,0 +1,40 @@
+/* 星阅 AstroRead — 预加载桥接 */
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const invoke = (ch, ...args) => ipcRenderer.invoke(ch, ...args);
+
+contextBridge.exposeInMainWorld('omni', {
+  platform: process.platform,
+  win: {
+    minimize: () => ipcRenderer.send('win:minimize'),
+    toggleMaximize: () => ipcRenderer.send('win:toggleMaximize'),
+    close: () => ipcRenderer.send('win:close'),
+    onMaximized: (cb) => ipcRenderer.on('win:maximized', (_e, v) => cb(!!v))
+  },
+  paths: () => invoke('app:paths'),
+  listDir: (p) => invoke('fs:listDir', p),
+  listFiles: (ps) => invoke('fs:listFiles', ps),
+  stat: (p) => invoke('fs:stat', p),
+  readBuffer: (p, opts) => invoke('fs:readBuffer', p, opts),
+  readText: (p, opts) => invoke('fs:readText', p, opts),
+  extractDoc: (p) => invoke('fs:extractDoc', p),
+  archiveList: (p) => invoke('archive:list', p),
+  resolveUrl: (base, rel) => invoke('fs:resolveUrl', base, rel),
+  openPath: (p) => invoke('fs:openPath', p),
+  showInFolder: (p) => invoke('fs:showInFolder', p),
+  openExternal: (u) => invoke('fs:openExternal', u),
+  getStore: () => invoke('store:get'),
+  setStore: (patch) => invoke('store:set', patch),
+  openFilesDialog: () => invoke('dialog:openFiles'),
+  openFolderDialog: () => invoke('dialog:openFolder'),
+  pathForFile: (file) => {
+    try { return webUtils.getPathForFile(file); } catch (e) { return (file && file.path) || ''; }
+  },
+  test: {
+    shot: (name) => invoke('test:shot', name),
+    size: () => invoke('test:size'),
+    resize: (w, h) => ipcRenderer.send('test:resize', w, h),
+    log: (...a) => ipcRenderer.send('test:log', ...a),
+    done: () => ipcRenderer.send('test:done')
+  }
+});

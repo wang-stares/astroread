@@ -1,0 +1,254 @@
+#!/usr/bin/env node
+/* 打包 Windows 64 位绿色版：@electron/packager + resedit 校验收尾 + zip */
+const path = require('path');
+const fs = require('fs');
+const { execFileSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const DIST = path.join(ROOT, 'dist');
+const pkg = require(path.join(ROOT, 'package.json'));
+const APP_NAME = '星阅';
+const PRODUCT = '星阅 AstroRead';
+const VERSION = pkg.version;
+const FINAL_DIR_NAME = `星阅-AstroRead-${VERSION}-Windows-x64`;
+
+const IGNORE = [
+  /^\/dist($|\/)/,
+  /^\/scripts($|\/)/,
+  /^\/test-files($|\/)/,
+  /^\/docs($|\/)/,
+  /^\/assets\/icon_raw\.png$/,
+  /^\/\.git($|\/)/,
+  // 以下依赖只服务于 Node 端或渲染端未用到的文件，浏览器端已用打包好的 UMD / 单文件
+  /^\/node_modules\/(echarts|zrender|lodash|tslib|uuid|highlight\.js|@types|codepage|canvas|path2d-polyfill|@mapbox|word|wmf|cfb|ssf|adler-32|frac|prettier)(\/|$)/,
+  /^\/node_modules\/7zip-bin(\/|$)/,
+  /^\/node_modules\/pdfjs-dist\/(legacy|web|types|image_decoders)(\/|$)/,
+  /^\/node_modules\/pdfjs-dist\/build\/(pdf\.js|pdf\.worker\.js|pdf\.sandbox\.js|pdf\.sandbox\.min\.js|pdf\.worker\.entry\.js)$/,
+  /^\/node_modules\/@highlightjs\/cdn-assets\/(styles|es)(\/|$)/,
+  /^\/node_modules\/@highlightjs\/cdn-assets\/highlight\.js$/,
+  /^\/node_modules\/ag-psd\/(?!dist(\/bundle\.js)?$)/,
+  /^\/node_modules\/heic2any\/(?!dist(\/|$))/,
+  /^\/node_modules\/docx-preview\/(?!dist(\/docx-preview\.min\.js)?$)/,
+  /^\/node_modules\/pptx-preview\/(?!dist(\/pptx-preview\.umd\.js)?$)/,
+  /^\/node_modules\/marked\/(?!marked\.min\.js$)/,
+  /^\/node_modules\/dompurify\/(?!dist(\/purify\.min\.js)?$)/,
+  /^\/node_modules\/jszip\/(?!dist(\/jszip\.min\.js)?$)/,
+  /^\/node_modules\/utif\/(?!UTIF\.js$)/,
+  /\.map$/,
+  /\.d\.ts$/,
+  /\.tsbuildinfo$/,
+  /^\/node_modules\/[^/]+\/(README|CHANGELOG|HISTORY)[^/]*$/i,
+];
+
+const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
+========================================
+
+一个窗口，读懂所有文件。
+
+【启动】
+双击「星阅.exe」即可运行，绿色免安装，不需要安装 Office / WPS，也不需要联网。
+首次打开若 Windows 弹出「已保护你的电脑」提示，点「更多信息 → 仍要运行」即可。
+
+【支持的主要格式】
+· 文档：Word（.docx / .docm / .dotx 完整渲染）、旧版 Word（.doc / .dot / .wps，提取文字）、
+        RTF、OpenDocument（.odt / .ott）、PDF、EPUB 电子书、FB2 电子书、OFD 版式文档（文本与图片）、
+        Markdown（.md）、纯文本（自动识别 UTF-8 / GBK / UTF-16 等编码）、vCard / EML / MHT、各语言源代码
+· 表格：Excel（.xlsx / .xlsm / .xlsb / .xls / .et）、OpenDocument 表格（.ods）、CSV / TSV
+· 演示：PowerPoint（.pptx / .pptm / .ppsx）、旧版 PowerPoint（.ppt / .dps，提取文字）、OpenDocument 演示（.odp）
+· 图片：JPG、PNG、GIF、WebP、BMP、SVG、ICO、AVIF、TGA、Netpbm（PPM / PGM / PBM / PNM）、Apple ICNS 图标、
+        苹果 HEIC / HEIF 照片（内置解码）、TIFF 多页、Photoshop PSD / PSB、
+        相机 RAW（CR2 / CR3 / NEF / ARW / DNG / ORF 等，提取内嵌预览图）
+· 实况 / 动态照片：
+        · iPhone 实况照片 Live Photo（同名 .HEIC / .JPG + .MOV），图片左上角出现「实况照片」按钮，可直接播放
+        · Android 动态照片（JPEG 末尾内嵌 MP4），自动识别并显示「动态照片」按钮，可直接播放
+· 影音：MP4、MOV、WebM、MKV、AVI、M4V、3GP 等视频；MP3、WAV、FLAC、AAC、M4A、OGG 等音频（带封面显示）
+· 压缩包：ZIP 与 Android APK（查看内含文件与图标）；RAR、7Z、TAR、GZ、BZ2、XZ、ZSTD、CAB、ISO 等
+        由内置 7za 组件列出压缩包内容；.tar.gz / .tar.bz2 / .tar.xz 会自动展开列出内部文件
+· 其他：字体（TTF / OTF / TTC / WOFF / WOFF2，直接预览字形）、Windows 程序（PE 头信息）、
+        iOS / macOS Pages · Numbers · Keynote（提取可读文字与文件信息）、未知二进制十六进制查看
+
+【操作方式】
+· 打开文件夹：点击左侧边栏「打开文件夹」，或把文件 / 文件夹直接拖进窗口；也可以点「打开文件」多选文件。
+· 切换文件：↑ / ↓ 方向键；Shift + ← / → 上一个 / 下一个文件；Alt + ← / → 后退 / 前进；
+  Backspace 返回上一级；F5 刷新；Ctrl + F 搜索筛选；Enter 打开文件夹或全屏查看图片。
+· 看图：滚轮缩放、按住拖动、双击放大 / 还原，工具栏可旋转 90°、1:1 原始尺寸、全屏灯箱（空格键）。
+· 右上角可切换深色 / 浅色主题，列表区可切换网格 / 列表视图与排序方式。
+· 右键文件可「打开文件位置」「用系统默认程序打开」。
+· 预览区右上角的按钮：上一个 / 下一个、在资源管理器中显示、用系统默认程序打开。
+
+【小提示】
+· iPhone 实况照片需要文件名相同的 .MOV（如 IMG_2048.HEIC + IMG_2048.MOV，或 IMG_2048.JPG + IMG_2048.MOV）；
+  若电脑缺少 HEVC 解码器，会保留静态画面并提示，可用系统播放器打开视频部分。
+· 旧版二进制 .doc / .ppt 的版式非常复杂，星阅会提取全部文字供快速阅读；需要完整版式请用 Office / WPS 打开。
+· OFD 会渲染页面中的文字与图片；复杂矢量路径（如部分电子发票的表格线）暂不绘制。
+· 遇到内置内核无法解码的视频 / 音频编码（如部分 AVI、WMV、RMVB、HEVC），会给出「用系统播放器打开」的入口；
+  加密的 ZIP / RAR / 7Z 压缩包只提示加密，不会尝试破解。
+· 所有文件的解析都在本机完成，不会上传任何文件；最近打开记录只保存在本机。
+`;
+
+function log() { console.log('[pack-win]', ...arguments); }
+
+async function patchExe(exePath) {
+  const { load } = require('resedit/cjs');
+  const RE = await load();
+  const icoPath = path.join(ROOT, 'assets', 'icon.ico');
+  const data = fs.readFileSync(exePath);
+  const exe = RE.NtExecutable.from(data, { ignoreCert: true });
+  const res = RE.NtExecutableResource.from(exe);
+  let changed = false;
+
+  // 图标
+  const iconFile = RE.Data.IconFile.from(fs.readFileSync(icoPath));
+  const groups = RE.Resource.IconGroupEntry.fromEntries(res.entries);
+  let icoStats = groups.map(function (g) { return g.id + ':' + g.icons.length; });
+  const needIcon = !groups.length || groups.some(function (g) { return g.icons.length < 5; });
+  if (needIcon) {
+    for (const g of groups) {
+      RE.Resource.IconGroupEntry.replaceIconsForResource(res.entries, g.id, 1033, iconFile.icons.map(function (i) { return i.data; }));
+    }
+    if (!groups.length) {
+      RE.Resource.IconGroupEntry.replaceIconsForResource(res.entries, 1, 1033, iconFile.icons.map(function (i) { return i.data; }));
+    }
+    changed = true;
+  }
+
+  // 版本信息
+  const viList = RE.Resource.VersionInfo.fromEntries(res.entries);
+  if (!viList || !viList.length) throw new Error('exe 中未找到 VersionInfo');
+  const vi = viList[0];
+  const cur = vi.getStringValues({ lang: 1033, codepage: 1200 });
+  log('exe 当前版本信息:', JSON.stringify({ ProductName: cur.ProductName, FileDescription: cur.FileDescription, OriginalFilename: cur.OriginalFilename, CompanyName: cur.CompanyName, FileVersion: cur.FileVersion }));
+  const want = {
+    CompanyName: 'AstroRead',
+    FileDescription: '星阅 AstroRead — 万能文件阅读器',
+    ProductName: PRODUCT,
+    OriginalFilename: APP_NAME + '.exe',
+    InternalName: 'AstroRead',
+    FileVersion: VERSION + '.0',
+    ProductVersion: VERSION + '.0',
+    LegalCopyright: 'Copyright © 2026 AstroRead',
+  };
+  let needVer = false;
+  for (const k of Object.keys(want)) { if (cur[k] !== want[k]) { needVer = true; break; } }
+  if (needVer) {
+    const vParts = String(VERSION).split('.').map(function (n) { return parseInt(n, 10) || 0; });
+    vi.setFileVersion(vParts[0] || 0, vParts[1] || 0, vParts[2] || 0, 0, 1033);
+    vi.setProductVersion(vParts[0] || 0, vParts[1] || 0, vParts[2] || 0, 0, 1033);
+    vi.setStringValues({ lang: 1033, codepage: 1200 }, want);
+    vi.outputToResourceEntries(res.entries);
+    changed = true;
+  }
+  if (changed) {
+    res.outputResource(exe);
+    const out = Buffer.from(exe.generate());
+    fs.writeFileSync(exePath, out);
+  }
+  log('exe 图标组:', icoStats.join(', ') || '(无)', '| 修改:', changed);
+  return changed;
+}
+
+async function main() {
+  const t0 = Date.now();
+  fs.rmSync(DIST, { recursive: true, force: true });
+  fs.mkdirSync(DIST, { recursive: true });
+  process.env.ELECTRON_MIRROR = process.env.ELECTRON_MIRROR || 'https://npmmirror.com/mirrors/electron/';
+  process.env.ELECTRON_CUSTOM_DIR = process.env.ELECTRON_CUSTOM_DIR || '{{ version }}';
+
+  const packager = require('@electron/packager');
+  const electronVersion = require(path.join(ROOT, 'node_modules/electron/package.json')).version;
+  log('electron', electronVersion, '→ win32 x64');
+
+  const appPaths = await packager({
+    dir: ROOT,
+    out: DIST,
+    name: APP_NAME,
+    executableName: APP_NAME,
+    platform: 'win32',
+    arch: 'x64',
+    electronVersion,
+    asar: true,
+    prune: true,
+    overwrite: true,
+    icon: path.join(ROOT, 'assets', 'icon.ico'),
+    appVersion: VERSION,
+    buildVersion: VERSION,
+    appCopyright: 'Copyright © 2026 AstroRead',
+    win32metadata: {
+      CompanyName: 'AstroRead',
+      FileDescription: '星阅 AstroRead — 万能文件阅读器',
+      ProductName: PRODUCT,
+      OriginalFilename: APP_NAME + '.exe',
+      InternalName: 'AstroRead',
+      ShortcutName: PRODUCT,
+      LegalCopyright: 'Copyright © 2026 AstroRead',
+    },
+    ignore: IGNORE,
+    quiet: true,
+  });
+  log('packager 输出:', appPaths);
+
+  let appDir = appPaths[0];
+  const exePath = path.join(appDir, APP_NAME + '.exe');
+  if (!fs.existsSync(exePath)) throw new Error('未找到 exe: ' + exePath);
+  const exeSize = fs.statSync(exePath).size;
+  log('exe 大小:', (exeSize / 1024 / 1024).toFixed(1) + ' MB');
+
+  // 内置 7za.exe：RAR / 7Z / TAR / ISO 等压缩包的目录读取（运行时从 resources/bin 加载）
+  const z7src = path.join(ROOT, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe');
+  if (!fs.existsSync(z7src)) throw new Error('缺少 7zip-bin/win/x64/7za.exe，请先执行 npm install');
+  const z7dstDir = path.join(appDir, 'resources', 'bin');
+  fs.mkdirSync(z7dstDir, { recursive: true });
+  const z7dst = path.join(z7dstDir, '7za.exe');
+  fs.copyFileSync(z7src, z7dst);
+  log('内置 7za.exe:', (fs.statSync(z7dst).size / 1024 / 1024).toFixed(2) + ' MB');
+
+  // 补充/校验图标与版本信息
+  await patchExe(exePath);
+
+  // 清理多余语言包
+  const locDir = path.join(appDir, 'locales');
+  const keep = new Set(['zh-CN.pak', 'zh-TW.pak', 'en-US.pak']);
+  if (fs.existsSync(locDir)) {
+    for (const f of fs.readdirSync(locDir)) {
+      if (!keep.has(f)) fs.rmSync(path.join(locDir, f), { force: true });
+    }
+    log('locales:', fs.readdirSync(locDir).join(', '));
+  }
+  // 删除默认 app 残留
+  const defAsar = path.join(appDir, 'resources', 'default_app.asar');
+  if (fs.existsSync(defAsar)) fs.rmSync(defAsar, { force: true });
+  const asar = path.join(appDir, 'resources', 'app.asar');
+  const asarBytes = fs.statSync(asar).size;
+  log('app.asar 大小:', (asarBytes / 1024 / 1024).toFixed(1) + ' MB');
+
+  // 使用说明
+  fs.writeFileSync(path.join(appDir, '使用说明.txt'), '\ufeff' + USAGE_TEXT, 'utf8');
+
+  // 重命名并压缩
+  const finalDir = path.join(DIST, FINAL_DIR_NAME);
+  fs.renameSync(appDir, finalDir);
+  const zipName = FINAL_DIR_NAME + '.zip';
+  const zipPath = path.join(DIST, zipName);
+  log('压缩中…');
+  execFileSync('zip', ['-r', '-9', '-q', zipPath, FINAL_DIR_NAME], { cwd: DIST, stdio: 'inherit' });
+  const zipSize = fs.statSync(zipPath).size;
+  log('zip:', zipPath, (zipSize / 1024 / 1024).toFixed(1) + ' MB');
+
+  // 复制到主项目目录
+  const mainDir = path.resolve(ROOT, '..');
+  const mainZip = path.join(mainDir, zipName);
+  fs.copyFileSync(zipPath, mainZip);
+  fs.writeFileSync(path.join(mainDir, '星阅-AstroRead-使用说明.txt'), '\ufeff' + USAGE_TEXT, 'utf8');
+  log('已复制到主项目目录:', mainZip);
+
+  // 生成构建信息
+  const info = {
+    name: PRODUCT, version: VERSION, platform: 'win32-x64', electron: electronVersion,
+    zip: zipName, zipBytes: zipSize, exeBytes: exeSize, asarBytes: asarBytes,
+    builtAt: new Date().toISOString(), dir: finalDir,
+  };
+  fs.writeFileSync(path.join(DIST, 'build-info.json'), JSON.stringify(info, null, 2));
+  log('完成，用时', ((Date.now() - t0) / 1000).toFixed(0) + 's');
+}
+
+main().catch(function (e) { console.error(e); process.exit(1); });
