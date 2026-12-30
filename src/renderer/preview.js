@@ -190,7 +190,7 @@
   function renderFolder(entry, body, token, opts) {
     opts.setExtra(' · 文件夹');
     body.innerHTML = cardHtml(entry, {
-      mark: '<svg class="ic" style="width:28px;height:28px"><use href="#i-folder"/></svg>',
+      icon: '<svg class="ic" style="width:28px;height:28px;color:#fff"><use href="#i-folder"/></svg>',
       sub: '文件夹', meta: true,
       metaExtra: [['包含', '正在统计…']],
       msg: '这是一个文件夹。双击左侧列表中的文件夹，或点击下方按钮进入浏览。',
@@ -202,7 +202,7 @@
       const dirs = res.entries.filter(function (e) { return e.isDir; }).length;
       const files = res.entries.length - dirs;
       const dd = body.querySelectorAll('.meta-grid dd');
-      if (dd.length >= 3) dd[dd.length - 2].textContent = res.entries.length + ' 项（' + dirs + ' 个文件夹，' + files + ' 个文件）';
+      if (dd.length) dd[dd.length - 1].textContent = res.entries.length + ' 项（' + dirs + ' 个文件夹，' + files + ' 个文件）';
     }).catch(function () {});
   }
 
