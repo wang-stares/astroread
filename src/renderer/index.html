@@ -220,7 +220,7 @@
           <div class="wc-stat"><b>0</b><span>文件上传</span></div>
         </div>
       </div>
-      <div class="wc-foot">星阅 AstroRead v0.7.0 · Windows 10 / 11 · 本地离线，永不联网上传</div>
+      <div class="wc-foot">星阅 AstroRead v0.7.1 · Windows 10 / 11 · 本地离线，永不联网上传</div>
     </div>
 
     <!-- 拖放蒙层 -->
@@ -336,6 +336,23 @@
 
     <!-- 右键菜单 -->
     <div id="ctxMenu" class="hidden"></div>
+
+    <!-- 新版本提示卡（不打断阅读，持续显示到操作或关闭） -->
+    <div id="updPrompt" class="upd-prompt hidden" role="status" aria-live="polite">
+      <button id="updPromptDismiss" class="upd-prompt-x" title="关闭提示" aria-label="关闭提示"><svg class="ic"><use href="#i-x"/></svg></button>
+      <div class="upd-prompt-mark"><svg class="ic"><use href="#i-download"/></svg></div>
+      <div class="upd-prompt-body">
+        <div class="upd-prompt-kicker">ASTROREAD · 新版本提示</div>
+        <div id="updPromptTitle" class="upd-prompt-title">发现新版本</div>
+        <div id="updPromptText" class="upd-prompt-text"></div>
+        <div id="updPromptProg" class="upd-prog-track upd-prompt-track hidden"><i id="updPromptBar"></i></div>
+        <div class="upd-prompt-actions">
+          <button id="updPromptPrimary" class="btn primary sm"></button>
+          <button id="updPromptOpen" class="btn ghost sm">更新公告</button>
+        </div>
+      </div>
+    </div>
+
     <div id="toast" class="hidden"></div>
   </div>
 

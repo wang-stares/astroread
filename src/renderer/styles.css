@@ -1421,3 +1421,41 @@ html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .24); }
 .upd-prog-actions .btn { height: 26px; padding: 0 10px; font-size: 11.5px; gap: 4px; }
 .upd-prog-actions .btn .ic { width: 11px; height: 11px; }
 .rail-badge.err { background: var(--danger); }
+
+/* ---------------------------- 新版本提示卡 ---------------------------- */
+.upd-prompt {
+  position: absolute; right: 22px; bottom: 38px; z-index: 115;
+  width: min(382px, calc(100% - 44px));
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 15px 15px 14px 15px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: var(--shadow-pop);
+  animation: updPromptIn .24s cubic-bezier(.2, .8, .2, 1) both;
+}
+.upd-prompt.hidden { display: none; }
+@keyframes updPromptIn { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+.upd-prompt-mark {
+  width: 36px; height: 36px; border-radius: 11px; flex: none;
+  display: grid; place-items: center; color: #fff;
+  background: linear-gradient(140deg, #3c6cff, #7a9dff);
+  box-shadow: 0 6px 15px -7px rgba(46, 107, 255, .65);
+}
+.upd-prompt-mark .ic { width: 17px; height: 17px; }
+.upd-prompt-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding-right: 14px; }
+.upd-prompt-kicker { font-size: 9px; font-weight: 750; letter-spacing: 1.5px; color: var(--accent); }
+.upd-prompt-title { font-size: 14.5px; font-weight: 750; line-height: 1.35; letter-spacing: -.01em; }
+.upd-prompt-text { font-size: 12px; line-height: 1.62; color: var(--text2); }
+.upd-prompt-track { height: 5px; margin-top: 3px; }
+.upd-prompt-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 5px; }
+.upd-prompt-actions .btn.sm { height: 29px; padding: 0 11px; font-size: 11.5px; }
+.upd-prompt-x {
+  position: absolute; top: 9px; right: 9px; width: 24px; height: 24px;
+  display: grid; place-items: center; border: none; border-radius: 7px;
+  background: transparent; color: var(--text3); cursor: pointer;
+}
+.upd-prompt-x:hover { background: var(--surface-active); color: var(--text); }
+.upd-prompt-x .ic { width: 13px; height: 13px; }
+@media (max-width: 640px) {
+  .upd-prompt { right: 12px; bottom: 24px; width: calc(100% - 24px); }
+}
