@@ -8,6 +8,7 @@ const { execFileSync, spawn } = require('child_process');
 
 const REPO = 'wang-stares/astroread';
 const API_LATEST = 'https://api.github.com/repos/' + REPO + '/releases/latest';
+const API_RELEASES = 'https://api.github.com/repos/' + REPO + '/releases?per_page=30';
 const MANIFEST_URL = 'https://github.com/' + REPO + '/releases/latest/download/AstroRead-update.json';
 const RELEASES_URL = 'https://github.com/' + REPO + '/releases';
 const ASSET_PREFIX = 'https://github.com/' + REPO + '/releases/download/';
@@ -169,7 +170,7 @@ function createUpdater(opts) {
   }
 
   function infoFromApi(j) {
-    if (!j || j.draft || j.prerelease || !j.tag_name) throw new Error('Release 数据无效');
+    if (!j || j.draft || !j.tag_name) throw new Error('Release 数据无效');
     const ver = String(j.tag_name).replace(/^v/i, '');
     if (!/^\d+\.\d+\.\d+/.test(ver)) throw new Error('版本号无效');
     const assets = j.assets || [];
@@ -209,6 +210,24 @@ function createUpdater(opts) {
     };
   }
 
+  async function fetchLatestFromReleaseList() {
+    const list = await fetchJson(process.env.ASTRO_UPDATE_API_LIST || API_RELEASES, 9000, { 'Accept': 'application/vnd.github+json' });
+    if (!Array.isArray(list)) throw new Error('Release 列表无效');
+    const items = [];
+    for (const r of list) {
+      try { items.push(infoFromApi(r)); } catch (e) {}
+    }
+    if (!items.length) throw new Error('没有可用的发布版本');
+    items.sort(function (a, b) {
+      const av = parseVersion(a.version), bv = parseVersion(b.version);
+      for (let i = 0; i < 3; i++) {
+        if (av[i] !== bv[i]) return bv[i] - av[i];
+      }
+      return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
+    });
+    return items[0];
+  }
+
   async function fetchLatestInfo() {
     const forcedManifest = process.env.ASTRO_UPDATE_MANIFEST;
     const tasks = [];
@@ -217,6 +236,7 @@ function createUpdater(opts) {
     } else if (!process.env.ASTRO_UPDATE_ONLY_MANIFEST) {
       tasks.push(fetchJson(process.env.ASTRO_UPDATE_API || API_LATEST, 9000, { 'Accept': 'application/vnd.github+json' })
         .then(function (j) { return { info: infoFromApi(j), prefix: null }; }));
+      tasks.push(fetchLatestFromReleaseList().then(function (info) { return { info: info, prefix: null }; }));
     }
     if (!forcedManifest) {
       const mUrls = [MANIFEST_URL];
