@@ -12,7 +12,9 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "pack:win": "node scripts/pack-win.js"
+    "pack:win": "node scripts/pack-win.js",
+    "pack:installer": "node scripts/pack-installer.js",
+    "pack:all": "node scripts/pack-win.js && node scripts/pack-installer.js"
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "^11.13.0",

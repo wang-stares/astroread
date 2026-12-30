@@ -4,6 +4,16 @@
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
+## 下载
+
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v1.3.0) 下载：
+
+- **`AstroRead-1.3.0-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-1.3.0-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-1.3.0-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+
+> 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
+
 ![星阅 AstroRead 主界面](docs/screenshots/main-grid.png)
 
 | OFD 版式文档 | FB2 电子书 |
@@ -41,6 +51,8 @@ src/renderer/test.js    仅 OMNI_TEST=1 时运行的自动化验收脚本
 scripts/make_samples.py 生成多格式测试样本（test-files/）
 scripts/make_psd.js     用 ag-psd 生成 PSD 样本
 scripts/pack-win.js     打包 Windows 64 位绿色版（@electron/packager + resedit + zip + 内置 7za）
+scripts/installer.nsi   NSIS 安装程序脚本（按用户安装、快捷方式、卸载项）
+scripts/pack-installer.js 用 makensis 把绿色版封装为 Setup.exe（需先运行 pack-win）
 ```
 
 ## 开发与测试
@@ -64,7 +76,15 @@ npm start
 
 # 打包 Windows 绿色版 → dist/ 并复制 zip 到上级目录
 npm run pack:win
+
+# 生成 Windows 安装程序 Setup.exe（需要 NSIS 3 的 makensis；可用 MAKENSIS 环境变量指定路径）
+npm run pack:installer
+
+# 一次生成绿色版 + 安装程序
+npm run pack:all
 ```
+
+Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3），若工具链放在自定义目录，可设置 `NSISDIR` 指向包含 `Stubs` 与 `Include` 的目录。生成的 `AstroRead-<版本>-Windows-x64-Setup.exe` 会同时复制到项目上级目录。
 
 ## 已知边界
 

@@ -46,8 +46,9 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
 一个窗口，读懂所有文件。
 
 【启动】
-双击「星阅.exe」即可运行，绿色免安装，不需要安装 Office / WPS，也不需要联网。
-首次打开若 Windows 弹出「已保护你的电脑」提示，点「更多信息 → 仍要运行」即可。
+· 安装版：运行安装程序，按提示安装后从桌面或开始菜单启动「星阅 AstroRead」，可在「设置 → 应用」中卸载。
+· 绿色版：解压后双击「星阅.exe」即可运行，免安装。
+不需要安装 Office / WPS，也不需要联网。首次打开若 Windows 弹出「已保护你的电脑」提示，点「更多信息 → 仍要运行」即可。
 
 【支持的主要格式】
 · 文档：Word（.docx / .docm / .dotx 完整渲染）、旧版 Word（.doc / .dot / .wps，提取文字）、
@@ -223,6 +224,7 @@ async function main() {
 
   // 使用说明
   fs.writeFileSync(path.join(appDir, '使用说明.txt'), '\ufeff' + USAGE_TEXT, 'utf8');
+  fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(appDir, 'LICENSE.txt'));
 
   // 重命名并压缩
   const finalDir = path.join(DIST, FINAL_DIR_NAME);
