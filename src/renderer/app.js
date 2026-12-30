@@ -956,8 +956,15 @@
     }
     if (UPD.manual && st.status !== 'checking') UPD.manual = false;
   }
+  function syncTraySetting() {
+    const on = !(A.store && A.store.closeToTray === false);
+    $$('.upd-switch[data-tray-setting="closeToTray"]').forEach(function (btn) {
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+  }
   function openUpdateModal() {
     UPD.modalOpen = true;
+    syncTraySetting();
     if (UPD.state && UPD.state.hasUpdate && UPD.state.latestVersion) UPD.promptDismissed = UPD.state.latestVersion;
     $('#updateModal').classList.remove('hidden');
     $('#btnUpdates').classList.add('active');
@@ -1022,6 +1029,15 @@
         const cur = UPD.state && UPD.state.settings ? !!UPD.state.settings[key] : true;
         const patch = {}; patch[key] = !cur;
         Promise.resolve(omni.update.setSettings(patch)).then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
+      });
+    });
+    $$('.upd-switch[data-tray-setting="closeToTray"]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const cur = !(A.store && A.store.closeToTray === false);
+        const next = !cur;
+        persist({ closeToTray: next });
+        syncTraySetting();
+        toastApp(next ? '关闭窗口时将最小化到系统托盘' : '关闭窗口时将直接退出星阅');
       });
     });
   }
@@ -1232,6 +1248,8 @@
     renderSidebar();
     syncControls();
     bindEvents();
+    syncTraySetting();
+    if (omni.onShowUpdatePanel) omni.onShowUpdatePanel(function () { openUpdateModal(); });
     renderWelcomeRecent();
     renderCrumbs();
     updatePreviewNav();

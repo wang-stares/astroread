@@ -84,6 +84,7 @@ function createUpdater(opts) {
   const getStore = opts.getStore;
   const scheduleSave = opts.scheduleSave || function () {};
   const shell = opts.shell;
+  const onStateChange = opts.onStateChange || null;
   const log = function () {
     try { (opts.logger || console.log).apply(null, ['[updater]'].concat(Array.prototype.slice.call(arguments))); } catch (e) {}
   };
@@ -172,9 +173,11 @@ function createUpdater(opts) {
   }
 
   function broadcast() {
+    const st = buildState();
+    if (typeof onStateChange === 'function') { try { onStateChange(st); } catch (e) {} }
     const w = getWindow();
     if (!w || w.isDestroyed()) return;
-    try { w.webContents.send('update:state', buildState()); } catch (e) {}
+    try { w.webContents.send('update:state', st); } catch (e) {}
   }
   function broadcastThrottled() {
     if (broadcastTimer) return;

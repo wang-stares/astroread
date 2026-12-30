@@ -1,5 +1,5 @@
 /* 星阅 AstroRead — Electron 主进程 */
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen, Tray, nativeImage, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -28,6 +28,14 @@ let updater = null;
 let startupCheckScheduled = false;
 let rendererReady = false;
 let pendingOpenPaths = [];
+let pendingOpenUpdatePanel = false;
+let tray = null;
+let trayUpdateState = null;
+let trayMenuKey = '';
+let isQuitting = false;
+let pendingTrayNoticeClick = null;
+let lastNotifiedUpdate = null;
+let lastNotifiedDownloaded = null;
 let store = null;
 let storePath = null;
 let saveTimer = null;
@@ -41,6 +49,8 @@ const DEFAULT_STORE = {
   sort: { key: 'name', dir: 'asc' },
   textSize: 14,
   update: { autoCheck: true, autoDownload: true, autoInstall: true },
+  closeToTray: true,
+  trayHintShown: false,
   windowBounds: null
 };
 
@@ -681,6 +691,160 @@ function showMainWindow() {
   if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.show();
   win.focus();
+  updateTrayMenu();
+}
+
+/* ------------------------------ 系统托盘 ------------------------------ */
+function trayIconPath() {
+  const ico = path.join(__dirname, '../../assets/icon.ico');
+  const png = path.join(__dirname, '../../assets/icon-32.png');
+  return (IS_WIN && fs.existsSync(ico)) ? ico : png;
+}
+function isWindowForeground() {
+  if (!win || win.isDestroyed()) return false;
+  try { return win.isVisible() && !win.isMinimized() && win.isFocused(); } catch (e) { return false; }
+}
+function showTrayNotice(title, body, onClick) {
+  pendingTrayNoticeClick = onClick || null;
+  if (tray && IS_WIN && typeof tray.displayBalloon === 'function') {
+    try { tray.displayBalloon({ iconType: 'info', title: title, content: body }); return; } catch (e) {}
+  }
+  try {
+    if (Notification && Notification.isSupported()) {
+      const n = new Notification({ title: title, body: body });
+      n.on('click', function () { if (onClick) onClick(); });
+      n.show();
+    }
+  } catch (e) {}
+}
+function showFromTray() {
+  if (!win || win.isDestroyed()) {
+    if (app.isReady()) createWindow();
+  } else {
+    showMainWindow();
+  }
+  updateTrayMenu();
+}
+function hideToTray() {
+  if (!win || win.isDestroyed()) return;
+  try { win.hide(); } catch (e) {}
+  updateTrayMenu();
+  if (store && !store.trayHintShown) {
+    store.trayHintShown = true;
+    scheduleSave();
+    showTrayNotice('星阅已最小化到系统托盘', '星阅仍在后台运行，点击托盘图标可重新打开，右键托盘图标可检查更新或退出。', showFromTray);
+  }
+}
+function showUpdatePanelFromTray() {
+  showFromTray();
+  if (!win || win.isDestroyed()) return;
+  if (rendererReady) { try { win.webContents.send('app:showUpdatePanel'); } catch (e) {} }
+  else pendingOpenUpdatePanel = true;
+}
+function trayUpdateMenuLabel(st) {
+  if (!st) return '检查更新';
+  if (st.status === 'checking') return '正在检查更新…';
+  if (st.status === 'installing') return '正在安装新版本…';
+  if (st.hasUpdate && st.latestVersion) {
+    const v = 'v' + st.latestVersion;
+    if (st.status === 'downloading') {
+      const p = st.progress && st.progress.total ? Math.round(st.progress.percent || 0) : 0;
+      return '正在下载新版本 ' + v + (p ? '（' + p + '%）' : '') + '…';
+    }
+    if (st.status === 'paused') return '继续下载新版本 ' + v;
+    if (st.status === 'downloaded') return '新版本 ' + v + ' 已下载，查看安装';
+    if (st.status === 'error') return '新版本 ' + v + ' 下载失败，重试';
+    return '查看新版本 ' + v;
+  }
+  return '检查更新';
+}
+function updateTrayMenu() {
+  if (!tray) return;
+  const visible = !!(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized());
+  const st = trayUpdateState;
+  const pct = (st && st.status === 'downloading' && st.progress) ? Math.floor((st.progress.percent || 0) / 10) : -1;
+  const key = [visible ? '1' : '0', st ? st.status : '', st && st.latestVersion || '', st && st.hasUpdate ? '1' : '0', pct].join('|');
+  if (key === trayMenuKey) return;
+  trayMenuKey = key;
+  const updateLabel = trayUpdateMenuLabel(st);
+  const busy = !!(st && (st.status === 'checking' || st.status === 'installing' || st.status === 'downloading'));
+  const items = [
+    { label: visible ? '隐藏到系统托盘' : '显示星阅', click: function () { if (visible) { if (win && !win.isDestroyed()) win.hide(); updateTrayMenu(); } else showFromTray(); } },
+    { label: updateLabel, enabled: !busy, click: function () { onTrayUpdateClick(); } },
+    { type: 'separator' },
+    { label: '退出星阅', click: function () { quitFromTray(); } }
+  ];
+  try { tray.setContextMenu(Menu.buildFromTemplate(items)); } catch (e) {}
+  let tip = '星阅 AstroRead v' + app.getVersion();
+  if (st && st.hasUpdate && st.latestVersion) {
+    if (st.status === 'downloading') tip += ' · 正在下载 v' + st.latestVersion + (st.progress && st.progress.total ? ' ' + Math.round(st.progress.percent || 0) + '%' : '');
+    else if (st.status === 'downloaded') tip += ' · 新版本 v' + st.latestVersion + ' 已下载';
+    else tip += ' · 发现新版本 v' + st.latestVersion;
+  }
+  try { tray.setToolTip(tip); } catch (e) {}
+}
+function onTrayUpdateClick() {
+  if (!updater) return;
+  const st = trayUpdateState;
+  if (st && st.hasUpdate && st.latestVersion) { showUpdatePanelFromTray(); return; }
+  runTrayCheckUpdate();
+}
+function runTrayCheckUpdate() {
+  if (!updater || (trayUpdateState && (trayUpdateState.status === 'checking' || trayUpdateState.status === 'installing'))) return;
+  showTrayNotice('正在检查更新', '星阅 AstroRead 正在后台检查新版本…', showUpdatePanelFromTray);
+  Promise.resolve(updater.checkForUpdates(true)).then(function (st) {
+    if (!st) return;
+    if (st.status === 'up-to-date') {
+      showTrayNotice('已是最新版本', '星阅 AstroRead v' + app.getVersion() + ' 已是最新版本。', showFromTray);
+    } else if (st.status === 'error') {
+      showTrayNotice('检查更新失败', st.error || '请稍后重试。', showUpdatePanelFromTray);
+    } else if (st.hasUpdate && st.latestVersion) {
+      if (isWindowForeground()) showUpdatePanelFromTray();
+    }
+  }).catch(function (e) { showTrayNotice('检查更新失败', String((e && e.message) || e), showUpdatePanelFromTray); });
+}
+function onUpdaterStateChange(st) {
+  trayUpdateState = st;
+  updateTrayMenu();
+  if (!st || !st.hasUpdate || !st.latestVersion) return;
+  const v = st.latestVersion;
+  if (lastNotifiedUpdate !== v) {
+    lastNotifiedUpdate = v;
+    if (!isWindowForeground()) {
+      showTrayNotice('发现新版本 v' + v, '星阅 AstroRead 新版本已发布，点击查看更新公告。', showUpdatePanelFromTray);
+    }
+  }
+  if (st.status === 'downloaded' && lastNotifiedDownloaded !== v) {
+    lastNotifiedDownloaded = v;
+    if (!isWindowForeground()) {
+      showTrayNotice('新版本 v' + v + ' 已下载', '安装包已校验通过，点击打开星阅完成更新。', showUpdatePanelFromTray);
+    }
+  }
+}
+function quitFromTray() {
+  isQuitting = true;
+  try { app.quit(); } catch (e) {}
+  setTimeout(function () {
+    if (win && !win.isDestroyed()) { isQuitting = false; showMainWindow(); }
+  }, 700);
+}
+function createTray() {
+  if (IS_TEST || tray) return;
+  try {
+    const img = nativeImage.createFromPath(trayIconPath());
+    tray = new Tray(img);
+    tray.on('click', function () {
+      if (win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()) { win.hide(); updateTrayMenu(); }
+      else showFromTray();
+    });
+    tray.on('double-click', function () { showFromTray(); });
+    tray.on('balloon-click', function () {
+      const fn = pendingTrayNoticeClick; pendingTrayNoticeClick = null;
+      if (typeof fn === 'function') fn();
+    });
+    trayMenuKey = '';
+    updateTrayMenu();
+  } catch (e) { console.warn('tray create failed:', e.message); tray = null; }
 }
 
 function deliverOpenPaths(paths) {
@@ -760,14 +924,22 @@ function createWindow() {
   };
   win.on('resize', saveBounds);
   win.on('move', saveBounds);
-  win.on('close', () => {
+  win.on('close', (e) => {
     try {
       const b = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
       store.windowBounds = b;
       saveStoreNow();
-    } catch (e) {}
+    } catch (err) {}
+    if (!IS_TEST && !isQuitting && (!store || store.closeToTray !== false)) {
+      e.preventDefault();
+      hideToTray();
+    }
   });
   win.on('closed', () => { win = null; rendererReady = false; });
+  win.on('show', updateTrayMenu);
+  win.on('hide', updateTrayMenu);
+  win.on('minimize', updateTrayMenu);
+  win.on('restore', updateTrayMenu);
 
   if (IS_TEST) {
     win.webContents.on('console-message', (...args) => {
@@ -791,6 +963,10 @@ function registerIpc() {
     rendererReady = true;
     const out = pendingOpenPaths.slice();
     pendingOpenPaths = [];
+    if (pendingOpenUpdatePanel && win && !win.isDestroyed()) {
+      pendingOpenUpdatePanel = false;
+      win.webContents.send('app:showUpdatePanel');
+    }
     return out;
   });
   ipcMain.handle('app:paths', () => {
@@ -859,8 +1035,11 @@ function registerIpc() {
 
   updater = createUpdater({
     app: app, ipcMain: ipcMain, getWindow: () => win, getStore: () => store,
-    scheduleSave: scheduleSave, shell: shell, logger: console.log
+    scheduleSave: scheduleSave, shell: shell, logger: console.log,
+    onStateChange: onUpdaterStateChange
   });
+  try { trayUpdateState = updater.getState(); } catch (e) {}
+  updateTrayMenu();
 
   if (IS_TEST) {
     ipcMain.handle('test:shot', async (e, name) => {
@@ -905,8 +1084,19 @@ app.whenReady().then(() => {
     if (launchPaths.length) deliverOpenPaths(launchPaths);
   }
   createWindow();
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  createTray();
+  updateTrayMenu();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    else showMainWindow();
+  });
 });
 
-app.on('window-all-closed', () => { app.quit(); });
-app.on('before-quit', () => { clearTimeout(saveTimer); saveStoreNow(); });
+app.on('window-all-closed', () => {
+  if (isQuitting || !tray || !store || store.closeToTray === false) app.quit();
+});
+app.on('before-quit', () => { isQuitting = true; clearTimeout(saveTimer); saveStoreNow(); });
+app.on('will-quit', () => {
+  try { if (tray) tray.destroy(); } catch (e) {}
+  tray = null;
+});

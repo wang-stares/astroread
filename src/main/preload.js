@@ -18,6 +18,11 @@ contextBridge.exposeInMainWorld('omni', {
     ipcRenderer.on('app:openPaths', listener);
     return () => ipcRenderer.removeListener('app:openPaths', listener);
   },
+  onShowUpdatePanel: (cb) => {
+    const listener = () => { try { cb(); } catch (err) {} };
+    ipcRenderer.on('app:showUpdatePanel', listener);
+    return () => ipcRenderer.removeListener('app:showUpdatePanel', listener);
+  },
   listDir: (p) => invoke('fs:listDir', p),
   listFiles: (ps) => invoke('fs:listFiles', ps),
   stat: (p) => invoke('fs:stat', p),
