@@ -7,6 +7,7 @@ const os = require('os');
 const { pathToFileURL, fileURLToPath } = require('url');
 const { spawn } = require('child_process');
 const Kinds = require('../shared/kinds.js');
+const { createUpdater } = require('./updater.js');
 
 let iconv = null, jschardet = null, FileType = null, WordExtractor = null;
 try { iconv = require('iconv-lite'); } catch (e) { console.warn('iconv-lite missing', e.message); }
@@ -22,6 +23,8 @@ const IS_WIN = process.platform === 'win32';
 try { app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport'); } catch (e) {}
 
 let win = null;
+let updater = null;
+let startupCheckScheduled = false;
 let rendererReady = false;
 let pendingOpenPaths = [];
 let store = null;
@@ -36,6 +39,7 @@ const DEFAULT_STORE = {
   view: 'grid',
   sort: { key: 'name', dir: 'asc' },
   textSize: 14,
+  update: { autoCheck: true, autoDownload: true, autoInstall: true },
   windowBounds: null
 };
 
@@ -631,6 +635,12 @@ function createWindow() {
 
   const q = IS_TEST ? ('?test=1' + (process.env.OMNI_TEST_DIR ? '&dir=' + encodeURIComponent(process.env.OMNI_TEST_DIR) : '')) : '';
   win.loadFile(path.join(__dirname, '../renderer/index.html'), { search: q });
+  win.webContents.once('did-finish-load', () => {
+    if (!startupCheckScheduled && updater && !IS_TEST) {
+      startupCheckScheduled = true;
+      updater.scheduleStartupCheck(1800);
+    }
+  });
 
   win.once('ready-to-show', () => {
     win.show();
@@ -744,6 +754,11 @@ function registerIpc() {
       scheduleSave();
     }
     return true;
+  });
+
+  updater = createUpdater({
+    app: app, ipcMain: ipcMain, getWindow: () => win, getStore: () => store,
+    scheduleSave: scheduleSave, shell: shell, logger: console.log
   });
 
   if (IS_TEST) {

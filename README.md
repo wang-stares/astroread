@@ -1,16 +1,16 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v1.3.2），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v1.4.0），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v1.3.2) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v1.4.0) 下载：
 
-- **`AstroRead-1.3.2-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-1.3.2-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-1.3.2-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-1.4.0-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-1.4.0-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-1.4.0-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -35,6 +35,7 @@
 - **压缩包**：ZIP / APK（JSZip 列表 + APK 图标）；RAR / 7Z / TAR / GZ / BZ2 / XZ / ZSTD / CAB / ISO 等由内置 `7za` 列出目录，`.tar.gz` / `.tar.bz2` / `.tar.xz` 自动展开列出内部文件
 - **其他**：字体预览（TTF / OTF / TTC / WOFF / WOFF2）、PE 文件头、iWork（Pages / Numbers / Keynote）信息与文字提取、未知二进制十六进制查看
 - **扩展名智能识别**：`.ts / .mts / .cts` 按文件头区分 TypeScript 代码与 MPEG-TS 视频；非 ZIP 压缩包不再是「解析失败」
+- **版本更新**：启动时自动检查更新（可关闭），发现新版本后从国内镜像源加速下载、失败自动切换官方源，并通过 SHA-256 校验；支持自动安装并重启，也可关闭自动下载/自动安装或手动检查；应用内「设置与更新」展示更新公告、进度与速度
 - **体验**：支持从 Windows 资源管理器 / 命令行直接打开文件或文件夹（已运行时复用窗口并立即切换预览）；无边框自绘标题栏、左侧胶囊导航轨、墨纸设计语言、深/浅双主题、网格/列表视图、筛选排序、多选打开、拖放、右键菜单、全屏灯箱、预览历史前进后退
 
 ## 目录结构
@@ -42,6 +43,7 @@
 ```
 src/main/main.js        Electron 主进程（窗口、文件读取、编码检测、7za 压缩包、IPC）
 src/main/preload.js     contextBridge 暴露 window.omni
+src/main/updater.js     版本更新（GitHub Release / 更新清单、镜像探测下载、SHA-256 校验、静默安装）
 src/shared/kinds.js     扩展名 → 类型识别（主进程与渲染进程共用）
 src/renderer/index.html 界面骨架 + UMD 库脚本
 src/renderer/styles.css + extra-langs.css  深/浅双主题样式
@@ -53,6 +55,7 @@ scripts/make_psd.js     用 ag-psd 生成 PSD 样本
 scripts/pack-win.js     打包 Windows 64 位绿色版（@electron/packager + resedit + zip + 内置 7za）
 scripts/installer.nsi   NSIS 安装程序脚本（按用户安装、快捷方式、卸载项）
 scripts/pack-installer.js 用 makensis 把绿色版封装为 Setup.exe（需先运行 pack-win）
+scripts/make-update-manifest.js 生成应用内更新检查用的 dist/AstroRead-update.json 清单
 ```
 
 ## 开发与测试
@@ -82,7 +85,12 @@ npm run pack:installer
 
 # 一次生成绿色版 + 安装程序
 npm run pack:all
+
+# 生成应用内更新清单（参数为发布公告 Markdown 文件）
+npm run pack:manifest -- /path/to/release-notes.md
 ```
+
+发布时请把 `dist/AstroRead-update.json` 作为附件一并上传到 Release（`releases/latest/download/AstroRead-update.json` 是应用检查更新的首选地址，GitHub API 作为备用）。
 
 Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3），若工具链放在自定义目录，可设置 `NSISDIR` 指向包含 `Stubs` 与 `Include` 的目录。生成的 `AstroRead-<版本>-Windows-x64-Setup.exe` 会同时复制到项目上级目录。
 

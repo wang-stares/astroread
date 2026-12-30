@@ -31,6 +31,20 @@ contextBridge.exposeInMainWorld('omni', {
   openExternal: (u) => invoke('fs:openExternal', u),
   getStore: () => invoke('store:get'),
   setStore: (patch) => invoke('store:set', patch),
+  update: {
+    getState: () => invoke('update:getState'),
+    check: () => invoke('update:check'),
+    download: () => invoke('update:download'),
+    install: () => invoke('update:install'),
+    openInstaller: () => invoke('update:openInstaller'),
+    openRelease: () => invoke('update:openRelease'),
+    setSettings: (patch) => invoke('update:setSettings', patch),
+    onState: (cb) => {
+      const listener = (_e, state) => { try { cb(state || null); } catch (err) {} };
+      ipcRenderer.on('update:state', listener);
+      return () => ipcRenderer.removeListener('update:state', listener);
+    }
+  },
   openFilesDialog: () => invoke('dialog:openFiles'),
   openFolderDialog: () => invoke('dialog:openFolder'),
   pathForFile: (file) => {

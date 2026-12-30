@@ -604,6 +604,191 @@
     menu.style.top = Math.min(y, window.innerHeight - mh - 12) + 'px';
   }
 
+  /* ------------------------- 设置与更新 ------------------------- */
+  const UPD = { state: null, modalOpen: false, manual: false, notesKey: null };
+
+  function updClock(ms) {
+    if (!ms) return '';
+    const d = new Date(ms); const p = function (x) { return String(x).padStart(2, '0'); };
+    return p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function updSpeed(bps) {
+    if (!Number.isFinite(bps) || bps <= 0) return '';
+    if (bps >= 1024 * 1024) return (bps / 1024 / 1024).toFixed(1) + ' MB/s';
+    if (bps >= 1024) return (bps / 1024).toFixed(0) + ' KB/s';
+    return Math.round(bps) + ' B/s';
+  }
+  function updNotesHtml(md) {
+    let html = '';
+    try { html = window.marked ? window.marked.parse(md || '') : esc(md || ''); } catch (e) { html = '<p>' + esc(md || '') + '</p>'; }
+    if (window.DOMPurify) html = window.DOMPurify.sanitize(html, { ADD_ATTR: ['target', 'rel'] });
+    return html;
+  }
+  function updStatusInfo(st) {
+    const v = 'v' + (st.latestVersion || '');
+    const checked = st.lastCheckedAt ? (' · 上次检查 ' + updClock(st.lastCheckedAt)) : '';
+    switch (st.status) {
+      case 'checking': return { text: '正在检查更新…', cls: 'busy' };
+      case 'up-to-date': return { text: '已是最新版本' + checked, cls: 'ok' };
+      case 'available': return { text: '发现新版本 ' + v + '，可以立即下载', cls: 'warn' };
+      case 'downloading': return { text: '正在下载新版本 ' + v + '…', cls: 'busy' };
+      case 'downloaded':
+        if (st.autoInstallPending) return { text: '新版本 ' + v + ' 已下载并校验通过，即将自动安装并重启…', cls: 'busy' };
+        return { text: '新版本 ' + v + ' 已下载并校验通过' + (st.canInstall ? '，点击「立即安装并重启」完成更新' : (st.platform === 'win32' ? '，请运行下载的安装程序' : '，可前往发布页面下载')), cls: 'ok' };
+      case 'installing': return { text: '正在安装新版本并重启…', cls: 'busy' };
+      case 'error': return { text: st.error || '更新失败，请稍后重试', cls: 'err' };
+      default:
+        return { text: (st.settings && st.settings.autoCheck) ? '启动时会自动检查新版本' : '启动时自动检查已关闭，可手动检查更新', cls: '' };
+    }
+  }
+  function renderUpdateBadge(st) {
+    const badge = $('#updateBadge'); if (!badge) return;
+    const active = st && st.hasUpdate && ['available', 'downloading', 'downloaded', 'installing'].indexOf(st.status) >= 0;
+    badge.classList.toggle('hidden', !active);
+    badge.classList.toggle('ready', !!active && (st.status === 'downloaded' || st.status === 'installing'));
+    badge.classList.toggle('busy', !!active && st.status === 'downloading');
+  }
+  function renderUpdateState(st) {
+    if (!st) return;
+    renderUpdateBadge(st);
+    if (!UPD.modalOpen) return;
+    $('#updCurrentVer').textContent = 'v' + (st.currentVersion || '—');
+    const info = updStatusInfo(st);
+    const statusEl = $('#updStatus');
+    statusEl.textContent = info.text;
+    statusEl.className = 'upd-status' + (info.cls ? ' ' + info.cls : '');
+
+    const busy = st.status === 'checking' || st.status === 'downloading' || st.status === 'installing';
+    const checkBtn = $('#updCheckBtn');
+    checkBtn.disabled = busy;
+    checkBtn.classList.toggle('is-loading', st.status === 'checking');
+    checkBtn.innerHTML = st.status === 'checking'
+      ? '<svg class="ic"><use href="#i-refresh"/></svg>检查中…'
+      : '<svg class="ic"><use href="#i-refresh"/></svg>检查更新';
+
+    // 下载进度
+    const progWrap = $('#updProgressWrap');
+    if (st.status === 'downloading' && st.progress) {
+      progWrap.classList.remove('hidden');
+      const p = st.progress || {}; const total = p.total || 0; const done = p.done || 0;
+      const pct = total ? clamp(p.percent != null ? p.percent : (done / total * 100), 0, 100) : 0;
+      const bits = [];
+      if (p.source) bits.push(p.source);
+      if (done > 0) bits.push(fmtSize(done) + (total ? ' / ' + fmtSize(total) : ''));
+      if (p.speed > 0) bits.push(updSpeed(p.speed));
+      $('#updProgText').textContent = bits.join(' · ') || '正在下载…';
+      $('#updProgPct').textContent = total ? Math.round(pct) + '%' : '连接中';
+      const bar = $('#updProgBar'); bar.style.width = (total ? pct : 0) + '%';
+      bar.parentElement.classList.toggle('indeterminate', !total);
+    } else {
+      progWrap.classList.add('hidden');
+      const bar = $('#updProgBar'); bar.parentElement.classList.remove('indeterminate');
+    }
+
+    // 更新公告
+    const box = $('#updNewBox');
+    const showBox = !!(st.hasUpdate && st.latestVersion);
+    box.classList.toggle('hidden', !showBox);
+    if (showBox) {
+      $('#updNewTitle').textContent = st.title || ('星阅 AstroRead v' + st.latestVersion);
+      $('#updNewDate').textContent = st.publishedAt ? fmtDate(Date.parse(st.publishedAt)).slice(0, 10) + ' 发布' : '';
+      const key = (st.latestVersion || '') + '|' + (st.notes || '');
+      if (UPD.notesKey !== key) {
+        UPD.notesKey = key;
+        $('#updNotes').innerHTML = updNotesHtml(st.notes || '暂无更新公告。');
+      }
+      const dlBtn = $('#updDownloadBtn');
+      const canDl = st.status === 'available' || (st.status === 'error' && !!st.asset);
+      dlBtn.classList.toggle('hidden', !canDl);
+      dlBtn.innerHTML = '<svg class="ic"><use href="#i-download"/></svg>' + (st.status === 'error' ? '重试下载' : '立即下载');
+
+      const instBtn = $('#updInstallBtn');
+      instBtn.classList.toggle('hidden', !(st.status === 'downloaded' && st.canInstall));
+      const installerBtn = $('#updInstallerBtn');
+      const showManualInstaller = st.status === 'downloaded' && !st.canInstall && st.platform === 'win32';
+      installerBtn.classList.toggle('hidden', !showManualInstaller);
+
+      const hint = $('#updHint');
+      let hintText = '';
+      if (st.status === 'downloaded') {
+        if (st.autoInstallPending) hintText = '安装包已校验，正在等待自动安装并重启应用…';
+        else if (st.canInstall) hintText = '安装包已下载并校验通过，安装完成后会自动重新打开星阅。';
+        else if (st.platform === 'win32') hintText = '当前是绿色版或未通过安装程序安装，无法静默覆盖；点击「运行安装程序」手动完成更新。';
+        else hintText = '当前系统不支持自动安装更新，请在 Windows 安装版中使用，或前往发布页面下载。';
+      } else if (st.status === 'error' && st.asset) {
+        hintText = '下载失败时会自动尝试其他镜像源，也可以点击「重试下载」。';
+      }
+      hint.textContent = hintText;
+      hint.className = 'upd-hint' + (st.status === 'error' && st.asset ? ' err' : '') + (hintText ? '' : ' hidden');
+    }
+
+    // 开关
+    $$('.upd-switch[data-upd-setting]').forEach(function (btn) {
+      const on = !!(st.settings && st.settings[btn.dataset.updSetting]);
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+  }
+  function onUpdateState(st, opts) {
+    if (!st) return;
+    const prev = UPD.state;
+    UPD.state = st;
+    const prevStatus = prev && prev.status;
+    renderUpdateState(st);
+    if (!opts || !opts.silent) {
+      if (st.hasUpdate && st.status === 'available' && prevStatus !== 'available') toastApp('发现新版本 v' + (st.latestVersion || ''));
+      if (st.status === 'downloaded' && prevStatus !== 'downloaded') toastApp('新版本 v' + (st.latestVersion || '') + ' 已下载并校验通过');
+      if (st.status === 'installing' && prevStatus !== 'installing') toastApp('正在安装新版本并重启…');
+      if (st.status === 'up-to-date' && UPD.manual) toastApp('已是最新版本');
+      if (st.status === 'error' && UPD.manual) toastApp(st.error || '检查更新失败');
+    }
+    if (UPD.manual && st.status !== 'checking') UPD.manual = false;
+  }
+  function openUpdateModal() {
+    UPD.modalOpen = true;
+    $('#updateModal').classList.remove('hidden');
+    $('#btnUpdates').classList.add('active');
+    if (UPD.state) renderUpdateState(UPD.state);
+    if (omni.update) omni.update.getState().then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
+  }
+  function closeUpdateModal() {
+    UPD.modalOpen = false;
+    $('#updateModal').classList.add('hidden');
+    $('#btnUpdates').classList.remove('active');
+  }
+  function bindUpdateEvents() {
+    if (!omni.update) return;
+    $('#btnUpdates').addEventListener('click', openUpdateModal);
+    $('#updClose').addEventListener('click', closeUpdateModal);
+    $('#updateModal').addEventListener('mousedown', function (e) { if (e.target === this) closeUpdateModal(); });
+    $('#updCheckBtn').addEventListener('click', function () {
+      UPD.manual = true;
+      try { omni.update.check(); } catch (e) {}
+    });
+    $('#updDownloadBtn').addEventListener('click', function () { try { omni.update.download(); } catch (e) {} });
+    $('#updInstallBtn').addEventListener('click', function () {
+      Promise.resolve(omni.update.install()).then(function (r) { if (r && r.ok === false) toastApp(r.error || '无法安装更新'); }).catch(function () { toastApp('无法安装更新'); });
+    });
+    $('#updInstallerBtn').addEventListener('click', function () {
+      Promise.resolve(omni.update.openInstaller()).then(function (r) { if (r && r.ok === false) toastApp(r.error || '无法打开安装程序'); }).catch(function () {});
+    });
+    $('#updReleaseBtn').addEventListener('click', function () { try { omni.update.openRelease(); } catch (e) {} });
+    $('#updNotes').addEventListener('click', function (e) {
+      const a = e.target.closest && e.target.closest('a');
+      if (!a) return;
+      const href = a.getAttribute('href') || '';
+      e.preventDefault();
+      if (/^https?:\/\//i.test(href)) { try { omni.openExternal(href); } catch (err) {} }
+    });
+    $$('.upd-switch[data-upd-setting]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const key = btn.dataset.updSetting;
+        const cur = UPD.state && UPD.state.settings ? !!UPD.state.settings[key] : true;
+        const patch = {}; patch[key] = !cur;
+        Promise.resolve(omni.update.setSettings(patch)).then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
+      });
+    });
+  }
+
   /* ------------------------- 事件绑定 ------------------------- */
   function bindEvents() {
     // 窗口控制
@@ -620,6 +805,7 @@
       const t = A.theme === 'dark' ? 'light' : 'dark';
       applyTheme(t); persist({ theme: t });
     });
+    bindUpdateEvents();
     // 侧栏
     $('#navHome').addEventListener('click', function () { showWelcome(true); });
     $('#sidebar').addEventListener('click', function (e) {
@@ -713,6 +899,7 @@
   }
 
   function onKeyDown(e) {
+    if (UPD.modalOpen) { if (e.key === 'Escape') { closeUpdateModal(); e.preventDefault(); } return; }
     const tag = ((e.target && e.target.tagName) || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
     if (LB.open) {
@@ -779,6 +966,10 @@
     renderWelcomeRecent();
     renderCrumbs();
     updatePreviewNav();
+    if (omni.update) {
+      omni.update.onState(function (st) { onUpdateState(st); });
+      omni.update.getState().then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
+    }
 
     const qs = new URLSearchParams(location.search);
     if (qs.get('test') === '1' && window.OmniTest) { window.OmniTest.run(); return; }
