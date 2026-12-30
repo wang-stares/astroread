@@ -783,6 +783,11 @@
     const qs = new URLSearchParams(location.search);
     if (qs.get('test') === '1' && window.OmniTest) { window.OmniTest.run(); return; }
 
+    // 从资源管理器 / 命令行 / 二次启动传入的文件或文件夹：直接打开并展示
+    if (window.omni.onOpenPaths) window.omni.onOpenPaths(function (paths) { if (paths && paths.length) openPaths(paths); });
+    const launchPaths = window.omni.rendererReady ? await window.omni.rendererReady() : [];
+    if (launchPaths && launchPaths.length) { await openPaths(launchPaths); return; }
+
     let ok = false;
     if (A.store.lastFolder) {
       try { ok = await navigate(A.store.lastFolder, { hist: true }); } catch (e) { ok = false; }

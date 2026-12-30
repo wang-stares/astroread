@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
-const { pathToFileURL } = require('url');
+const { pathToFileURL, fileURLToPath } = require('url');
 const { spawn } = require('child_process');
 const Kinds = require('../shared/kinds.js');
 
@@ -22,6 +22,8 @@ const IS_WIN = process.platform === 'win32';
 try { app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport'); } catch (e) {}
 
 let win = null;
+let rendererReady = false;
+let pendingOpenPaths = [];
 let store = null;
 let storePath = null;
 let saveTimer = null;
@@ -543,8 +545,56 @@ async function listArchive7z(filePath) {
   return { ok: true, files: files, format: fmt };
 }
 
+/* ------------------------------ 外部打开（资源管理器 / 命令行 / 二次启动） ------------------------------ */
+function normalizeOpenPath(raw, cwd) {
+  if (!raw || typeof raw !== 'string') return null;
+  let s = raw.trim();
+  if (!s || s.startsWith('-')) return null;
+  if (/^file:\/\//i.test(s)) {
+    try { s = fileURLToPath(s); } catch (e) { return null; }
+  } else if (!path.isAbsolute(s) && cwd) {
+    s = path.resolve(cwd, s);
+  }
+  try { return fs.existsSync(s) ? path.resolve(s) : null; } catch (e) { return null; }
+}
+
+function extractOpenPaths(argv, cwd) {
+  const out = [];
+  const appPath = app.isPackaged ? null : path.resolve(app.getAppPath());
+  for (let i = 1; i < (argv || []).length; i++) {
+    const raw = argv[i];
+    if (!raw || raw.startsWith('-')) continue;
+    let p = raw;
+    if (/^file:\/\//i.test(p)) { try { p = fileURLToPath(p); } catch (e) { continue; } }
+    else if (!path.isAbsolute(p)) p = path.resolve(cwd || process.cwd(), p);
+    if (appPath && path.resolve(p) === appPath) continue;
+    const norm = normalizeOpenPath(p, cwd);
+    if (norm && out.indexOf(norm) < 0) out.push(norm);
+  }
+  return out;
+}
+
+function showMainWindow() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.show();
+  win.focus();
+}
+
+function deliverOpenPaths(paths) {
+  const list = (paths || []).filter(Boolean);
+  if (!list.length) return;
+  if (win && !win.isDestroyed() && rendererReady) {
+    win.webContents.send('app:openPaths', list);
+  } else {
+    for (const p of list) if (pendingOpenPaths.indexOf(p) < 0) pendingOpenPaths.push(p);
+  }
+  showMainWindow();
+}
+
 /* ------------------------------ 窗口 ------------------------------ */
 function createWindow() {
+  rendererReady = false;
   let bounds = { width: 1480, height: 940 };
   if (store.windowBounds && store.windowBounds.width >= 1000 && store.windowBounds.height >= 600) {
     bounds = Object.assign({}, store.windowBounds);
@@ -609,7 +659,7 @@ function createWindow() {
       saveStoreNow();
     } catch (e) {}
   });
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; rendererReady = false; });
 
   if (IS_TEST) {
     win.webContents.on('console-message', (...args) => {
@@ -629,6 +679,12 @@ function registerIpc() {
   ipcMain.on('win:toggleMaximize', () => { if (!win) return; if (win.isMaximized()) win.unmaximize(); else win.maximize(); });
   ipcMain.on('win:close', () => { if (win) win.close(); });
 
+  ipcMain.handle('app:rendererReady', () => {
+    rendererReady = true;
+    const out = pendingOpenPaths.slice();
+    pendingOpenPaths = [];
+    return out;
+  });
   ipcMain.handle('app:paths', () => {
     const out = { platform: process.platform, sep: path.sep, home: app.getPath('home'), appVersion: app.getVersion(), userData: app.getPath('userData') };
     for (const k of ['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos']) {
@@ -711,14 +767,26 @@ function registerIpc() {
 if (!IS_TEST) {
   const gotLock = app.requestSingleInstanceLock();
   if (!gotLock) { app.quit(); } else {
-    app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+    app.on('second-instance', (event, argv, workingDirectory) => {
+      showMainWindow();
+      const paths = extractOpenPaths(argv, workingDirectory);
+      if (paths.length) deliverOpenPaths(paths);
+    });
   }
+  app.on('open-file', (event, filePath) => {
+    event.preventDefault();
+    deliverOpenPaths([filePath]);
+  });
 }
 if (IS_WIN) { try { app.setAppUserModelId('com.astroread.app'); } catch (e) {} }
 
 app.whenReady().then(() => {
   loadStore();
   registerIpc();
+  if (!IS_TEST) {
+    const launchPaths = extractOpenPaths(process.argv, process.cwd());
+    if (launchPaths.length) deliverOpenPaths(launchPaths);
+  }
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

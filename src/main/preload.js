@@ -12,6 +12,12 @@ contextBridge.exposeInMainWorld('omni', {
     onMaximized: (cb) => ipcRenderer.on('win:maximized', (_e, v) => cb(!!v))
   },
   paths: () => invoke('app:paths'),
+  rendererReady: () => invoke('app:rendererReady'),
+  onOpenPaths: (cb) => {
+    const listener = (_e, paths) => { try { cb(paths || []); } catch (err) {} };
+    ipcRenderer.on('app:openPaths', listener);
+    return () => ipcRenderer.removeListener('app:openPaths', listener);
+  },
   listDir: (p) => invoke('fs:listDir', p),
   listFiles: (ps) => invoke('fs:listFiles', ps),
   stat: (p) => invoke('fs:stat', p),
