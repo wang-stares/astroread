@@ -993,9 +993,13 @@
     if (UPD.manual && st.status !== 'checking') UPD.manual = false;
   }
   function syncTraySetting() {
-    const on = !(A.store && A.store.closeToTray === false);
-    $$('.upd-switch[data-tray-setting="closeToTray"]').forEach(function (btn) {
-      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    const states = {
+      closeToTray: !(A.store && A.store.closeToTray === false),
+      minimizeToTray: !(A.store && A.store.minimizeToTray === false)
+    };
+    $$('.upd-switch[data-tray-setting]').forEach(function (btn) {
+      const key = btn.dataset.traySetting;
+      if (Object.prototype.hasOwnProperty.call(states, key)) btn.setAttribute('aria-checked', states[key] ? 'true' : 'false');
     });
   }
   function openUpdateModal() {
@@ -1084,13 +1088,17 @@
         Promise.resolve(omni.update.setSettings(patch)).then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
       });
     });
-    $$('.upd-switch[data-tray-setting="closeToTray"]').forEach(function (btn) {
+    $$('.upd-switch[data-tray-setting]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        const cur = !(A.store && A.store.closeToTray === false);
+        const key = btn.dataset.traySetting;
+        if (key !== 'closeToTray' && key !== 'minimizeToTray') return;
+        const cur = !(A.store && A.store[key] === false);
         const next = !cur;
-        persist({ closeToTray: next });
+        const patch = {}; patch[key] = next;
+        persist(patch);
         syncTraySetting();
-        toastApp(next ? '关闭窗口时将最小化到系统托盘' : '关闭窗口时将直接退出星阅');
+        if (key === 'closeToTray') toastApp(next ? '关闭窗口时将最小化到系统托盘' : '关闭窗口时将直接退出星阅');
+        else toastApp(next ? '最小化窗口时将隐藏到系统托盘' : '最小化窗口时将保留在任务栏');
       });
     });
   }

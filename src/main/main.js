@@ -32,6 +32,8 @@ let pendingOpenUpdatePanel = false;
 let tray = null;
 let trayUpdateState = null;
 let trayMenuKey = '';
+let trayRetryCount = 0;
+let trayRetryTimer = null;
 let isQuitting = false;
 let pendingTrayNoticeClick = null;
 let lastNotifiedUpdate = null;
@@ -50,6 +52,7 @@ const DEFAULT_STORE = {
   textSize: 14,
   update: { autoCheck: true, autoDownload: true, autoInstall: true },
   closeToTray: true,
+  minimizeToTray: true,
   trayHintShown: false,
   windowBounds: null
 };
@@ -688,17 +691,45 @@ function extractOpenPaths(argv, cwd) {
 
 function showMainWindow() {
   if (!win || win.isDestroyed()) return;
-  if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.show();
+  if (win.isMinimized()) win.restore();
   win.focus();
   updateTrayMenu();
 }
 
 /* ------------------------------ 系统托盘 ------------------------------ */
-function trayIconPath() {
-  const ico = path.join(__dirname, '../../assets/icon.ico');
-  const png = path.join(__dirname, '../../assets/icon-32.png');
-  return (IS_WIN && fs.existsSync(ico)) ? ico : png;
+function trayIconCandidates() {
+  const out = [];
+  const packedDir = process.resourcesPath ? path.join(process.resourcesPath, 'bin') : '';
+  const devDir = path.join(__dirname, '../../assets');
+  function add(p) { if (p && out.indexOf(p) < 0) out.push(p); }
+  if (packedDir) {
+    add(path.join(packedDir, IS_WIN ? 'tray.ico' : 'tray-32.png'));
+    add(path.join(packedDir, 'tray-32.png'));
+    add(path.join(packedDir, 'tray.ico'));
+  }
+  if (IS_WIN) {
+    add(path.join(devDir, 'icon.ico'));
+    add(path.join(devDir, 'icon-32.png'));
+  } else {
+    add(path.join(devDir, 'icon-32.png'));
+    add(path.join(devDir, 'icon.ico'));
+  }
+  return out;
+}
+function loadTrayImage() {
+  const candidates = trayIconCandidates();
+  for (const p of candidates) {
+    try {
+      if (!fs.existsSync(p)) continue;
+      let img = nativeImage.createFromPath(p);
+      if (img.isEmpty()) {
+        try { img = nativeImage.createFromBuffer(fs.readFileSync(p)); } catch (e) {}
+      }
+      if (img && !img.isEmpty()) return { image: img, path: p };
+    } catch (e) {}
+  }
+  return null;
 }
 function isWindowForeground() {
   if (!win || win.isDestroyed()) return false;
@@ -828,11 +859,25 @@ function quitFromTray() {
     if (win && !win.isDestroyed()) { isQuitting = false; showMainWindow(); }
   }, 700);
 }
+function scheduleTrayRetry() {
+  if (IS_TEST || tray || trayRetryTimer || trayRetryCount >= 3) return;
+  trayRetryCount++;
+  const waitMs = trayRetryCount === 1 ? 1200 : (trayRetryCount === 2 ? 4000 : 10000);
+  trayRetryTimer = setTimeout(function () {
+    trayRetryTimer = null;
+    createTray();
+  }, waitMs);
+}
 function createTray() {
   if (IS_TEST || tray) return;
   try {
-    const img = nativeImage.createFromPath(trayIconPath());
-    tray = new Tray(img);
+    const loaded = loadTrayImage();
+    if (!loaded) {
+      console.warn('[tray] 找不到可用的托盘图标，稍后重试');
+      scheduleTrayRetry();
+      return;
+    }
+    tray = new Tray(loaded.image);
     tray.on('click', function () {
       if (win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()) { win.hide(); updateTrayMenu(); }
       else showFromTray();
@@ -844,7 +889,13 @@ function createTray() {
     });
     trayMenuKey = '';
     updateTrayMenu();
-  } catch (e) { console.warn('tray create failed:', e.message); tray = null; }
+    console.log('[tray] 已创建系统托盘图标:', loaded.path);
+  } catch (e) {
+    console.warn('[tray] 创建系统托盘失败:', (e && e.message) || e);
+    try { if (tray && !tray.isDestroyed()) tray.destroy(); } catch (e2) {}
+    tray = null;
+    scheduleTrayRetry();
+  }
 }
 
 function deliverOpenPaths(paths) {
@@ -938,7 +989,15 @@ function createWindow() {
   win.on('closed', () => { win = null; rendererReady = false; });
   win.on('show', updateTrayMenu);
   win.on('hide', updateTrayMenu);
-  win.on('minimize', updateTrayMenu);
+  win.on('minimize', () => {
+    updateTrayMenu();
+    if (IS_TEST || isQuitting || !store || store.minimizeToTray === false) return;
+    setTimeout(function () {
+      if (!win || win.isDestroyed() || isQuitting) return;
+      if (!win.isMinimized()) return;
+      hideToTray();
+    }, 60);
+  });
   win.on('restore', updateTrayMenu);
 
   if (IS_TEST) {
@@ -1088,6 +1147,7 @@ app.whenReady().then(() => {
   createTray();
   updateTrayMenu();
   app.on('activate', () => {
+    if (!tray) createTray();
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
     else showMainWindow();
   });
@@ -1096,8 +1156,9 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (isQuitting || !tray || !store || store.closeToTray === false) app.quit();
 });
-app.on('before-quit', () => { isQuitting = true; clearTimeout(saveTimer); saveStoreNow(); });
+app.on('before-quit', () => { isQuitting = true; clearTimeout(saveTimer); clearTimeout(trayRetryTimer); trayRetryTimer = null; saveStoreNow(); });
 app.on('will-quit', () => {
+  clearTimeout(trayRetryTimer); trayRetryTimer = null;
   try { if (tray) tray.destroy(); } catch (e) {}
   tray = null;
 });

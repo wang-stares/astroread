@@ -1,6 +1,6 @@
 ; 星阅 AstroRead Windows 安装程序（NSIS 3，Unicode）
 ; 由 scripts/pack-installer.js 调用：
-;   makensis -DPRODUCT_VERSION=0.7.4 -DSOURCE_DIR=... -DOUTFILE=... -DICON_FILE=... scripts/installer.nsi
+;   makensis -DPRODUCT_VERSION=0.7.5 -DSOURCE_DIR=... -DOUTFILE=... -DICON_FILE=... scripts/installer.nsi
 
 Unicode true
 !include "MUI2.nsh"
@@ -8,7 +8,7 @@ Unicode true
 !include "FileFunc.nsh"
 
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.7.4"
+  !define PRODUCT_VERSION "0.7.5"
 !endif
 !ifndef SOURCE_DIR
   !error "SOURCE_DIR 未定义"

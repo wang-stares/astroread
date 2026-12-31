@@ -96,10 +96,13 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
   可选择「保存并继续」「不保存」或「取消」；关闭窗口时也会提示未保存修改。
   超过 8MB 或被截断的文本、压缩包内文件以及只读格式保持只读。
 
-【系统托盘（v0.7.2 新增）】
+【系统托盘（v0.7.2 新增，v0.7.5 增强）】
 · 应用启动后常驻系统托盘：左键单击托盘图标显示或隐藏窗口，右键菜单可「显示星阅 / 隐藏到系统托盘」「检查更新」或「退出星阅」。
-· 关闭窗口时默认最小化到系统托盘，应用继续在后台运行（第一次会弹出托盘提示）；可在「设置与更新 → 系统托盘」关闭，
-  关闭后点击关闭按钮将直接退出应用。
+· 关闭窗口时默认最小化到系统托盘；点击最小化按钮时也默认隐藏到系统托盘（可在「设置与更新 → 系统托盘」分别关闭），
+  应用继续在后台运行（第一次隐藏会弹出托盘提示）；关闭后点击关闭按钮将直接退出应用。
+· 图标加载更稳：安装版把托盘图标放在程序 resources/bin 目录（不依赖 asar 内读取），优先加载 Windows 原生 ICO，
+  失败时自动改用 32px PNG 或从内存解码；仍失败会在 1.2 秒 / 4 秒 / 10 秒后自动重试。
+· Windows 11 新安装时托盘图标可能默认收在任务栏右下角「^」里，点「^」就能看到，也可以把星阅图标拖到任务栏上常驻。
 · 窗口隐藏、最小化或不在前台时，发现新版本会弹出系统托盘通知，点击通知可打开更新公告；新版本下载并校验通过后也会从托盘提醒。
 · 托盘右键菜单和悬停提示会同步显示「查看新版本 / 正在下载百分比 / 继续下载 / 查看安装 / 下载失败重试」等状态。
 
@@ -128,7 +131,7 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
 · 多清单源：同时查询 GitHub raw、github.com raw、gh-proxy.org、gh-proxy.com、ghproxy.net 与 GitHub API；jsDelivr 只作缓存兜底，旧缓存不会遮蔽新版本。
 · 分块续传：安装包按 2 MB 分块下载，连接超时 7 秒、9 秒无数据即切换，线路过慢自动换源，已下载部分全部保留，暂停后或退出应用后仍可继续。
 · 离线缓存：检查更新时网络完全不可用会自动使用上次成功结果或内置清单，不再直接显示检查失败；仍可继续下载或点击「浏览器下载安装包」。
-· 从 v0.4.0 等旧版升级：旧版内置更新器线路已失效，请先手动安装一次 v0.7.4 安装程序，之后的自动更新会使用新版下载器。
+· 从 v0.4.0 等旧版升级：旧版内置更新器线路已失效，请先手动安装一次 v0.7.5 安装程序，之后的自动更新会使用新版下载器。
 
 【小提示】
 · iPhone 实况照片需要文件名相同的 .MOV（如 IMG_2048.HEIC + IMG_2048.MOV，或 IMG_2048.JPG + IMG_2048.MOV）；
@@ -257,6 +260,13 @@ async function main() {
   const z7dst = path.join(z7dstDir, '7za.exe');
   fs.copyFileSync(z7src, z7dst);
   log('内置 7za.exe:', (fs.statSync(z7dst).size / 1024 / 1024).toFixed(2) + ' MB');
+
+  // 托盘图标放到 resources/bin（物理文件，不依赖 asar 读取；Windows 优先用 ICO，其余平台用 PNG）
+  const trayIcoSrc = path.join(ROOT, 'assets', 'icon.ico');
+  const trayPngSrc = path.join(ROOT, 'assets', 'icon-32.png');
+  if (fs.existsSync(trayIcoSrc)) fs.copyFileSync(trayIcoSrc, path.join(z7dstDir, 'tray.ico'));
+  if (fs.existsSync(trayPngSrc)) fs.copyFileSync(trayPngSrc, path.join(z7dstDir, 'tray-32.png'));
+  log('内置托盘图标:', fs.readdirSync(z7dstDir).filter(function (f) { return /^tray/i.test(f); }).join(', '));
 
   // 补充/校验图标与版本信息
   await patchExe(exePath);
