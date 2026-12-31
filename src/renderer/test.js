@@ -284,15 +284,129 @@
     }));
     document.querySelector('#btnUpdates').click();
     await wait(350);
-    document.querySelector('#updAboutBtn').click();
-    await wait(850);
+    const setModal = document.querySelector('#updateModal');
+    const setTabs = Array.from(document.querySelectorAll('.set-tab[data-set-tab]'));
+    log('SETTINGS_MODAL ' + JSON.stringify({
+      open: !setModal.classList.contains('hidden'),
+      title: (document.querySelector('#updTitle') || {}).textContent,
+      tabs: setTabs.map(function (b) { return b.textContent.trim().replace(/\s+/g, ' '); }),
+      active: (document.querySelector('.set-tab.active') || {}).dataset,
+      height: Math.round(document.querySelector('.set-dialog').getBoundingClientRect().height),
+      theme: document.documentElement.getAttribute('data-theme'),
+      themeActive: (document.querySelector('#themeSeg button.active') || {}).dataset,
+      viewActive: (document.querySelector('#viewSeg button.active') || {}).dataset,
+      hasAboutModal: !!document.querySelector('#aboutModal')
+    }));
+    await shot('u10-settings-appearance');
+    document.querySelector('[data-set-tab="system"]').click();
+    await wait(600);
+    log('SETTINGS_SYSTEM ' + JSON.stringify({
+      visible: !document.querySelector('[data-set-page="system"]').classList.contains('hidden'),
+      activeTab: (document.querySelector('.set-tab.active') || {}).dataset,
+      traySwitches: document.querySelectorAll('[data-tray-setting]').length,
+      dataPath: (document.querySelector('#setDataPath') || {}).textContent,
+      footVersion: (document.querySelector('#setFootVersion') || {}).textContent,
+      hasOpenDataDir: !!document.querySelector('#setOpenDataDir')
+    }));
+    await shot('u10-settings-system');
+    document.querySelector('[data-set-tab="update"]').click();
+    await wait(280);
+    log('SETTINGS_UPDATE ' + JSON.stringify({
+      visible: !document.querySelector('[data-set-page="update"]').classList.contains('hidden'),
+      currentVer: (document.querySelector('#updCurrentVer') || {}).textContent,
+      status: (document.querySelector('#updStatus') || {}).textContent,
+      updateSwitches: document.querySelectorAll('[data-upd-setting]').length,
+      footerPrivate: (document.querySelector('.set-foot-privacy') || {}).textContent.trim()
+    }));
+    await shot('u10-settings-update');
+    // 模拟长更新公告，验证弹窗撑到上限后内容区可滚动、更新页红点可见
+    const restoreUpdate = window.OmniUI.previewUpdate({
+      currentVersion: '0.7.8', latestVersion: '0.7.9', hasUpdate: true, status: 'available',
+      title: '星阅 AstroRead v0.7.9（预览版）', publishedAt: '2026-12-31T08:00:00.000Z',
+      notes: '## 更新公告\n\n### 全新设置页（v0.7.9）\n\n- 设置页改为「外观 / 系统与托盘 / 更新 / 关于」四页，采用星坞与启点的家族式设计。\n- 外观页支持浅色、深色与跟随系统，以及默认文件视图。\n- 系统托盘、数据目录与更新偏好各自归位，所有偏好仍只保存在本机。\n\n### 更新通道\n\n- 安装包按 2 MB 分块下载并保留断点，网络中断或线路过慢时自动换源续传。\n- 安装包都会通过文件大小、PE 头与 SHA-256 校验后才会被安装。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.7.8，新版 v0.7.9。\n- 更新完成后应用会自动重新打开星阅。\n',
+      settings: { autoCheck: true, autoDownload: true, autoInstall: true }, platform: 'win32', canInstall: false
+    });
+    await wait(650);
+    {
+      const sd = document.querySelector('.set-dialog').getBoundingClientRect();
+      const sc = document.querySelector('.set-content');
+      log('SETTINGS_UPDATE_AVAILABLE ' + JSON.stringify({
+        height: Math.round(sd.height),
+        contentClient: sc.clientHeight,
+        contentScroll: sc.scrollHeight,
+        scrollable: sc.scrollHeight > sc.clientHeight + 1,
+        badgeVisible: !document.querySelector('#setUpdateBadge').classList.contains('hidden'),
+        newBoxVisible: !document.querySelector('#updNewBox').classList.contains('hidden'),
+        downloadVisible: !document.querySelector('#updDownloadBtn').classList.contains('hidden')
+      }));
+      await shot('u10-settings-update-available');
+    }
+    restoreUpdate();
+    await wait(300);
+    document.querySelector('[data-set-tab="about"]').click();
+    await wait(250);
     log('ABOUT_MODAL ' + JSON.stringify({
-      open: !document.querySelector('#aboutModal').classList.contains('hidden'),
+      open: !document.querySelector('[data-set-page="about"]').classList.contains('hidden'),
       version: (document.querySelector('#aboutVersion') || {}).textContent
     }));
     await shot('u10-about');
-    document.querySelector('#aboutClose').click();
-    await wait(200);
+    // 外观页主题联动：切到浅色再切回深色，验证即时生效与选中态
+    document.querySelector('[data-set-tab="appearance"]').click();
+    await wait(150);
+    document.querySelector('#themeSeg [data-theme-choice="light"]').click();
+    await wait(260);
+    log('SETTINGS_THEME_LIGHT ' + JSON.stringify({
+      theme: document.documentElement.getAttribute('data-theme'),
+      active: (document.querySelector('#themeSeg button.active') || {}).dataset,
+      storeTheme: (window.OmniUI.state.store || {}).theme
+    }));
+    await shot('u10-settings-appearance-light');
+    document.querySelector('#themeSeg [data-theme-choice="system"]').click();
+    await wait(220);
+    log('SETTINGS_THEME_SYSTEM ' + JSON.stringify({
+      theme: document.documentElement.getAttribute('data-theme'),
+      active: (document.querySelector('#themeSeg button.active') || {}).dataset,
+      storeTheme: (window.OmniUI.state.store || {}).theme
+    }));
+    document.querySelector('#viewSeg [data-view-choice="list"]').click();
+    await wait(220);
+    log('SETTINGS_VIEW_LIST ' + JSON.stringify({
+      view: window.OmniUI.state.view,
+      active: (document.querySelector('#viewSeg button.active') || {}).dataset,
+      storeView: (window.OmniUI.state.store || {}).view
+    }));
+    document.querySelector('#viewSeg [data-view-choice="grid"]').click();
+    await wait(220);
+    log('SETTINGS_VIEW_GRID ' + JSON.stringify({
+      view: window.OmniUI.state.view,
+      active: (document.querySelector('#viewSeg button.active') || {}).dataset
+    }));
+    document.querySelector('#themeSeg [data-theme-choice="dark"]').click();
+    await wait(220);
+    log('SETTINGS_THEME_DARK ' + JSON.stringify({
+      theme: document.documentElement.getAttribute('data-theme'),
+      active: (document.querySelector('#themeSeg button.active') || {}).dataset
+    }));
+    // 最小窗口（1120×700）下打开更新页：弹窗不溢出，内容区可滚动
+    omni.test.resize(1120, 700);
+    await wait(550);
+    document.querySelector('[data-set-tab="update"]').click();
+    await wait(550);
+    {
+      const sd = document.querySelector('.set-dialog').getBoundingClientRect();
+      const sc = document.querySelector('.set-content');
+      log('SETTINGS_SMALL_WINDOW ' + JSON.stringify({
+        dialog: { x: Math.round(sd.x), y: Math.round(sd.y), w: Math.round(sd.width), h: Math.round(sd.height) },
+        inViewport: sd.x >= 0 && sd.y >= 0 && sd.right <= window.innerWidth && sd.bottom <= window.innerHeight,
+        contentClient: sc.clientHeight,
+        contentScroll: sc.scrollHeight,
+        scrollable: sc.scrollHeight > sc.clientHeight + 1,
+        overflowX: sc.scrollWidth > sc.clientWidth + 1
+      }));
+      await shot('u10-settings-small-window');
+    }
+    omni.test.resize(1480, 940);
+    await wait(500);
     document.querySelector('#updClose').click();
     await wait(200);
 

@@ -403,6 +403,16 @@
   const PLAIN_IMG = /\.(jpe?g|jfif|png|apng|gif|webp|bmp|svg|ico|avif)$/i;
 
   /* ------------------------- 主题与侧栏 ------------------------- */
+  function systemTheme() {
+    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
+  function resolveTheme(pref) {
+    return pref === 'system' ? systemTheme() : (pref === 'dark' ? 'dark' : 'light');
+  }
+  function themePref() {
+    const t = A.store && A.store.theme;
+    return (t === 'light' || t === 'dark' || t === 'system') ? t : 'system';
+  }
   function applyTheme(t) {
     A.theme = t;
     document.documentElement.setAttribute('data-theme', t);
@@ -410,6 +420,20 @@
     if (use) use.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon');
     const tip = t === 'dark' ? '切换到浅色主题' : '切换到深色主题';
     $('#btnTheme').title = tip; $('#btnTheme').setAttribute('data-tip', tip);
+    syncThemeSeg();
+  }
+  function syncThemeSeg() {
+    const pref = themePref();
+    $$('#themeSeg [data-theme-choice]').forEach(function (b) {
+      const on = b.dataset.themeChoice === pref;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function setThemePref(pref) {
+    if (pref !== 'light' && pref !== 'dark' && pref !== 'system') return;
+    persist({ theme: pref });
+    applyTheme(resolveTheme(pref));
   }
   function sidebarItem(opts) {
     const b = document.createElement('button');
@@ -1040,7 +1064,7 @@
   }
 
   /* ------------------------- 设置与更新 ------------------------- */
-  const UPD = { state: null, modalOpen: false, manual: false, notesKey: null, promptDismissed: null };
+  const UPD = { state: null, modalOpen: false, manual: false, notesKey: null, promptDismissed: null, tab: 'appearance' };
 
   function updClock(ms) {
     if (!ms) return '';
@@ -1084,12 +1108,24 @@
     }
   }
   function renderUpdateBadge(st) {
-    const badge = $('#updateBadge'); if (!badge) return;
-    const active = st && st.hasUpdate && ['available', 'downloading', 'paused', 'downloaded', 'installing', 'error'].indexOf(st.status) >= 0;
-    badge.classList.toggle('hidden', !active);
-    badge.classList.toggle('ready', !!active && (st.status === 'downloaded' || st.status === 'installing'));
-    badge.classList.toggle('busy', !!active && st.status === 'downloading');
-    badge.classList.toggle('err', !!active && (st.status === 'error' || st.status === 'paused'));
+    const active = !!(st && st.hasUpdate && ['available', 'downloading', 'paused', 'downloaded', 'installing', 'error'].indexOf(st.status) >= 0);
+    const ready = !!active && (st.status === 'downloaded' || st.status === 'installing');
+    const busy = !!active && st.status === 'downloading';
+    const err = !!active && (st.status === 'error' || st.status === 'paused');
+    const badge = $('#updateBadge');
+    if (badge) {
+      badge.classList.toggle('hidden', !active);
+      badge.classList.toggle('ready', ready);
+      badge.classList.toggle('busy', busy);
+      badge.classList.toggle('err', err);
+    }
+    const sb = $('#setUpdateBadge');
+    if (sb) {
+      sb.classList.toggle('hidden', !active);
+      sb.classList.toggle('ready', ready);
+      sb.classList.toggle('busy', busy);
+      sb.classList.toggle('err', err);
+    }
   }
   function renderUpdatePrompt(st) {
     const el = $('#updPrompt'); if (!el) return;
@@ -1177,7 +1213,7 @@
           primary = '继续下载';
           showProg = true; pct = rs.percent;
         } else {
-          text = '暂时没有可用的下载源，可以点击「重试下载」，或在设置与更新里点击「浏览器下载安装包」。';
+          text = '暂时没有可用的下载源，可以点击「重试下载」，或在「设置 → 更新」里点击「浏览器下载安装包」。';
           primary = '重试下载';
         }
         action = 'download';
@@ -1317,7 +1353,7 @@
       if (st.status === 'downloaded' && prevStatus !== 'downloaded') toastApp('新版本 v' + (st.latestVersion || '') + ' 已下载并校验通过');
       if (st.status === 'installing' && prevStatus !== 'installing') toastApp('正在安装新版本并重启…');
       if (st.status === 'up-to-date' && UPD.manual) toastApp('已是最新版本');
-      if (st.status === 'error' && prevStatus === 'downloading') toastApp(st.asset ? '更新包下载失败，已保留下载进度，可在「设置与更新」中继续下载' : (st.error || '更新失败'));
+      if (st.status === 'error' && prevStatus === 'downloading') toastApp(st.asset ? '更新包下载失败，已保留下载进度，可在「设置 → 更新」中继续下载' : (st.error || '更新失败'));
       else if (st.status === 'error' && UPD.manual) toastApp(st.error || '检查更新失败');
     }
     if (UPD.manual && st.status !== 'checking') UPD.manual = false;
@@ -1332,49 +1368,123 @@
       if (Object.prototype.hasOwnProperty.call(states, key)) btn.setAttribute('aria-checked', states[key] ? 'true' : 'false');
     });
   }
-  function openUpdateModal() {
-    UPD.modalOpen = true;
+  function syncAboutInfo() {
+    const v = (A.paths && A.paths.appVersion) ? ('v' + A.paths.appVersion) : '';
+    const av = $('#aboutVersion'); if (av) av.textContent = v;
+    const fv = $('#setFootVersion'); if (fv) fv.textContent = v;
+    const dp = $('#setDataPath');
+    if (dp && A.paths && A.paths.userData) { dp.textContent = A.paths.userData; dp.title = A.paths.userData; }
+  }
+  function syncSettingsPane() {
     syncTraySetting();
+    syncThemeSeg();
+    const view = A.view === 'list' ? 'list' : 'grid';
+    $$('#viewSeg [data-view-choice]').forEach(function (b) {
+      const on = b.dataset.viewChoice === view;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    syncAboutInfo();
+  }
+  function setSettingsTab(tab) {
+    const tabs = ['appearance', 'system', 'update', 'about'];
+    if (tabs.indexOf(tab) < 0) tab = 'appearance';
+    UPD.tab = tab;
+    $$('.set-tab[data-set-tab]').forEach(function (btn) {
+      const on = btn.dataset.setTab === tab;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+    });
+    $$('.set-page[data-set-page]').forEach(function (p) {
+      p.classList.toggle('hidden', p.dataset.setPage !== tab);
+    });
+    const content = $('.set-content'); if (content) content.scrollTop = 0;
+    if (tab === 'about') syncAboutInfo();
+    if (tab === 'update') {
+      if (UPD.state) renderUpdateState(UPD.state);
+      if (omni.update) omni.update.getState().then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
+    }
+  }
+  function openSettingsModal(tab) {
+    UPD.modalOpen = true;
     if (UPD.state && UPD.state.hasUpdate && UPD.state.latestVersion) UPD.promptDismissed = UPD.state.latestVersion;
+    syncSettingsPane();
     $('#updateModal').classList.remove('hidden');
     $('#btnUpdates').classList.add('active');
+    setSettingsTab(tab || UPD.tab || 'appearance');
     if (UPD.state) renderUpdateState(UPD.state);
     if (omni.update) omni.update.getState().then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
   }
-  function closeUpdateModal() {
+  function closeSettingsModal() {
     UPD.modalOpen = false;
     if (UPD.state && UPD.state.hasUpdate && UPD.state.latestVersion) UPD.promptDismissed = UPD.state.latestVersion;
     $('#updateModal').classList.add('hidden');
     $('#btnUpdates').classList.remove('active');
     renderUpdatePrompt(UPD.state);
   }
-  function openAboutModal() {
-    const v = $('#aboutVersion');
-    if (v) v.textContent = (A.paths && A.paths.appVersion) ? ('v' + A.paths.appVersion) : '';
-    // 二级弹窗单独显示，避免两个 backdrop-filter 弹窗叠加
-    UPD.modalOpen = false;
-    $('#updateModal').classList.add('hidden');
-    $('#btnUpdates').classList.remove('active');
-    $('#aboutModal').classList.remove('hidden');
-  }
-  function closeAboutModal() {
-    if ($('#aboutModal').classList.contains('hidden')) return;
-    $('#aboutModal').classList.add('hidden');
-    openUpdateModal();
+  function bindSettingsEvents() {
+    $('#btnUpdates').addEventListener('click', function () { openSettingsModal(); });
+    $('#updClose').addEventListener('click', closeSettingsModal);
+    $('#updateModal').addEventListener('mousedown', function (e) { if (e.target === this) closeSettingsModal(); });
+    $$('.set-tab[data-set-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () { setSettingsTab(btn.dataset.setTab); });
+    });
+    const tabbar = $('.set-tabs');
+    if (tabbar) tabbar.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const btns = $$('.set-tab[data-set-tab]');
+      const idx = btns.indexOf(document.activeElement);
+      if (idx < 0) return;
+      e.preventDefault();
+      const next = btns[(idx + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length];
+      next.focus(); setSettingsTab(next.dataset.setTab);
+    });
+    $$('#themeSeg [data-theme-choice]').forEach(function (btn) {
+      btn.addEventListener('click', function () { setThemePref(btn.dataset.themeChoice); });
+    });
+    $$('#viewSeg [data-view-choice]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const v = btn.dataset.viewChoice === 'list' ? 'list' : 'grid';
+        if (A.view !== v) {
+          A.view = v; persist({ view: v }); syncViewButtons(); renderList();
+        }
+        syncSettingsPane();
+      });
+    });
+    $$('.upd-switch[data-tray-setting]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const key = btn.dataset.traySetting;
+        if (key !== 'closeToTray' && key !== 'minimizeToTray') return;
+        const cur = !(A.store && A.store[key] === false);
+        const next = !cur;
+        const patch = {}; patch[key] = next;
+        persist(patch);
+        syncTraySetting();
+        if (key === 'closeToTray') toastApp(next ? '关闭窗口时将最小化到系统托盘' : '关闭窗口时将直接退出星阅');
+        else toastApp(next ? '最小化窗口时将隐藏到系统托盘' : '最小化窗口时将保留在任务栏');
+      });
+    });
+    $('#setOpenDataDir').addEventListener('click', function () {
+      const dir = A.paths && A.paths.userData;
+      if (!dir) { toastApp('未能获取数据目录'); return; }
+      try { omni.openPath(dir); } catch (e) {}
+    });
+    $('#aboutReleaseBtn').addEventListener('click', function () {
+      try { omni.openExternal('https://github.com/wang-stares/astroread/releases'); } catch (e) {}
+    });
   }
   function bindUpdateEvents() {
     if (!omni.update) return;
-    $('#btnUpdates').addEventListener('click', openUpdateModal);
-    $('#updClose').addEventListener('click', closeUpdateModal);
     $('#updPromptDismiss').addEventListener('click', function () {
       if (UPD.state && UPD.state.latestVersion) UPD.promptDismissed = UPD.state.latestVersion;
       renderUpdatePrompt(UPD.state);
     });
-    $('#updPromptOpen').addEventListener('click', openUpdateModal);
+    $('#updPromptOpen').addEventListener('click', function () { openSettingsModal('update'); });
     $('#updPromptPrimary').addEventListener('click', function () {
       const action = this.dataset.updAction;
       if (action === 'download') { try { omni.update.download(); } catch (e) {} }
-      else if (action === 'open') { openUpdateModal(); }
+      else if (action === 'open') { openSettingsModal('update'); }
       else if (action === 'install') {
         Promise.resolve(omni.update.install()).then(function (r) { if (r && r.ok === false) toastApp(r.error || '无法安装更新'); }).catch(function () { toastApp('无法安装更新'); });
       } else if (action === 'installer') {
@@ -1386,7 +1496,6 @@
         try { omni.update.check(); } catch (e) {}
       }
     });
-    $('#updateModal').addEventListener('mousedown', function (e) { if (e.target === this) closeUpdateModal(); });
     $('#updCheckBtn').addEventListener('click', function () {
       UPD.manual = true;
       try { omni.update.check(); } catch (e) {}
@@ -1418,19 +1527,6 @@
         Promise.resolve(omni.update.setSettings(patch)).then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
       });
     });
-    $$('.upd-switch[data-tray-setting]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        const key = btn.dataset.traySetting;
-        if (key !== 'closeToTray' && key !== 'minimizeToTray') return;
-        const cur = !(A.store && A.store[key] === false);
-        const next = !cur;
-        const patch = {}; patch[key] = next;
-        persist(patch);
-        syncTraySetting();
-        if (key === 'closeToTray') toastApp(next ? '关闭窗口时将最小化到系统托盘' : '关闭窗口时将直接退出星阅');
-        else toastApp(next ? '最小化窗口时将隐藏到系统托盘' : '最小化窗口时将保留在任务栏');
-      });
-    });
   }
 
   /* ------------------------- 事件绑定 ------------------------- */
@@ -1447,7 +1543,7 @@
     // 主题
     $('#btnTheme').addEventListener('click', function () {
       const t = A.theme === 'dark' ? 'light' : 'dark';
-      applyTheme(t); persist({ theme: t });
+      persist({ theme: t }); applyTheme(t);
     });
     // 三栏折叠 / 展开
     $('#btnCollapseRail').addEventListener('click', function () { togglePanelCollapsed('rail'); });
@@ -1467,6 +1563,7 @@
     });
     bindLayoutSplitters();
     bindReopenStrips();
+    bindSettingsEvents();
     bindUpdateEvents();
     // 打开菜单（浏览文件时随时可用）
     $('#btnOpenMenu').addEventListener('click', function (e) { e.stopPropagation(); toggleOpenMenu(); });
@@ -1555,13 +1652,7 @@
       const it = e.target.closest('[data-place-path]');
       if (it) navigate(it.dataset.placePath);
     });
-    // 关于星阅（二级弹窗）
-    $('#updAboutBtn').addEventListener('click', openAboutModal);
-    $('#aboutClose').addEventListener('click', closeAboutModal);
-    $('#aboutModal').addEventListener('mousedown', function (e) { if (e.target === this) closeAboutModal(); });
-    $('#aboutReleaseBtn').addEventListener('click', function () {
-      try { omni.openExternal('https://github.com/wang-stares/astroread/releases'); } catch (e) {}
-    });
+    // 拖放
     // 拖放
     let dragDepth = 0;
     window.addEventListener('dragenter', function (e) {
@@ -1594,8 +1685,7 @@
       if (e.key === 'Escape') { closeUnsaved('cancel'); e.preventDefault(); }
       return;
     }
-    if (!$('#aboutModal').classList.contains('hidden')) { if (e.key === 'Escape') { closeAboutModal(); e.preventDefault(); } return; }
-    if (UPD.modalOpen) { if (e.key === 'Escape') { closeUpdateModal(); e.preventDefault(); } return; }
+    if (UPD.modalOpen) { if (e.key === 'Escape') { closeSettingsModal(); e.preventDefault(); } return; }
     if (e.key === 'Escape' && OPEN_MENU.open) { closeOpenMenu(); e.preventDefault(); return; }
     const tag = ((e.target && e.target.tagName) || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(e.target && e.target.isContentEditable);
@@ -1664,9 +1754,14 @@
     A.sort = (A.store.sort && A.store.sort.key) ? A.store.sort : { key: 'name', dir: 'asc' };
     A.textSize = A.store.textSize || 14;
     loadLayout(A.store.layout);
-    const sysDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    const initTheme = (A.store.theme === 'light' || A.store.theme === 'dark') ? A.store.theme : (sysDark ? 'dark' : 'light');
-    applyTheme(initTheme);
+    const pref = themePref();
+    applyTheme(resolveTheme(pref));
+    if (window.matchMedia) {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onSysTheme = function () { if (themePref() === 'system') applyTheme(resolveTheme('system')); };
+      if (mq.addEventListener) mq.addEventListener('change', onSysTheme);
+      else if (mq.addListener) mq.addListener(onSysTheme);
+    }
     A.paths = await omni.paths();
     renderSidebar();
     syncControls();
@@ -1681,7 +1776,8 @@
     }
     window.addEventListener('resize', scheduleLayoutSync);
     syncTraySetting();
-    if (omni.onShowUpdatePanel) omni.onShowUpdatePanel(function () { openUpdateModal(); });
+    syncSettingsPane();
+    if (omni.onShowUpdatePanel) omni.onShowUpdatePanel(function () { openSettingsModal('update'); });
     renderWelcomeRecent();
     renderWelcomePlaces();
     renderCrumbs();
@@ -1713,6 +1809,17 @@
     setSearch: function (q) { A.search = q || ''; $('#searchInput').value = A.search; applyFilter(); },
     setSort: function (key, dir) { A.sort = { key: key, dir: dir }; syncControls(); applyFilter(); },
     setTheme: function (t) { applyTheme(t); },
+    previewUpdate: function (st) {
+      const prev = UPD.state;
+      UPD.state = st;
+      if (UPD.modalOpen) renderUpdateState(st);
+      return function () {
+        UPD.state = prev;
+        renderUpdateBadge(prev);
+        renderUpdatePrompt(prev);
+        if (UPD.modalOpen && prev) renderUpdateState(prev);
+      };
+    },
     setPanelCollapsed: setPanelCollapsed, setPanelWidth: setPanelWidth, resetPanelWidth: resetPanelWidth,
     getLayout: function () { return Object.assign({}, A.layout); },
     state: A

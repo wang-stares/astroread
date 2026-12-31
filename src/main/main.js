@@ -1,5 +1,5 @@
 /* 星阅 AstroRead — Electron 主进程 */
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen, Tray, nativeImage, Notification, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, screen, Tray, nativeImage, nativeTheme, Notification, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -932,7 +932,7 @@ function createWindow() {
     minHeight: 700,
     frame: false,
     show: false,
-    backgroundColor: store.theme === 'dark' ? '#0c0c0e' : '#f2f2ee',
+    backgroundColor: (store.theme === 'dark' || (store.theme === 'system' && nativeTheme.shouldUseDarkColors)) ? '#0c0c0e' : '#f2f2ee',
     title: '星阅 AstroRead',
     icon: path.join(__dirname, '../../assets/icon.png'),
     webPreferences: {
