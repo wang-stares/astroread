@@ -8,6 +8,7 @@
 
   const A = {
     store: null, paths: null, theme: 'dark', view: 'grid',
+    material: { supported: false, platform: '', build: 0, transparency: true, reason: 'platform', selected: 'solid', active: false },
     sort: { key: 'name', dir: 'asc' }, textSize: 14,
     location: null, entries: [], filtered: [], selectedPath: null, selectedEntry: null,
     hist: [], hi: -1, search: '', seq: 0, metaBase: '', archiveOrigin: null
@@ -444,6 +445,72 @@
     if (pref !== 'light' && pref !== 'dark' && pref !== 'system') return;
     persist({ theme: pref });
     applyTheme(resolveTheme(pref));
+  }
+
+  /* ------------------------- 窗口材质（Windows 11 云母 Mica） ------------------------- */
+  function materialPref() {
+    return (A.store && A.store.windowMaterial === 'mica') ? 'mica' : 'solid';
+  }
+  function materialSupported() {
+    return !!(A.material && A.material.supported);
+  }
+  function micaActive() {
+    return materialPref() === 'mica' && materialSupported() && A.material.transparency !== false;
+  }
+  async function refreshMaterialInfo() {
+    let info = null;
+    if (omni.materialInfo) {
+      try { info = await omni.materialInfo(); } catch (e) { info = null; }
+    }
+    A.material = Object.assign({
+      supported: false, platform: '', build: 0, transparency: true, reason: 'unsupported', selected: materialPref(), active: false
+    }, info || {});
+    applyMaterial();
+    syncMaterialSeg();
+  }
+  function applyMaterial() {
+    const active = micaActive();
+    document.documentElement.setAttribute('data-material', active ? 'mica' : 'solid');
+    if (A.material) A.material.active = active;
+    updateMicaNote();
+  }
+  function syncMaterialSeg() {
+    const pref = materialPref();
+    $$('#materialSeg [data-material-choice]').forEach(function (b) {
+      const on = b.dataset.materialChoice === pref;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function updateMicaNote() {
+    const note = $('#micaNote'); const text = $('#micaNoteText'); const link = $('#micaOpenSettings');
+    if (!note || !text) return;
+    const pref = materialPref();
+    const info = A.material || {};
+    let msg = '', showLink = false;
+    if (pref === 'mica' && !info.supported) {
+      if (info.reason === 'windows-build') {
+        msg = '当前 Windows 版本不支持云母材质（需要 Windows 11 22H2 及以上）；窗口会保持纯色背景，偏好已保存，升级系统后自动生效。';
+      } else {
+        msg = '当前系统不支持云母材质（需要 Windows 11 22H2 及以上）；窗口会保持纯色背景，偏好已保存，在支持的 Windows 11 上会自动生效。';
+      }
+    } else if (pref === 'mica' && info.supported && info.transparency === false) {
+      msg = 'Windows 的「透明效果」已关闭，云母暂时会显示为纯色；开启后会自动恢复云母底纹。';
+      showLink = true;
+    } else {
+      note.classList.add('hidden');
+      if (link) link.classList.add('hidden');
+      return;
+    }
+    text.textContent = msg;
+    note.classList.remove('hidden');
+    if (link) link.classList.toggle('hidden', !showLink);
+  }
+  function setMaterialPref(pref) {
+    if (pref !== 'solid' && pref !== 'mica') return;
+    persist({ windowMaterial: pref });
+    applyMaterial();
+    syncMaterialSeg();
   }
   function sidebarItem(opts) {
     const b = document.createElement('button');
@@ -1416,6 +1483,8 @@
   function syncSettingsPane() {
     syncTraySetting();
     syncThemeSeg();
+    syncMaterialSeg();
+    updateMicaNote();
     const view = A.view === 'list' ? 'list' : 'grid';
     $$('#viewSeg [data-view-choice]').forEach(function (b) {
       const on = b.dataset.viewChoice === view;
@@ -1451,6 +1520,7 @@
     $('#updateModal').classList.remove('hidden');
     $('#btnUpdates').classList.add('active');
     setSettingsTab(tab || UPD.tab || 'appearance');
+    if (omni.materialInfo) refreshMaterialInfo().then(function () { syncSettingsPane(); }).catch(function () {});
     if (UPD.state) renderUpdateState(UPD.state);
     if (omni.update) omni.update.getState().then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
   }
@@ -1480,6 +1550,13 @@
     });
     $$('#themeSeg [data-theme-choice]').forEach(function (btn) {
       btn.addEventListener('click', function () { setThemePref(btn.dataset.themeChoice); });
+    });
+    $$('#materialSeg [data-material-choice]').forEach(function (btn) {
+      btn.addEventListener('click', function () { setMaterialPref(btn.dataset.materialChoice); });
+    });
+    const micaLink = $('#micaOpenSettings');
+    if (micaLink) micaLink.addEventListener('click', function () {
+      try { omni.openExternal('ms-settings:personalization-colors'); } catch (e) {}
     });
     $$('#viewSeg [data-view-choice]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -1788,6 +1865,14 @@
   async function init() {
     const store = await omni.getStore();
     A.store = store || {};
+    if (omni.onMaterialChanged) omni.onMaterialChanged(function (info) {
+      if (info && typeof info === 'object') {
+        A.material = Object.assign({}, A.material, info);
+        applyMaterial();
+        syncMaterialSeg();
+      }
+    });
+    await refreshMaterialInfo();
     A.view = A.store.view === 'list' ? 'list' : 'grid';
     A.sort = (A.store.sort && A.store.sort.key) ? A.store.sort : { key: 'name', dir: 'asc' };
     A.textSize = A.store.textSize || 14;
@@ -1828,6 +1913,7 @@
     }
     window.addEventListener('resize', scheduleLayoutSync);
     syncTraySetting();
+    syncMaterialSeg();
     syncSettingsPane();
     if (omni.onShowUpdatePanel) omni.onShowUpdatePanel(function () { openSettingsModal('update'); });
     renderWelcomeRecent();
@@ -1860,6 +1946,17 @@
     setSearch: function (q) { A.search = q || ''; $('#searchInput').value = A.search; applyFilter(); },
     setSort: function (key, dir) { A.sort = { key: key, dir: dir }; syncControls(); applyFilter(); },
     setTheme: function (t) { applyTheme(t); },
+    materialState: function () { return Object.assign({}, A.material, { pref: materialPref(), active: micaActive() }); },
+    previewMaterialSupport: function (supported, transparency) {
+      A.material = Object.assign({}, A.material, {
+        supported: !!supported,
+        transparency: transparency !== false,
+        reason: supported ? 'ok' : 'platform'
+      });
+      applyMaterial();
+      syncMaterialSeg();
+      return Object.assign({}, A.material, { pref: materialPref(), active: micaActive() });
+    },
     previewUpdate: function (st) {
       const prev = UPD.state;
       UPD.state = st;

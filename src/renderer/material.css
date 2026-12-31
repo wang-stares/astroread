@@ -1,0 +1,129 @@
+/* ==========================================================================
+   星阅 AstroRead · 云母材质（Windows 11 Mica）
+   仅在 Windows 11 22H2+ 且「设置 → 外观 → 窗口材质」选择「云母」时启用。
+   原生 DWM 云母负责底纹与色调，本文件只负责让界面表层半透明、分层清晰、
+   并保持文字与控件在浅色 / 深色底纹上都有足够的可读性。
+   ========================================================================== */
+
+html[data-material="mica"],
+html[data-material="mica"] body {
+  background: transparent !important;
+}
+html[data-material="mica"] #app {
+  background: transparent;
+}
+
+html[data-theme="light"][data-material="mica"] {
+  --rail: rgba(251, 252, 254, .58);
+  --surface: rgba(255, 255, 255, .68);
+  --surface-soft: rgba(246, 247, 251, .58);
+  --surface-hover: rgba(238, 242, 249, .74);
+  --surface-active: rgba(228, 234, 244, .84);
+  --seg-active-bg: rgba(255, 255, 255, .86);
+  --seg-active-fg: #171715;
+  --line: rgba(24, 24, 20, .095);
+  --line-strong: rgba(24, 24, 20, .18);
+  --glass: rgba(252, 253, 255, .85);
+  --glass-line: rgba(24, 24, 20, .12);
+  --code-bg: rgba(255, 255, 255, .56);
+  --inline-code: rgba(238, 242, 249, .76);
+  --shadow-card: 0 1px 2px rgba(24, 24, 20, .04), 0 14px 32px -26px rgba(24, 24, 20, .26);
+  --shadow-sm: 0 1px 2px rgba(24, 24, 20, .05), 0 6px 16px -10px rgba(24, 24, 20, .14);
+  --shadow-pop: 0 24px 56px -18px rgba(24, 24, 20, .34), 0 2px 8px rgba(24, 24, 20, .08);
+  --paper-shadow: 0 1px 2px rgba(24, 24, 20, .05), 0 22px 48px -28px rgba(24, 24, 20, .32);
+}
+html[data-theme="dark"][data-material="mica"] {
+  --rail: rgba(22, 22, 27, .56);
+  --surface: rgba(24, 24, 29, .66);
+  --surface-soft: rgba(31, 31, 37, .56);
+  --surface-hover: rgba(44, 44, 55, .72);
+  --surface-active: rgba(56, 56, 69, .82);
+  --seg-active-bg: rgba(58, 58, 70, .82);
+  --seg-active-fg: #f4f4f0;
+  --line: rgba(255, 255, 255, .085);
+  --line-strong: rgba(255, 255, 255, .18);
+  --glass: rgba(27, 27, 34, .85);
+  --glass-line: rgba(255, 255, 255, .13);
+  --code-bg: rgba(14, 14, 19, .56);
+  --inline-code: rgba(50, 50, 62, .72);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .22), 0 16px 34px -26px rgba(0, 0, 0, .55);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .26), 0 6px 16px -9px rgba(0, 0, 0, .46);
+  --shadow-pop: 0 24px 60px -18px rgba(0, 0, 0, .74), 0 2px 8px rgba(0, 0, 0, .36);
+  --paper-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 24px 50px -26px rgba(0, 0, 0, .72);
+}
+
+/* 主面板：薄高光让面板从云母底纹上浮起来，层次克制不抢内容 */
+html[data-material="mica"] .panel,
+html[data-material="mica"] .rail,
+html[data-material="mica"] .collapsed-strip {
+  box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, .055);
+}
+html[data-theme="light"][data-material="mica"] .panel,
+html[data-theme="light"][data-material="mica"] .rail,
+html[data-theme="light"][data-material="mica"] .collapsed-strip {
+  box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, .6);
+}
+
+/* 首页覆盖在文件库与预览之上：用磨砂公共层遮住下方界面，保留下方云母的柔和色调又不会透出重叠文字 */
+html[data-material="mica"] #welcome {
+  background: color-mix(in srgb, var(--canvas) 80%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(1.35);
+  backdrop-filter: blur(30px) saturate(1.35);
+}
+
+/* 标题栏与空白画布：直接露出云母底纹 */
+html[data-material="mica"] #titlebar {
+  background: transparent;
+}
+html[data-material="mica"] .tb-center {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .18);
+}
+html[data-theme="dark"][data-material="mica"] .tb-center {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+}
+
+/* 浮层与弹窗：比面板更厚一点，保证文字清晰 */
+html[data-material="mica"] .upd-dialog,
+html[data-material="mica"] .upd-dialog.set-dialog,
+html[data-material="mica"] .upd-prompt,
+html[data-material="mica"] .open-menu,
+html[data-material="mica"] .ctx-menu,
+html[data-material="mica"] .lookup-panel {
+  background: var(--glass);
+  border-color: var(--glass-line);
+}
+html[data-material="mica"] .upd-modal {
+  background: rgba(8, 10, 18, .32);
+}
+html[data-theme="light"][data-material="mica"] .upd-modal {
+  background: rgba(24, 28, 40, .22);
+}
+html[data-material="mica"] .upd-dialog.set-dialog .set-card {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+html[data-material="mica"] .set-tabs {
+  background: var(--surface-soft);
+}
+
+/* 设置页里的窗口材质选项：一行说明 + 右上角可选项 */
+html[data-material="mica"] .set-row-text span,
+html[data-material="mica"] .set-head-desc,
+html[data-material="mica"] .set-row-text b {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .12);
+}
+html[data-theme="dark"][data-material="mica"] .set-row-text span,
+html[data-theme="dark"][data-material="mica"] .set-row-text b {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .22);
+}
+
+/* 编辑工作台：纸面保持纸白，工具条与画布透出云母 */
+html[data-material="mica"] .ed-strip {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 78%, transparent), var(--surface));
+}
+html[data-material="mica"] .doc-edit-paper,
+html[data-material="mica"] .docx-page,
+html[data-material="mica"] .odt-page,
+html[data-material="mica"] .odp-slide,
+html[data-material="mica"] .md-wys-wrap {
+  box-shadow: var(--paper-shadow);
+}

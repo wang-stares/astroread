@@ -1369,6 +1369,13 @@ html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .24); }
 .set-row-text { flex: 1; min-width: 0; }
 .set-row-text b { display: block; font-size: 13px; font-weight: 660; color: var(--text); margin-bottom: 3px; letter-spacing: -.005em; }
 .set-row-text span { display: block; font-size: 11.5px; line-height: 1.6; color: var(--text3); }
+.set-material-note { align-items: center; margin-top: 8px; }
+.set-material-note > span { flex: 1; min-width: 0; }
+.set-note-link {
+  flex: none; border: 0; background: transparent; color: var(--accent-text);
+  font-size: 11.5px; font-weight: 650; padding: 3px 7px; border-radius: 7px; white-space: nowrap;
+}
+.set-note-link:hover { background: var(--accent-soft); }
 
 .set-seg {
   display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 3px;

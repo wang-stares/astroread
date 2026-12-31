@@ -485,9 +485,9 @@
     await shot('u10-settings-update');
     // 模拟长更新公告，验证弹窗撑到上限后内容区可滚动、更新页红点可见
     const restoreUpdate = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.1', latestVersion: '0.9.0', hasUpdate: true, status: 'available',
-      title: '星阅 AstroRead v0.9.0（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
-      notes: '## 更新公告\n\n### 统一编辑工作台（v0.9.0）\n\n- 新增表格、文稿、演示、矢量图、图片与 PDF 页面整理等编辑工作台，统一的编辑工具条、纸面排版与未保存提示。\n- 支持 TXT / 代码、Markdown、HTML、CSV / XLSX / XLS / ODS、DOCX / ODT / RTF、PPTX / ODP、SVG、JPG / PNG / WebP / BMP 图片与 PDF 页面整理。\n- 所有保存都写回原文件，切换文件前会提示保存、不保存或取消。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.9.0。\n- 更新完成后应用会自动重新打开星阅。\n',
+      currentVersion: '0.8.1', latestVersion: '0.9.1', hasUpdate: true, status: 'available',
+      title: '星阅 AstroRead v0.9.1（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
+      notes: '## 更新公告\n\n### 云母材质（v0.9.1）\n\n- 设置 → 外观新增「窗口材质」：纯色 / 云母（Mica），Windows 11 22H2 及以上默认启用原生云母底纹，浅色 / 深色主题分别适配。\n- 关闭 Windows「透明效果」时自动回退纯色并提示，重新开启后自动恢复云母。\n- 统一编辑工作台与 300+ 格式预览能力保持不变。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.9.1。\n- 更新完成后应用会自动重新打开星阅。\n',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }, platform: 'win32', canInstall: false
     });
     await wait(650);
@@ -509,7 +509,7 @@
     await wait(300);
     // 模拟安装助手未启动的错误态：保留已下载状态并显示「运行安装程序」兜底
     const restoreInstallError = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.1', latestVersion: '0.9.0', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
+      currentVersion: '0.8.1', latestVersion: '0.9.1', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
       error: '后台安装任务没有启动，已取消本次安装；请重试或点击「运行安装程序」。',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }
     });
@@ -586,6 +586,88 @@
     await wait(500);
     document.querySelector('#updClose').click();
     await wait(200);
+
+    // 8c2. 窗口材质（云母 Mica）：Linux 测试环境不支持原生云母，断言设置项 / 回退提示，
+    // 并模拟支持状态 + 壁纸底图检查浅深两套半透明界面与设置弹窗效果。
+    document.querySelector('#btnUpdates').click();
+    await wait(320);
+    document.querySelector('[data-set-tab="appearance"]').click();
+    await wait(220);
+    {
+      const choices = Array.from(document.querySelectorAll('#materialSeg [data-material-choice]'));
+      const micaBtn = document.querySelector('#materialSeg [data-material-choice="mica"]');
+      if (micaBtn) micaBtn.click();
+      await wait(280);
+      const st = window.OmniUI.materialState();
+      const note = document.querySelector('#micaNote');
+      log('MATERIAL_UNSUPPORTED ' + JSON.stringify({
+        count: choices.length,
+        labels: choices.map(function (b) { return b.textContent.trim(); }),
+        pref: st.pref,
+        active: st.active,
+        supported: st.supported,
+        attr: document.documentElement.getAttribute('data-material'),
+        storePref: (window.OmniUI.state.store || {}).windowMaterial,
+        noteVisible: !!note && !note.classList.contains('hidden'),
+        noteText: ((document.querySelector('#micaNoteText') || {}).textContent || '').slice(0, 60)
+      }));
+      const noTrans = window.OmniUI.previewMaterialSupport(true, false);
+      const noteNoTrans = document.querySelector('#micaNote');
+      log('MATERIAL_NO_TRANSPARENCY ' + JSON.stringify({
+        active: noTrans.active,
+        attr: document.documentElement.getAttribute('data-material'),
+        noteVisible: !noteNoTrans.classList.contains('hidden'),
+        linkVisible: !document.querySelector('#micaOpenSettings').classList.contains('hidden'),
+        noteText: ((document.querySelector('#micaNoteText') || {}).textContent || '').slice(0, 40)
+      }));
+      window.OmniUI.previewMaterialSupport(true, true);
+      const wall = document.createElement('div');
+      wall.id = 'micaMockWallpaper';
+      const wallDark = 'radial-gradient(900px 620px at 14% 18%,#3346a8 0%,transparent 62%),radial-gradient(980px 680px at 82% 22%,#8b3c9a 0%,transparent 58%),radial-gradient(820px 560px at 56% 92%,#1c7d8f 0%,transparent 62%),linear-gradient(135deg,#101735 0%,#1e2450 44%,#3d1d4f 100%)';
+      const wallLight = 'radial-gradient(900px 620px at 14% 18%,#b7d4ff 0%,transparent 62%),radial-gradient(980px 680px at 82% 22%,#ffd3ea 0%,transparent 58%),radial-gradient(820px 560px at 56% 92%,#b7f2e8 0%,transparent 62%),linear-gradient(135deg,#eaf2ff 0%,#f6e9ff 50%,#eafaf5 100%)';
+      wall.style.cssText = 'position:fixed;inset:0;z-index:0;pointer-events:none;background:' + wallDark;
+      document.body.appendChild(wall);
+      document.getElementById('app').style.zIndex = '1';
+      await wait(420);
+      log('MATERIAL_SIMULATED ' + JSON.stringify({
+        active: window.OmniUI.materialState().active,
+        attr: document.documentElement.getAttribute('data-material'),
+        noteHidden: note.classList.contains('hidden'),
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+        appBg: getComputedStyle(document.getElementById('app')).backgroundColor,
+        panelBg: getComputedStyle(document.querySelector('.panel')).backgroundColor
+      }));
+      await shot('m01-settings-mica-dark');
+      document.documentElement.setAttribute('data-theme', 'light');
+      wall.style.background = wallLight;
+      await wait(320);
+      await shot('m02-settings-mica-light');
+      document.documentElement.setAttribute('data-theme', 'dark');
+      wall.style.background = wallDark;
+      document.querySelector('#updClose').click();
+      await wait(280);
+      await OmniUI.openFileInFolder(dir + '/说明.md');
+      await wait(700);
+      await shot('m03-main-mica-dark');
+      document.documentElement.setAttribute('data-theme', 'light');
+      wall.style.background = wallLight;
+      await wait(320);
+      await shot('m04-main-mica-light');
+      document.documentElement.setAttribute('data-theme', 'dark');
+      wall.style.background = wallDark;
+      wall.remove();
+      document.getElementById('app').style.zIndex = '';
+      const solidBtn = document.querySelector('#materialSeg [data-material-choice="solid"]');
+      if (solidBtn) solidBtn.click();
+      window.OmniUI.previewMaterialSupport(false, true);
+      await wait(260);
+      log('MATERIAL_RESTORE ' + JSON.stringify({
+        pref: window.OmniUI.materialState().pref,
+        active: window.OmniUI.materialState().active,
+        attr: document.documentElement.getAttribute('data-material'),
+        storePref: (window.OmniUI.state.store || {}).windowMaterial
+      }));
+    }
 
     // 8d. 编辑与保存回归：文本 / 表格 / 文稿 / 演示 / SVG / 图片 / PDF / ODP（统一使用 _edit/ 副本，避免改动原样本）
     await OmniUI.navigate(dir + '/_edit');

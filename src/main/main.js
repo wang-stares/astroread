@@ -5,7 +5,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
 const { pathToFileURL, fileURLToPath } = require('url');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const crypto = require('crypto');
 const Kinds = require('../shared/kinds.js');
 const { createUpdater } = require('./updater.js');
@@ -40,10 +40,13 @@ let lastNotifiedUpdate = null;
 let lastNotifiedDownloaded = null;
 let store = null;
 let storePath = null;
+let windowMaterialApplied = false;
+let lastMaterialCheck = 0;
 let saveTimer = null;
 
 const DEFAULT_STORE = {
   theme: 'dark',
+  windowMaterial: 'mica',
   lastFolder: null,
   recentFiles: [],
   recentFolders: [],
@@ -58,15 +61,94 @@ const DEFAULT_STORE = {
   layout: null
 };
 
+/* ------------------------------ 窗口材质（Windows 11 云母 Mica） ------------------------------ */
+function windowsBuildNumber() {
+  if (!IS_WIN) return 0;
+  try {
+    const ver = String(process.getSystemVersion ? process.getSystemVersion() : os.release() || '');
+    const m = ver.match(/^(\d+)\.(\d+)\.(\d+)/);
+    return m ? parseInt(m[3], 10) || 0 : 0;
+  } catch (e) { return 0; }
+}
+function windowsTransparencyEnabled() {
+  if (!IS_WIN) return true;
+  try {
+    const out = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'EnableTransparency'], {
+      encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 1500
+    });
+    const m = String(out || '').match(/EnableTransparency\s+REG_DWORD\s+0x([0-9a-f]+)/i);
+    return m ? parseInt(m[1], 16) !== 0 : true;
+  } catch (e) { return true; }
+}
+function getMaterialCapability() {
+  if (!IS_WIN) return { supported: false, platform: process.platform, build: 0, transparency: true, reason: 'platform' };
+  const build = windowsBuildNumber();
+  const supported = build >= 22621;
+  return {
+    supported: supported,
+    platform: process.platform,
+    build: build,
+    transparency: supported ? windowsTransparencyEnabled() : true,
+    reason: supported ? 'ok' : 'windows-build'
+  };
+}
+function effectiveWindowTheme() {
+  const pref = store && store.theme ? store.theme : 'dark';
+  return (pref === 'dark' || (pref === 'system' && nativeTheme.shouldUseDarkColors)) ? 'dark' : 'light';
+}
+function solidWindowBackground() {
+  return effectiveWindowTheme() === 'dark' ? '#0c0c0e' : '#f2f2ee';
+}
+function applyNativeThemeSource() {
+  try {
+    const pref = store && (store.theme === 'light' || store.theme === 'dark' || store.theme === 'system') ? store.theme : 'dark';
+    if (nativeTheme.themeSource !== pref) nativeTheme.themeSource = pref;
+  } catch (e) {}
+}
+function currentMaterialInfo() {
+  const cap = getMaterialCapability();
+  const selected = store && store.windowMaterial === 'mica' ? 'mica' : 'solid';
+  const active = !!(store && store.windowMaterial === 'mica' && cap.supported && cap.transparency !== false);
+  return Object.assign({}, cap, { selected: selected, active: active });
+}
+function isMicaActive() {
+  return currentMaterialInfo().active;
+}
+function applyWindowMaterial(info) {
+  info = info || currentMaterialInfo();
+  if (!win || win.isDestroyed() || !IS_WIN) { windowMaterialApplied = !!info.active; return; }
+  try {
+    if (info.active) {
+      win.setBackgroundMaterial('mica');
+      win.setBackgroundColor('#00000000');
+    } else {
+      win.setBackgroundMaterial('none');
+      win.setBackgroundColor(solidWindowBackground());
+    }
+    windowMaterialApplied = !!info.active;
+  } catch (e) { console.warn('[window] 应用窗口材质失败:', (e && e.message) || e); }
+}
+function refreshMaterialFromSystem(notify) {
+  if (!IS_WIN || !store || !win || win.isDestroyed() || store.windowMaterial !== 'mica') return;
+  const info = currentMaterialInfo();
+  if (info.active !== windowMaterialApplied) {
+    applyWindowMaterial(info);
+    if (notify) {
+      try { if (win && !win.isDestroyed() && win.webContents) win.webContents.send('app:materialChanged', info); } catch (e) {}
+    }
+  }
+}
+
 /* ------------------------------ 存档 ------------------------------ */
 function loadStore() {
   storePath = path.join(app.getPath('userData'), 'store.json');
-  try {
-    const raw = fs.readFileSync(storePath, 'utf8');
-    store = Object.assign({}, DEFAULT_STORE, JSON.parse(raw));
-  } catch (e) {
-    store = Object.assign({}, DEFAULT_STORE);
-  }
+  let parsed = null;
+  try { parsed = JSON.parse(fs.readFileSync(storePath, 'utf8')); } catch (e) { parsed = null; }
+  if (parsed && typeof parsed === 'object') store = Object.assign({}, DEFAULT_STORE, parsed);
+  else store = Object.assign({}, DEFAULT_STORE);
+  // 首次启动（旧版存档里没有 windowMaterial）：Windows 11 22H2+ 默认启用云母，其余系统保持纯色
+  if (!parsed || !('windowMaterial' in parsed)) store.windowMaterial = getMaterialCapability().supported ? 'mica' : 'solid';
+  if (store.windowMaterial !== 'mica' && store.windowMaterial !== 'solid') store.windowMaterial = 'solid';
   if (!store.sort || !store.sort.key) store.sort = { key: 'name', dir: 'asc' };
 }
 function saveStoreNow() {
@@ -923,6 +1005,8 @@ function createWindow() {
       }
     } catch (e) {}
   }
+  const startInfo = currentMaterialInfo();
+  const startMica = startInfo.active;
   win = new BrowserWindow({
     width: bounds.width,
     height: bounds.height,
@@ -932,7 +1016,8 @@ function createWindow() {
     minHeight: 700,
     frame: false,
     show: false,
-    backgroundColor: (store.theme === 'dark' || (store.theme === 'system' && nativeTheme.shouldUseDarkColors)) ? '#0c0c0e' : '#f2f2ee',
+    backgroundColor: startMica ? '#00000000' : solidWindowBackground(),
+    ...(IS_WIN ? { backgroundMaterial: startMica ? 'mica' : 'none' } : {}),
     title: '星阅 AstroRead',
     icon: path.join(__dirname, '../../assets/icon.png'),
     webPreferences: {
@@ -946,6 +1031,7 @@ function createWindow() {
     }
   });
   Menu.setApplicationMenu(null);
+  windowMaterialApplied = startMica;
 
   const q = IS_TEST ? ('?test=1' + (process.env.OMNI_TEST_DIR ? '&dir=' + encodeURIComponent(process.env.OMNI_TEST_DIR) : '')) : '';
   win.loadFile(path.join(__dirname, '../renderer/index.html'), { search: q });
@@ -988,7 +1074,14 @@ function createWindow() {
     }
   });
   win.on('closed', () => { win = null; rendererReady = false; });
-  win.on('show', updateTrayMenu);
+  win.on('show', () => { updateTrayMenu(); refreshMaterialFromSystem(true); });
+  win.on('focus', () => {
+    if (!IS_WIN || !store || store.windowMaterial !== 'mica') return;
+    const now = Date.now();
+    if (now - lastMaterialCheck < 1200) return;
+    lastMaterialCheck = now;
+    refreshMaterialFromSystem(true);
+  });
   win.on('hide', updateTrayMenu);
   win.on('minimize', () => {
     updateTrayMenu();
@@ -999,7 +1092,7 @@ function createWindow() {
       hideToTray();
     }, 60);
   });
-  win.on('restore', updateTrayMenu);
+  win.on('restore', () => { updateTrayMenu(); refreshMaterialFromSystem(false); });
 
   if (IS_TEST) {
     win.webContents.on('console-message', (...args) => {
@@ -1086,12 +1179,28 @@ function registerIpc() {
   ipcMain.handle('store:get', () => store);
   ipcMain.handle('store:set', (e, patch) => {
     if (patch && typeof patch === 'object') {
+      let needMaterial = false, needTheme = false;
+      const next = Object.assign({}, patch);
+      if ('windowMaterial' in next && next.windowMaterial !== 'mica' && next.windowMaterial !== 'solid') next.windowMaterial = store.windowMaterial;
       for (const k of Object.keys(DEFAULT_STORE)) {
-        if (k in patch) store[k] = patch[k];
+        if (k in next) {
+          if (store[k] !== next[k]) {
+            if (k === 'windowMaterial') needMaterial = true;
+            if (k === 'theme') { needTheme = true; needMaterial = true; }
+          }
+          store[k] = next[k];
+        }
       }
       scheduleSave();
+      if (needTheme) applyNativeThemeSource();
+      if (needMaterial) applyWindowMaterial();
     }
     return true;
+  });
+  ipcMain.handle('app:materialInfo', () => {
+    const info = currentMaterialInfo();
+    applyWindowMaterial(info);
+    return info;
   });
 
   updater = createUpdater({
@@ -1140,6 +1249,7 @@ if (IS_WIN) { try { app.setAppUserModelId('com.astroread.app'); } catch (e) {} }
 app.whenReady().then(() => {
   cleanupArchiveCache();
   loadStore();
+  applyNativeThemeSource();
   registerIpc();
   if (!IS_TEST) {
     const launchPaths = extractOpenPaths(process.argv, process.cwd());
@@ -1148,6 +1258,7 @@ app.whenReady().then(() => {
   createWindow();
   createTray();
   updateTrayMenu();
+  try { nativeTheme.on('updated', () => { if (store && store.theme === 'system') applyWindowMaterial(); }); } catch (e) {}
   app.on('activate', () => {
     if (!tray) createTray();
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
