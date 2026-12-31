@@ -1,7 +1,7 @@
 {
   "name": "astroread",
   "productName": "星阅",
-  "version": "0.7.11",
+  "version": "0.8.0",
   "description": "星阅 AstroRead — 万物皆可阅的万能文件阅读器",
   "main": "src/main/main.js",
   "author": {
@@ -23,6 +23,7 @@
     "ag-psd": "^18.0.0",
     "docx-preview": "^0.3.3",
     "dompurify": "^3.2.4",
+    "ezpzfile-cad": "^0.1.0",
     "file-type": "^16.5.4",
     "heic2any": "^0.0.4",
     "highlight.js": "^11.11.1",

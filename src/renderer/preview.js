@@ -147,6 +147,8 @@
         case 'ebook': await renderProprietary(entry, body, token, opts, 'ebook'); break;
         case 'disk': await renderProprietary(entry, body, token, opts, 'disk'); break;
         case 'design': await renderProprietary(entry, body, token, opts, 'design'); break;
+        case 'cad': case 'geodata': case 'pointcloud': case 'survey':
+          await window.GeoPreview.render(entry, body, token, opts, geoApi); break;
         default: await renderBinary(entry, body, token, opts); break;
       }
     } catch (err) {
@@ -203,6 +205,25 @@
     });
     bindCardActions(body, entry, opts);
   }
+
+  /* CAD / 地理测绘格式渲染器的共享接口（geo.js） */
+  const geoApi = {
+    omni: omni,
+    cardHtml: cardHtml,
+    bindCardActions: bindCardActions,
+    BTN_OPEN_EXT: BTN_OPEN_EXT,
+    BTN_LOCATE: BTN_LOCATE,
+    alive: alive,
+    check: check,
+    toast: toast,
+    onCleanup: onCleanup,
+    kindLabel: kindLabel,
+    renderAsText: async function (entry, body, token, opts) {
+      body.innerHTML = '<div class="veil"><div class="spinner"></div><span>正在按文本解码…</span></div>';
+      try { await renderText(entry, body, token, opts, false); }
+      catch (e) { if (alive(token)) renderErrorCard(entry, body, token, opts, e); }
+    }
+  };
 
   /* ------------------------- 文件夹 ------------------------- */
   function renderFolder(entry, body, token, opts) {

@@ -44,6 +44,10 @@
   add('iwork', 'pages numbers key');
   add('disk', 'dmg img vhd vhdx vmdk');
   add('design', 'ai eps sketch fig xd');
+  add('cad', 'dwg dxf dwf dwfx dws dwt sfc p21 sfz p2z jww jwc dgn');
+  add('geodata', 'shp shx dbf prj qpj wkt cpg kml kmz gpx geojson gml');
+  add('pointcloud', 'las laz pts xyz');
+  add('survey', 'dat');
   add('binary', '');
 
   const META = {
@@ -84,6 +88,10 @@
     iwork:    { label: 'iWork 文档',          grad: ['#1e40af', '#93c5fd'], mark: 'iWork' },
     disk:     { label: '磁盘映像',            grad: ['#334155', '#64748b'], mark: 'IMG' },
     design:   { label: '设计文件',            grad: ['#9d174d', '#f472b6'], mark: 'AI' },
+    cad:      { label: 'CAD 图纸',            grad: ['#b45309', '#fbbf24'], mark: 'CAD' },
+    geodata:  { label: '地理信息数据',        grad: ['#0f766e', '#34d399'], mark: 'GIS' },
+    pointcloud: { label: '点云 / 坐标点',     grad: ['#4c1d95', '#a78bfa'], mark: 'XYZ' },
+    survey:   { label: '测绘观测数据',        grad: ['#9a3412', '#fb923c'], mark: 'SUR' },
     binary:   { label: '文件',                grad: ['#334155', '#64748b'], mark: '?' }
   };
 
@@ -163,6 +171,12 @@
       ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2', apk: 'application/vnd.android.package-archive',
       exe: 'application/vnd.microsoft.portable-executable',
       ofd: 'application/ofd', fb2: 'application/x-fictionbook+xml', icns: 'image/icns',
+      dwg: 'image/vnd.dwg', dxf: 'image/vnd.dxf', dwf: 'model/vnd.dwf', dwfx: 'model/vnd.dwfx+xps',
+      kml: 'application/vnd.google-earth.kml+xml', kmz: 'application/vnd.google-earth.kmz',
+      gpx: 'application/gpx+xml', geojson: 'application/geo+json', gml: 'application/gml+xml',
+      shp: 'application/x-esri-shape', shx: 'application/x-esri-shape-index', dbf: 'application/x-dbf',
+      prj: 'text/plain', wkt: 'text/plain', las: 'application/vnd.las', laz: 'application/vnd.laszip',
+      dat: 'text/plain', xyz: 'text/plain', pts: 'text/plain',
       tga: 'image/x-tga', ppm: 'image/x-portable-pixmap', pgm: 'image/x-portable-graymap', pbm: 'image/x-portable-bitmap',
       eml: 'message/rfc822', mht: 'multipart/related', mhtml: 'multipart/related',
       wps: 'application/vnd.ms-works', et: 'application/vnd.ms-excel', dps: 'application/vnd.ms-powerpoint',

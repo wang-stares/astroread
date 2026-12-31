@@ -55,7 +55,23 @@
     ['资料包.7z', 1200],
     ['资料包.tar.gz', 1200],
     ['示例应用.apk', 1100],
-    ['unknown.bin', 700]
+    ['unknown.bin', 700],
+    ['测绘示例.dwg', 2400],
+    ['测绘示例.dxf', 1800],
+    ['测绘示例.kml', 1400],
+    ['测绘示例.kmz', 1400],
+    ['轨迹记录.gpx', 1200],
+    ['校园地理.geojson', 1200],
+    ['规划地块.gml', 1200],
+    ['行政区划.shp', 1400],
+    ['测量控制点.shp', 1300],
+    ['属性表样例.dbf', 1100],
+    ['规划范围.prj', 1000],
+    ['地形点.dat', 1300],
+    ['点云坐标.xyz', 1200],
+    ['扫描点云.pts', 1200],
+    ['点云样例.las', 1900],
+    ['压缩点云.laz', 1000]
   ];
 
   async function inspect(name, idx) {
@@ -210,6 +226,154 @@
       return { code: pick('脚本.ts'), video: pick('录制片段.ts') };
     })()));
 
+    // 3d. CAD 与地理测绘格式结构检查
+    await OmniUI.openFileInFolder(dir + '/测绘示例.dxf');
+    await wait(1500);
+    {
+      const img = document.querySelector('#pvBody .cad-svg');
+      log('CAD_DXF_CHECK ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .cad-shell'),
+        img: !!img,
+        imgW: img ? img.naturalWidth : 0,
+        imgH: img ? img.naturalHeight : 0,
+        layers: document.querySelectorAll('#pvBody .geo-layer').length,
+        layerNames: Array.prototype.map.call(document.querySelectorAll('#pvBody .geo-layer-name'), function (e) { return e.textContent; }).slice(0, 8),
+        chips: ((document.querySelector('#pvBody .geo-strip') || {}).innerText || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+        meta: (document.querySelector('#pvBody .geo-info') || {}).innerText || ''
+      }));
+      // 切换一个图层，确认 SVG 重新生成
+      const cb = document.querySelector('#pvBody [data-cad-layer="0"]');
+      if (cb) { cb.click(); await wait(600); }
+      log('CAD_DXF_LAYER_TOGGLE ' + JSON.stringify({ checked: cb ? cb.checked : null }));
+      await shot('x30-cad-dxf');
+    }
+    await OmniUI.openFileInFolder(dir + '/测绘示例.dwg');
+    await wait(2000);
+    {
+      const img = document.querySelector('#pvBody .cad-svg');
+      const tabs = document.querySelectorAll('#pvBody [data-cad-sheet]');
+      log('CAD_DWG_CHECK ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .cad-shell'),
+        imgW: img ? img.naturalWidth : 0,
+        imgH: img ? img.naturalHeight : 0,
+        tabs: tabs.length,
+        layers: document.querySelectorAll('#pvBody .geo-layer').length,
+        chips: ((document.querySelector('#pvBody .geo-strip') || {}).innerText || '').replace(/\s+/g, ' ').trim().slice(0, 140)
+      }));
+      await shot('x31-cad-dwg');
+    }
+    await OmniUI.openFileInFolder(dir + '/测绘示例.kml');
+    await wait(1200);
+    log('KML_CHECK ' + JSON.stringify({
+      features: document.querySelectorAll('#pvBody .geo-feat-item').length,
+      layers: document.querySelectorAll('#pvBody .geo-layer').length,
+      hasCanvas: !!document.querySelector('#pvBody .geo-canvas'),
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await shot('x32-kml');
+    await OmniUI.openFileInFolder(dir + '/测绘示例.kmz');
+    await wait(1200);
+    log('KMZ_CHECK ' + JSON.stringify({
+      features: document.querySelectorAll('#pvBody .geo-feat-item').length,
+      layers: document.querySelectorAll('#pvBody .geo-layer').length,
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await OmniUI.openFileInFolder(dir + '/轨迹记录.gpx');
+    await wait(1000);
+    log('GPX_CHECK ' + JSON.stringify({
+      features: document.querySelectorAll('#pvBody .geo-feat-item').length,
+      layers: Array.prototype.map.call(document.querySelectorAll('#pvBody .geo-layer-name'), function (e) { return e.textContent; }),
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await OmniUI.openFileInFolder(dir + '/校园地理.geojson');
+    await wait(1000);
+    log('GEOJSON_CHECK ' + JSON.stringify({
+      features: document.querySelectorAll('#pvBody .geo-feat-item').length,
+      layers: Array.prototype.map.call(document.querySelectorAll('#pvBody .geo-layer-name'), function (e) { return e.textContent; }),
+      rows: document.querySelectorAll('#pvBody .geo-table tbody tr').length,
+      tableHead: ((document.querySelector('#pvBody .geo-table thead') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    {
+      const first = document.querySelector('#pvBody .geo-feat-item');
+      if (first) { first.click(); await wait(400); }
+      log('GEOJSON_SELECT ' + JSON.stringify({
+        active: document.querySelectorAll('#pvBody .geo-feat-item.active').length,
+        info: ((document.querySelector('#pvBody [data-geo-sel]') || {}).innerText || '').replace(/\s+/g, ' ').trim().slice(0, 160)
+      }));
+    }
+    await shot('x33-geojson');
+    await OmniUI.openFileInFolder(dir + '/规划地块.gml');
+    await wait(1000);
+    log('GML_CHECK ' + JSON.stringify({
+      features: document.querySelectorAll('#pvBody .geo-feat-item').length,
+      layers: Array.prototype.map.call(document.querySelectorAll('#pvBody .geo-layer-name'), function (e) { return e.textContent; }),
+      tableHead: ((document.querySelector('#pvBody .geo-table thead') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await OmniUI.openFileInFolder(dir + '/行政区划.shp');
+    await wait(1300);
+    log('SHP_CHECK ' + JSON.stringify({
+      features: document.querySelectorAll('#pvBody .geo-feat-item').length,
+      layerNames: Array.prototype.filter.call(document.querySelectorAll('#pvBody .geo-feat-name'), function (e) { return /A 区|B 区|C 区/.test(e.textContent); }).map(function (e) { return e.textContent; }),
+      rows: document.querySelectorAll('#pvBody .geo-table tbody tr').length,
+      tableHead: ((document.querySelector('#pvBody .geo-table thead') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await shot('x34-shapefile');
+    await OmniUI.openFileInFolder(dir + '/测量控制点.shp');
+    await wait(1200);
+    log('SHP_POINT_CHECK ' + JSON.stringify({
+      features: document.querySelectorAll('#pvBody .geo-feat-item').length,
+      first: (document.querySelector('#pvBody .geo-feat-name') || {}).textContent || '',
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await OmniUI.openFileInFolder(dir + '/属性表样例.dbf');
+    await wait(1000);
+    log('DBF_CHECK ' + JSON.stringify({
+      rows: document.querySelectorAll('#pvBody .geo-table tbody tr').length,
+      head: ((document.querySelector('#pvBody .geo-table thead') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await OmniUI.openFileInFolder(dir + '/规划范围.prj');
+    await wait(900);
+    log('PRJ_CHECK ' + JSON.stringify({
+      hasCrs: !!document.querySelector('#pvBody .geo-crs-name'),
+      name: (document.querySelector('#pvBody .geo-crs-name') || {}).textContent || '',
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await OmniUI.openFileInFolder(dir + '/地形点.dat');
+    await wait(1200);
+    log('DAT_CHECK ' + JSON.stringify({
+      hasCanvas: !!document.querySelector('#pvBody .geo-canvas'),
+      rows: document.querySelectorAll('#pvBody .geo-table tbody tr').length,
+      firstRow: ((document.querySelector('#pvBody .geo-table tbody tr') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+      tableHead: ((document.querySelector('#pvBody .geo-table thead') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await shot('x35-dat');
+    await OmniUI.openFileInFolder(dir + '/点云样例.las');
+    await wait(1800);
+    {
+      log('LAS_CHECK ' + JSON.stringify({
+        hasCanvas: !!document.querySelector('#pvBody .geo-canvas'),
+        classRows: document.querySelectorAll('#pvBody .geo-class-row').length,
+        toggle: !!document.querySelector('#pvBody [data-pc-color]'),
+        extra: (document.querySelector('#pvExtra') || {}).textContent || '',
+        info: (document.querySelector('#pvBody .geo-info') || {}).innerText || ''
+      }));
+      const tb = document.querySelector('#pvBody [data-pc-color]');
+      if (tb) { tb.click(); await wait(500); }
+      log('LAS_TOGGLE ' + JSON.stringify({ text: tb ? tb.textContent : '' }));
+      await shot('x36-las-class');
+    }
+    await OmniUI.openFileInFolder(dir + '/压缩点云.laz');
+    await wait(900);
+    log('LAZ_CARD ' + JSON.stringify({
+      hasCard: !!document.querySelector('#pvBody .fb-card'),
+      text: ((document.querySelector('#pvBody') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 80)
+    }));
+
     // 4. 全屏灯箱
     const st = OmniUI.state;
     const pe = (st.filtered || []).find(function (e) { return e.name === 'photo.jpg'; });
@@ -321,9 +485,9 @@
     await shot('u10-settings-update');
     // 模拟长更新公告，验证弹窗撑到上限后内容区可滚动、更新页红点可见
     const restoreUpdate = window.OmniUI.previewUpdate({
-      currentVersion: '0.7.10', latestVersion: '0.7.11', hasUpdate: true, status: 'available',
-      title: '星阅 AstroRead v0.7.11（预览版）', publishedAt: '2026-12-31T08:00:00.000Z',
-      notes: '## 更新公告\n\n### 安装更新链路验证（v0.7.11）\n\n- 本版与 v0.7.10 功能相同，用于实测应用内安装更新链路。\n- 修复点击安装后应用消失、安装程序没有启动的问题。\n- 改为由任务计划程序启动独立安装助手，助手就绪后才退出应用。\n\n### 全新设置页（v0.7.9）\n\n- 设置页改为「外观 / 系统与托盘 / 更新 / 关于」四页，采用星坞与启点的家族式设计。\n- 外观页支持浅色、深色与跟随系统，以及默认文件视图。\n- 系统托盘、数据目录与更新偏好各自归位，所有偏好仍只保存在本机。\n\n### 更新通道\n\n- 安装包按 2 MB 分块下载并保留断点，网络中断或线路过慢时自动换源续传。\n- 安装包都会通过文件大小、PE 头与 SHA-256 校验后才会被安装。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.7.10，新版 v0.7.11。\n- 更新完成后应用会自动重新打开星阅。\n',
+      currentVersion: '0.7.11', latestVersion: '0.8.0', hasUpdate: true, status: 'available',
+      title: '星阅 AstroRead v0.8.0（预览版）', publishedAt: '2026-12-31T08:00:00.000Z',
+      notes: '## 更新公告\n\n### CAD 与地理测绘专业格式（v0.8.0）\n\n- 新增 DWG / DXF / DWFx / SXF / Jw_cad 等 CAD 图纸离线预览，支持图层开关、图纸切换与缩放平移。\n- 新增 SHP / KML / KMZ / GPX / GeoJSON / GML / DBF / PRJ 等地理信息数据预览，可浏览要素、属性表与坐标系。\n- 新增 LAS 点云与 CASS .dat / XYZ / PTS 坐标观测数据预览，支持高程着色、分类着色与属性查看。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.7.11，新版 v0.8.0。\n- 更新完成后应用会自动重新打开星阅。\n',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }, platform: 'win32', canInstall: false
     });
     await wait(650);
@@ -345,7 +509,7 @@
     await wait(300);
     // 模拟安装助手未启动的错误态：保留已下载状态并显示「运行安装程序」兜底
     const restoreInstallError = window.OmniUI.previewUpdate({
-      currentVersion: '0.7.10', latestVersion: '0.7.11', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
+      currentVersion: '0.7.11', latestVersion: '0.8.0', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
       error: '后台安装任务没有启动，已取消本次安装；请重试或点击「运行安装程序」。',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }
     });

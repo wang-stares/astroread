@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.7.11 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.8.0 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.7.11 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.8.0 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.7.11) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.8.0) 下载：
 
-- **`AstroRead-0.7.11-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.7.11-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.7.11-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.8.0-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.8.0-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.8.0-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -34,10 +34,21 @@
 | Apple ICNS 图标 | TGA 图片 |
 | ![ICNS](docs/screenshots/icns.png) | ![TGA](docs/screenshots/tga.png) |
 
+| CAD 图纸（DXF） | GeoJSON 地图 |
+| --- | --- |
+| ![CAD](docs/screenshots/geo-cad.png) | ![GeoJSON](docs/screenshots/geo-geojson.png) |
+| Shapefile 矢量与属性表 | LAS 点云（按分类着色） |
+| ![Shapefile](docs/screenshots/geo-shapefile.png) | ![LAS](docs/screenshots/geo-las.png) |
+
 ## 功能一览
 
+- **CAD 与地理测绘专业格式（v0.8.0 新增）**：
+  - **CAD 图纸**：DWG（R12–2018+）、DXF（ASCII / 二进制）、DWFx、SXF（SFC / P21 / SFZ / P2Z）、Jw_cad（JWW / JWC）离线预览；按图纸布局展示，支持图层开关、多图纸切换、滚轮缩放与拖动平移；对带离群实体的 DWG 自动裁剪空白视口，大范围地形图自动保证线宽可见。旧版 DWF、加密图纸、三维模型与 DGN 给出明确说明卡
+  - **GIS 矢量数据**：Shapefile（.shp 自动读取同名 .shx 索引、.dbf 属性表、.prj 坐标系与 .cpg 编码）、DBF 独立属性表、SHX 索引、PRJ / QPJ / WKT / CPG 坐标系卡片；KML、KMZ（取 doc.kml）、GPX（航点 / 轨迹 / 路线）、GeoJSON（点 / 线 / 面 / Multi*）、GML
+  - **地图画布**：全离线 Canvas 绘制，自动坐标网格（经纬度 / 米制）、图层开关、要素列表、点击要素高亮与属性查看、底部属性表、拖动平移 / 滚轮缩放 / 双击适应窗口，支持浅色与深色主题
+  - **点云与测绘观测数据**：LAS 点云（1.0–1.4，点格式 0–3 / 6–7，超量自动抽样，高程渐变或分类着色、分类统计与点信息）；CASS 坐标数据 `.dat`（点号, 编码, Y 东坐标, X 北坐标, 高程）、XYZ 与 PTS 坐标点，附点号 / 编码 / 坐标 / 高程属性表；LAZ 给出转 LAS 提示卡
 - **安装更新链路修复（v0.7.10 修复，v0.7.11 为验证版）**：
-  - **v0.7.11 验证版**：功能与 v0.7.10 相同，专门用于实测从 v0.7.10 在应用内「检查更新 → 下载 → 立即安装并重启」升级到 v0.7.11 的完整链路；请先手动安装一次 v0.7.10 安装程序，再在应用内升级到本版
+  - **v0.7.11 验证版**：功能与 v0.7.10 相同，曾用于实测从 v0.7.10 应用内升级到 v0.7.11 的完整链路（v0.8.0 起可直接使用新版本）
   - **修复点击「立即安装并重启」后应用消失、安装程序没启动**：旧版在应用退出前用 `detached` PowerShell 等待进程结束；Windows 上 Electron 主进程属于带 `KILL_ON_JOB_CLOSE` 的 Job Object，主进程退出时会把同一个 Job 里的 PowerShell 一并结束，安装程序根本没机会运行
   - **改由任务计划程序启动独立安装助手**：先为当前用户创建一次性计划任务并运行安装助手，收到助手就绪标记后才退出应用；助手脱离 Electron 的 Job Object，等待旧进程结束后执行 NSIS 静默安装（`/S /D=<当前安装目录>`），成功后自动重新打开星阅，失败则重新打开旧版本，过程写入 `updates/install.log`
   - **启动失败不会让应用消失**：计划任务创建 / 运行失败或助手超时未就绪时，星阅会恢复为已下载状态并提示错误，不会提前退出；「设置 → 更新」同时显示「运行安装程序」兜底按钮
@@ -119,15 +130,17 @@ src/shared/kinds.js     扩展名 → 类型识别（主进程与渲染进程共
 src/renderer/index.html 界面骨架 + UMD 库脚本
 src/renderer/styles.css + extra-langs.css  深/浅双主题样式
 src/renderer/preview.js 各格式渲染器
+src/renderer/geo.js    CAD 图纸与地理测绘格式渲染（DWG/DXF、Shapefile/KML/GPX/GeoJSON/GML、LAS/测绘点）
 src/renderer/app.js     应用状态、列表、主题、灯箱、快捷键
 src/renderer/test.js    仅 OMNI_TEST=1 时运行的自动化验收脚本
 scripts/make_samples.py 生成多格式测试样本（test-files/）
+scripts/make_geo_samples.py 生成 CAD 与地理测绘测试样本（DXF/DWG、GIS、LAS、CASS DAT 等）
 scripts/make_psd.js     用 ag-psd 生成 PSD 样本
 scripts/pack-win.js     打包 Windows 64 位绿色版（@electron/packager + resedit + zip + 内置 7za）
 scripts/installer.nsi   NSIS 安装程序脚本（按用户安装、快捷方式、卸载项）
 scripts/pack-installer.js 用 makensis 把绿色版封装为 Setup.exe（需先运行 pack-win）
 scripts/make-update-manifest.js 生成更新清单（dist、上级目录与 update/AstroRead-update.json 静态 feed）
-scripts/test-updater.js  本地模拟更新服务器：分块续传、切源、暂停恢复、坏源、校验失败、双网络通道与缓存回退集成测试（16 项）
+scripts/test-updater.js  本地模拟更新服务器：分块续传、切源、暂停恢复、坏源、校验失败、双网络通道与缓存回退集成测试（19 项）
 ```
 
 ## 开发与测试
@@ -139,6 +152,7 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electr
 
 # 生成测试样本（需 python3 + python-docx/pptx/openpyxl/reportlab/PIL/pymupdf 等；可选 ffmpeg 生成 MPEG-TS 样本）
 python3 scripts/make_samples.py
+python3 scripts/make_geo_samples.py   # 需 ezdxf、pyshp；DWG 样本取自 LibreDWG test-data
 node scripts/make_psd.js test-files/设计稿.psd
 # 旧版 .doc/.ppt/.xls 样本用 LibreOffice 转换：soffice --headless --convert-to doc ...
 
@@ -173,6 +187,9 @@ Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3）�
 
 - 旧版二进制 `.doc` / `.ppt` / `.wps` / `.et` / `.dps`：只提取文字，不还原版式；`.docx` / `.pptx` 完整渲染（复杂版式失败时回退文字大纲）。
 - OFD：渲染页面中的 `TextObject` 与 `ImageObject`；复杂矢量路径（如部分发票表格线）暂不绘制。加密 PDF 暂不支持输入密码。
+- CAD：使用 MIT 许可的 `ezpzfile-cad` 解析二维图纸；旧版经典 DWF、加密图纸、需要密码的图纸、三维模型与 MicroStation DGN 只显示说明卡；图纸超过 120 MB 不解析；不还原 CAD 的线宽样式表（按屏幕可读性统一最小线宽）；SXF / JWW 等格式由同一 CAD 引擎按支持范围解析。
+- 地理信息：SHP 自动关联同目录同名 .dbf / .prj / .cpg，属性表最多展示前 300 条、要素最多 20,000 个 / 节点 60 万个，超出会提示截断；KML 的样式 / 图标与三维模型不渲染；DEM / 栅格（GeoTIFF 等）不作为 GIS 图层绘制；GML 解析常见要素与点 / 线 / 面几何。
+- 点云 / 测绘：LAS 支持未压缩的点格式 0–3、6–7，超过 30 万点自动等间隔抽样，未读取颜色 / 法线等附加字段；LAZ 暂不解压，会提示先转 .las；CASS `.dat` 按常见「点号,编码,Y(东),X(北),高程」五列解析，其他列顺序作为通用 XYZ 尝试，无法解析时可作为文本打开。
 - 电子书：EPUB / FB2 完整排版；MOBI / AZW3 / DJVU / CBZ / CBR 目前展示文件信息与可提取文字。
 - 压缩包：加密压缩包只提示加密，无法直接预览；`7za` 会将点击的单个条目提取到系统临时目录用于只读预览（应用启动时清空临时缓存），不修改原压缩包；解压后大于 512MB 的 `.tar.gz` 不会展开内部列表；个别嵌套压缩格式（如部分 TAR.GZ 条目）若无法单条提取会提示错误。
 - 交互编辑：仅支持直接保存 TXT / 代码 / Markdown / HTML / PPTX，压缩包内文件、超过 8MB 或被截断的文本文件为只读；PPTX 仅支持文字编辑，不提供版式 / 图片 / 动画编辑；旧版二进制 `.ppt` 只读；Markdown 从所见即所得切回源码或保存时会进行规范化（列表空格、空行等可能略作整理）；HTML 预览在沙箱 iframe 中运行，不能访问应用本身与本地文件系统。
