@@ -348,6 +348,23 @@
       const base = metric();
       log('LAYOUT_BASE ' + JSON.stringify(base));
       check('base-all-visible', base.rail.vis && base.browser.vis && base.preview.vis && base.rail.w === 68 && base.browser.w === 412 && base.preview.w === 952);
+      const styleSig = function (el) {
+        const s = getComputedStyle(el);
+        return [s.height, s.width, s.paddingLeft, s.paddingRight, s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.borderRadius, s.backgroundColor, s.color, s.fontSize, s.fontWeight, s.gap].join('|');
+      };
+      const iconHref = function (sel) {
+        const u = document.querySelector(sel + ' use');
+        return u ? (u.getAttribute('href') || u.getAttribute('xlink:href') || '') : '';
+      };
+      const cBrowser = document.querySelector('#btnCollapseBrowser');
+      const cPreview = document.querySelector('#btnCollapsePreview');
+      check('collapse-buttons-unified-style', styleSig(cBrowser) === styleSig(cPreview));
+      check('collapse-buttons-unified-content', iconHref('#btnCollapseBrowser') === '#i-collapse' && iconHref('#btnCollapsePreview') === '#i-collapse' && iconHref('#btnCollapseRail') === '#i-collapse' && cBrowser.querySelector('.btn-label').textContent.trim() === '收起' && cPreview.querySelector('.btn-label').textContent.trim() === '收起');
+      const stripSig = function (sel) {
+        const el = document.querySelector(sel), s = getComputedStyle(el);
+        return [s.width, s.borderRadius, s.backgroundColor, s.borderTopColor, iconHref(sel)].join('|');
+      };
+      check('reopen-strips-unified', stripSig('#railReopen') === stripSig('#browserReopen') && stripSig('#browserReopen') === stripSig('#previewReopen') && iconHref('#railReopen') === '#i-expand');
       await shot('l00-layout-base');
 
       // 导航轨：向左拖到底自动收起，不卡在最小宽度
