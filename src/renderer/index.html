@@ -86,8 +86,8 @@
             <img src="../../assets/icon-64.png" alt="">
           </div>
           <div class="rail-name">星阅</div>
-          <button id="btnCollapseRail" type="button" class="rail-collapse" title="折叠导航栏" aria-label="折叠导航栏">
-            <svg class="ic"><use href="#i-back"/></svg>
+          <button id="btnCollapseRail" type="button" class="rail-collapse" title="收起导航栏" aria-label="折叠导航栏">
+            <svg class="ic"><use href="#i-back"/></svg><span class="rail-collapse-txt">收起</span>
           </button>
         </div>
         <div class="rail-sep"></div>
@@ -107,8 +107,8 @@
         </button>
         <div class="rail-status" data-tip="本地模式 · 文件不会离开电脑"><i></i><span class="rail-label">本地模式</span></div>
       </aside>
-      <button id="railReopen" type="button" class="collapsed-strip rail-strip hidden" title="展开导航栏" aria-label="展开导航栏">
-        <svg class="ic"><use href="#i-fwd"/></svg><span class="cs-label">导航</span>
+      <button id="railReopen" type="button" class="collapsed-strip rail-strip hidden" title="展开导航栏（点击展开，或向右拖动调宽）" aria-label="展开导航栏">
+        <svg class="ic"><use href="#i-fwd"/></svg><span class="cs-label">展开导航</span>
       </button>
 
       <!-- 文件浏览 -->
@@ -130,7 +130,7 @@
                 </div>
               </div>
               <button id="btnRefresh" class="icon-btn" title="刷新 (F5)"><svg class="ic"><use href="#i-refresh"/></svg></button>
-              <button id="btnCollapseBrowser" type="button" class="icon-btn" title="折叠文件列表" aria-label="折叠文件列表"><svg class="ic"><use href="#i-panel-left"/></svg></button>
+              <button id="btnCollapseBrowser" type="button" class="icon-btn with-label" title="收起文件列表（也可把分隔条向左拖到底）" aria-label="折叠文件列表"><svg class="ic"><use href="#i-panel-left"/></svg><span class="btn-label">收起</span></button>
             </div>
           </div>
           <div id="navBar">
@@ -172,8 +172,8 @@
           <span id="footSel"></span>
         </footer>
       </section>
-      <button id="browserReopen" type="button" class="collapsed-strip hidden" title="展开文件列表" aria-label="展开文件列表">
-        <svg class="ic"><use href="#i-folder"/></svg><span class="cs-label">文件列表</span>
+      <button id="browserReopen" type="button" class="collapsed-strip hidden" title="展开文件列表（点击展开，或向右拖动调宽）" aria-label="展开文件列表">
+        <svg class="ic"><use href="#i-folder"/></svg><span class="cs-label">展开列表</span>
       </button>
 
       <!-- 预览 -->
@@ -196,7 +196,7 @@
             <button id="pvLocate" class="icon-btn" title="在文件夹中显示"><svg class="ic"><use href="#i-folder-open"/></svg></button>
             <button id="pvOpenExt" class="btn ghost sm" title="用系统默认程序打开（不会改变当前预览）"><svg class="ic"><use href="#i-external"/></svg><span>外部打开</span></button>
             <div class="vsep"></div>
-            <button id="btnCollapsePreview" type="button" class="icon-btn" title="折叠预览面板" aria-label="折叠预览面板"><svg class="ic"><use href="#i-panel-right"/></svg></button>
+            <button id="btnCollapsePreview" type="button" class="icon-btn with-label" title="收起预览面板（也可把右侧分隔条向右拖到底）" aria-label="折叠预览面板"><svg class="ic"><use href="#i-panel-right"/></svg><span class="btn-label">收起</span></button>
           </div>
         </div>
         <div id="pvBody"></div>
@@ -206,11 +206,12 @@
           <span>支持文档、表格、演示、PDF、电子书、OFD、图片、HEIC、Live Photo、动态照片、RAW、压缩包、音视频等 300+ 种格式</span>
         </div>
       </main>
-      <button id="previewReopen" type="button" class="collapsed-strip hidden" title="展开预览面板" aria-label="展开预览面板">
-        <svg class="ic"><use href="#i-panel-right"/></svg><span class="cs-label">预览</span>
+      <button id="previewReopen" type="button" class="collapsed-strip hidden" title="展开预览面板（点击展开，或向左拖动调宽）" aria-label="展开预览面板">
+        <svg class="ic"><use href="#i-panel-right"/></svg><span class="cs-label">展开预览</span>
       </button>
-      <div id="splitRail" class="splitter" role="separator" aria-orientation="vertical" aria-label="调节导航栏宽度" aria-valuemin="64" aria-valuemax="208" tabindex="0" title="拖动调节导航栏宽度，双击恢复默认"></div>
-      <div id="splitBrowser" class="splitter" role="separator" aria-orientation="vertical" aria-label="调节文件列表宽度" aria-valuemin="320" aria-valuemax="760" tabindex="0" title="拖动调节文件列表宽度，双击恢复默认"></div>
+      <div id="splitRail" class="splitter" role="separator" aria-orientation="vertical" aria-label="调节导航栏宽度" aria-valuemin="65" aria-valuemax="208" tabindex="0" title="拖动调节导航栏宽度，拖到最左自动收起，双击恢复默认"></div>
+      <div id="splitBrowser" class="splitter" role="separator" aria-orientation="vertical" aria-label="调节文件列表宽度" aria-valuemin="201" aria-valuemax="760" tabindex="0" title="拖动调节文件列表宽度；向左拖到底收起文件列表，向右拖到底收起预览，双击恢复默认"></div>
+      <div id="layoutHint" class="layout-hint hidden" role="status" aria-live="polite"></div>
     </div>
 
     <!-- 首页 -->

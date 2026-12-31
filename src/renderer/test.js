@@ -296,16 +296,17 @@
     document.querySelector('#updClose').click();
     await wait(200);
 
-    // 8c. 三栏折叠与无级缩放
+    // 8c. 三栏折叠、拖到底自动收起、展开条拖出与无级缩放
     await OmniUI.navigate(dir);
     await OmniUI.openFileInFolder(dir + '/说明.md');
     await wait(800);
     {
       const box = function (sel) {
         const el = document.querySelector(sel); const r = el ? el.getBoundingClientRect() : null;
-        return r ? { w: Math.round(r.width), vis: !el.classList.contains('hidden') && r.width > 0 } : null;
+        return r ? { w: Math.round(r.width), vis: !!el && !el.classList.contains('hidden') && r.width > 0 } : null;
       };
       const metric = function () {
+        const hint = document.querySelector('#layoutHint');
         return {
           layout: OmniUI.getLayout(),
           shellW: Math.round(document.querySelector('#shell').getBoundingClientRect().width),
@@ -313,58 +314,140 @@
           browser: box('#browser'), browserStrip: box('#browserReopen'),
           preview: box('#preview'), previewStrip: box('#previewReopen'),
           railWide: document.querySelector('#sidebar').classList.contains('rail-wide'),
-          splitRail: box('#splitRail'), splitBrowser: box('#splitBrowser')
+          splitRail: box('#splitRail'), splitBrowser: box('#splitBrowser'),
+          hintVis: !!hint && !hint.classList.contains('hidden'), hintText: hint ? hint.textContent : '',
+          will: (document.body.className.match(/will-hide-(rail|browser|preview)/) || [''])[0]
         };
       };
-      log('LAYOUT_BASE ' + JSON.stringify(metric()));
+      const layoutFails = [];
+      const check = function (name, cond) {
+        if (!cond) layoutFails.push(name);
+        log('LAYOUT_CHECK ' + name + ' ' + (cond ? 'ok' : 'FAIL'));
+      };
+      const dragSplit = async function (sel, fromX, toX, shotName) {
+        const sp = document.querySelector(sel);
+        sp.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: fromX, pointerId: 7, button: 0, pointerType: 'mouse' }));
+        sp.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: toX, pointerId: 7, pointerType: 'mouse' }));
+        await wait(120);
+        const mid = metric();
+        if (shotName) await shot(shotName);
+        sp.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: toX, pointerId: 7, pointerType: 'mouse' }));
+        await wait(240);
+        return mid;
+      };
+      const dragStrip = async function (sel, fromX, toX, shotName) {
+        const el = document.querySelector(sel);
+        el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: fromX, pointerId: 9, button: 0, pointerType: 'mouse' }));
+        document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: toX, pointerId: 9, pointerType: 'mouse' }));
+        await wait(120);
+        if (shotName) await shot(shotName);
+        document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: toX, pointerId: 9, pointerType: 'mouse' }));
+        await wait(260);
+      };
+
+      const base = metric();
+      log('LAYOUT_BASE ' + JSON.stringify(base));
+      check('base-all-visible', base.rail.vis && base.browser.vis && base.preview.vis && base.rail.w === 68 && base.browser.w === 412 && base.preview.w === 952);
       await shot('l00-layout-base');
 
-      document.querySelector('#btnCollapseRail').click(); await wait(250);
-      log('LAYOUT_RAIL_COLLAPSED ' + JSON.stringify(metric()));
+      // 导航轨：向左拖到底自动收起，不卡在最小宽度
+      await dragSplit('#splitRail', 300, 220, 'l01a-rail-drag-hint');
+      log('LAYOUT_DRAG_RAIL_COLLAPSED ' + JSON.stringify(metric()));
+      check('rail-drag-collapse', OmniUI.getLayout().railCollapsed === true && metric().railStrip.vis && metric().railStrip.w === 46);
+      check('rail-drag-hint-cleared', metric().hintVis === false && metric().will === '');
       await shot('l01-rail-collapsed');
-      document.querySelector('#railReopen').click(); await wait(250);
+      document.querySelector('#railReopen').click(); await wait(260);
+      check('rail-reopen-restores', OmniUI.getLayout().railCollapsed === false && OmniUI.getLayout().railW === 68);
 
-      document.querySelector('#btnCollapseBrowser').click(); await wait(250);
-      log('LAYOUT_BROWSER_COLLAPSED ' + JSON.stringify(metric()));
+      // 文件列表：向左拖到底自动收起
+      const midBrowser = await dragSplit('#splitBrowser', 500, 250, 'l02a-browser-drag-hint');
+      log('LAYOUT_DRAG_BROWSER_MID ' + JSON.stringify(midBrowser));
+      log('LAYOUT_DRAG_BROWSER_COLLAPSED ' + JSON.stringify(metric()));
+      check('browser-drag-hint', midBrowser.hintVis === true && midBrowser.will === 'will-hide-browser' && /隐藏文件列表/.test(midBrowser.hintText));
+      check('browser-drag-collapse', OmniUI.getLayout().browserCollapsed === true && metric().browserStrip.vis && metric().browserStrip.w === 46);
       await shot('l02-browser-collapsed');
-      document.querySelector('#browserReopen').click(); await wait(250);
+      document.querySelector('#browserReopen').click(); await wait(260);
+      check('browser-reopen-restores', OmniUI.getLayout().browserCollapsed === false && OmniUI.getLayout().browserW === 412);
 
-      document.querySelector('#btnCollapsePreview').click(); await wait(250);
+      // 文件列表右侧分隔条向右拖到底：预览缩到阈值以下自动收起
+      const midPreview = await dragSplit('#splitBrowser', 500, 1500, 'l03a-preview-drag-hint');
+      log('LAYOUT_DRAG_PREVIEW_MID ' + JSON.stringify(midPreview));
       log('LAYOUT_PREVIEW_COLLAPSED ' + JSON.stringify(metric()));
+      check('preview-drag-hint', midPreview.hintVis === true && midPreview.will === 'will-hide-preview' && /隐藏预览/.test(midPreview.hintText));
+      check('preview-drag-collapse', OmniUI.getLayout().previewCollapsed === true && metric().previewStrip.vis && metric().previewStrip.w === 46);
       await shot('l03-preview-collapsed');
-      document.querySelector('#previewReopen').click(); await wait(250);
+      document.querySelector('#previewReopen').click(); await wait(300);
+      check('preview-reopen-restores', OmniUI.getLayout().previewCollapsed === false && metric().preview.vis && OmniUI.getLayout().browserW === 412);
 
-      OmniUI.setPanelWidth('rail', 170, { persist: false }); await wait(250);
-      log('LAYOUT_RAIL_WIDE ' + JSON.stringify(metric()));
+      // 从右侧隐藏条向左拖出：预览跟着连续展开
+      document.querySelector('#btnCollapsePreview').click(); await wait(240);
+      await dragStrip('#previewReopen', 1400, 1120, 'l03b-preview-expanded-by-drag');
+      const previewDragged = metric();
+      log('LAYOUT_PREVIEW_EXPAND_DRAG ' + JSON.stringify(previewDragged));
+      check('preview-strip-drag', previewDragged.layout.previewCollapsed === false && previewDragged.preview.vis && previewDragged.preview.w === 326 && previewDragged.layout.browserW === 1038);
+      OmniUI.resetPanelWidth('browser'); await wait(260);
+      check('browser-reset-after-preview-drag', OmniUI.getLayout().browserW === 412 && metric().preview.w === 952);
+
+      // 从文件列表隐藏条向右拖出
+      document.querySelector('#btnCollapseBrowser').click(); await wait(240);
+      await dragStrip('#browserReopen', 200, 420, 'l03c-browser-expanded-by-drag');
+      const browserDragged = metric();
+      log('LAYOUT_BROWSER_EXPAND_DRAG ' + JSON.stringify(browserDragged));
+      check('browser-strip-drag', browserDragged.layout.browserCollapsed === false && browserDragged.browser.vis && browserDragged.layout.browserW >= 201 && browserDragged.layout.browserW < 412);
+      OmniUI.resetPanelWidth('browser'); await wait(260);
+
+      // 从导航隐藏条向右拖出：拖宽后自动进入文字导航
+      document.querySelector('#btnCollapseRail').click(); await wait(240);
+      await dragStrip('#railReopen', 200, 310, 'l04-rail-wide');
+      const railDragged = metric();
+      log('LAYOUT_RAIL_EXPAND_DRAG ' + JSON.stringify(railDragged));
+      check('rail-strip-drag', railDragged.layout.railCollapsed === false && railDragged.layout.railW > 68 && railDragged.railWide === true);
       await shot('l04-rail-wide');
-      OmniUI.setPanelWidth('browser', 560, { persist: false }); await wait(250);
+      OmniUI.resetPanelWidth('rail'); await wait(260);
+
+      OmniUI.setPanelWidth('rail', 170, { persist: false }); await wait(240);
+      log('LAYOUT_RAIL_WIDE ' + JSON.stringify(metric()));
+      OmniUI.setPanelWidth('browser', 560, { persist: false }); await wait(240);
       log('LAYOUT_RESIZED ' + JSON.stringify(metric()));
       await shot('l05-resized');
+      OmniUI.resetPanelWidth('rail'); OmniUI.resetPanelWidth('browser'); await wait(260);
 
-      OmniUI.resetPanelWidth('rail'); OmniUI.resetPanelWidth('browser'); await wait(250);
+      // 普通拖动：412 -> 472
       const sp = document.querySelector('#splitBrowser');
       const b0 = Math.round(document.querySelector('#browser').getBoundingClientRect().width);
       sp.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 500, pointerId: 7, button: 0, pointerType: 'mouse' }));
       sp.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 560, pointerId: 7, pointerType: 'mouse' }));
       sp.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 560, pointerId: 7, pointerType: 'mouse' }));
-      await wait(250);
+      await wait(240);
       log('LAYOUT_DRAG ' + JSON.stringify({ before: b0, after: Math.round(document.querySelector('#browser').getBoundingClientRect().width), layout: OmniUI.getLayout() }));
+      check('normal-drag', Math.round(document.querySelector('#browser').getBoundingClientRect().width) === 472);
+
+      // 接口设置到阈值以下也会收起，不再卡在 320
+      OmniUI.setPanelWidth('browser', 120, { persist: false }); await wait(240);
+      check('api-under-threshold-collapses', OmniUI.getLayout().browserCollapsed === true);
+      document.querySelector('#browserReopen').click(); await wait(240);
+      OmniUI.resetPanelWidth('browser'); await wait(240);
 
       OmniUI.setPanelCollapsed('browser', true); await wait(200);
       OmniUI.setPanelCollapsed('preview', true); await wait(200);
       log('LAYOUT_MUTUAL ' + JSON.stringify(metric()));
+      check('mutual-exclusion', OmniUI.getLayout().previewCollapsed === true && OmniUI.getLayout().browserCollapsed === false);
       OmniUI.setPanelCollapsed('preview', false); await wait(200);
 
       omni.test.resize(1120, 700); await wait(700);
       OmniUI.setPanelWidth('rail', 208, { persist: false });
       OmniUI.setPanelWidth('browser', 760, { persist: false }); await wait(300);
-      log('LAYOUT_SMALL_CLAMP ' + JSON.stringify(metric()));
+      const small = metric();
+      log('LAYOUT_SMALL_CLAMP ' + JSON.stringify(small));
+      check('small-no-overflow', small.preview.w >= 241 && small.browser.vis && document.querySelector('#shell').scrollWidth <= document.querySelector('#shell').clientWidth + 1);
       await shot('l06-small-resized');
-      OmniUI.resetPanelWidth('rail'); OmniUI.resetPanelWidth('browser'); await wait(250);
+      OmniUI.resetPanelWidth('rail'); OmniUI.resetPanelWidth('browser'); await wait(260);
       omni.test.resize(1480, 940); await wait(500);
-      OmniUI.setPanelCollapsed('browser', false); OmniUI.setPanelCollapsed('preview', false);
-      await wait(250);
+      OmniUI.setPanelCollapsed('browser', false); OmniUI.setPanelCollapsed('preview', false); await wait(260);
       log('LAYOUT_RESTORED ' + JSON.stringify(metric()));
+      check('restored-default', OmniUI.getLayout().railW === 68 && OmniUI.getLayout().browserW === 412 && metric().preview.w === 952 && metric().rail.vis && metric().browser.vis && metric().preview.vis);
+      log('LAYOUT_FAILED ' + JSON.stringify(layoutFails));
+      results.push({ name: '三栏布局专项', ok: layoutFails.length === 0 });
     }
 
     // 9. 汇总行

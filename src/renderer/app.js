@@ -40,22 +40,31 @@
   }
   function persist(patch) { Object.assign(A.store || (A.store = {}), patch); try { omni.setStore(patch); } catch (e) {} }
 
-  /* ------------------------- 三栏布局：折叠与无级缩放 ------------------------- */
+  /* ------------------------- 三栏布局：折叠、展开与无级缩放 ------------------------- */
   const LAYOUT = {
-    railMin: 64, railMax: 208, railWide: 136, railDefault: 68,
-    browserMin: 320, browserMax: 760, browserDefault: 412,
-    previewMin: 360, stripW: 36, gap: 10, splitterW: 12
+    version: 2,
+    railCollapseAt: 64, railMax: 208, railWide: 136, railDefault: 68,
+    browserCollapseAt: 200, browserDefault: 412,
+    previewCollapseAt: 240,
+    stripW: 46, gap: 10, splitterW: 12
   };
-  A.layout = { railW: LAYOUT.railDefault, browserW: LAYOUT.browserDefault, railCollapsed: false, browserCollapsed: false, previewCollapsed: false };
+  A.layout = { version: LAYOUT.version, railW: LAYOUT.railDefault, browserW: LAYOUT.browserDefault, railCollapsed: false, browserCollapsed: false, previewCollapsed: false };
   let layoutSyncRaf = 0;
   let layoutDrag = null;
+  let reopenDrag = null;
+  let suppressReopenClick = null;
 
   function loadLayout(raw) {
     const r = (raw && typeof raw === 'object') ? raw : {};
     const num = function (v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; };
+    const legacy = !(Number(r.version) >= LAYOUT.version);
+    let bw = num(r.browserW, LAYOUT.browserDefault);
+    // v0.7.6 的“最小宽度 320”存档（例如浏览器被卡在 320px）升级后恢复为舒适的默认宽度
+    if (legacy && Math.abs(bw - 320) <= 1) bw = LAYOUT.browserDefault;
     A.layout = {
-      railW: clamp(num(r.railW, LAYOUT.railDefault), LAYOUT.railMin, LAYOUT.railMax),
-      browserW: clamp(num(r.browserW, LAYOUT.browserDefault), LAYOUT.browserMin, LAYOUT.browserMax),
+      version: LAYOUT.version,
+      railW: clamp(num(r.railW, LAYOUT.railDefault), LAYOUT.railCollapseAt + 1, LAYOUT.railMax),
+      browserW: clamp(bw, LAYOUT.browserCollapseAt + 1, 4096),
       railCollapsed: r.railCollapsed === true,
       browserCollapsed: r.browserCollapsed === true,
       previewCollapsed: r.previewCollapsed === true
@@ -68,18 +77,19 @@
     return Math.max(0, shell.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0));
   }
   function railSlotWidth() { return A.layout.railCollapsed ? LAYOUT.stripW : A.layout.railW; }
+  function splitAvailWidth() { return Math.max(0, shellInnerWidth() - railSlotWidth() - 2 * LAYOUT.gap); }
   function maxBrowserWidth() {
-    const avail = shellInnerWidth() - railSlotWidth() - 2 * LAYOUT.gap - LAYOUT.previewMin;
-    return Math.max(LAYOUT.browserMin, Math.min(LAYOUT.browserMax, Math.floor(avail)));
+    const avail = splitAvailWidth();
+    return Math.max(LAYOUT.browserCollapseAt + 1, Math.floor(avail - (LAYOUT.previewCollapseAt + 1)));
   }
   function maxRailWidth() {
     const l = A.layout;
     let requiredAfter;
-    if (l.previewCollapsed) requiredAfter = LAYOUT.browserMin + LAYOUT.gap + LAYOUT.stripW;
-    else if (l.browserCollapsed) requiredAfter = LAYOUT.stripW + LAYOUT.gap + LAYOUT.previewMin;
-    else requiredAfter = l.browserW + LAYOUT.gap + LAYOUT.previewMin;
+    if (l.previewCollapsed) requiredAfter = (LAYOUT.browserCollapseAt + 1) + LAYOUT.gap + LAYOUT.stripW;
+    else if (l.browserCollapsed) requiredAfter = LAYOUT.stripW + LAYOUT.gap + (LAYOUT.previewCollapseAt + 1);
+    else requiredAfter = l.browserW + LAYOUT.gap + (LAYOUT.previewCollapseAt + 1);
     const avail = shellInnerWidth() - requiredAfter - LAYOUT.gap;
-    return Math.max(LAYOUT.railMin, Math.min(LAYOUT.railMax, Math.floor(avail)));
+    return Math.max(LAYOUT.railCollapseAt + 1, Math.min(LAYOUT.railMax, Math.floor(avail)));
   }
   function syncSplitters() {
     const shell = $('#shell'); if (!shell) return;
@@ -96,10 +106,17 @@
     opts = opts || {};
     const l = A.layout, shell = $('#shell'); if (!shell) return;
     if (l.browserCollapsed && l.previewCollapsed) l.browserCollapsed = false;
-    l.railW = Math.round(clamp(l.railW, LAYOUT.railMin, LAYOUT.railMax));
-    l.browserW = Math.round(clamp(l.browserW, LAYOUT.browserMin, LAYOUT.browserMax));
-    if (!l.previewCollapsed) l.browserW = Math.min(l.browserW, maxBrowserWidth());
-    if (!l.railCollapsed) l.railW = Math.min(l.railW, maxRailWidth());
+    const dragging = opts.dragging === true;
+    if (!dragging) {
+      l.version = LAYOUT.version;
+      l.railW = Math.round(clamp(l.railW, LAYOUT.railCollapseAt + 1, LAYOUT.railMax));
+      l.browserW = Math.round(clamp(l.browserW, LAYOUT.browserCollapseAt + 1, 4096));
+      if (!l.previewCollapsed) l.browserW = Math.min(l.browserW, maxBrowserWidth());
+      if (!l.railCollapsed) l.railW = Math.min(l.railW, maxRailWidth());
+    } else {
+      l.railW = Math.max(0, Math.round(l.railW));
+      l.browserW = Math.max(0, Math.round(l.browserW));
+    }
     const root = document.documentElement;
     root.style.setProperty('--rail-w', (l.railCollapsed ? LAYOUT.stripW : l.railW) + 'px');
     root.style.setProperty('--browser-w', l.browserW + 'px');
@@ -120,8 +137,8 @@
     const syncBtn = function (id, expanded, panel) {
       const b = $(id); if (!b) return;
       b.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-      b.title = expanded ? '折叠' + panel : '展开' + panel;
-      b.setAttribute('aria-label', expanded ? '折叠' + panel : '展开' + panel);
+      b.title = expanded ? '收起' + panel : '展开' + panel;
+      b.setAttribute('aria-label', expanded ? '收起' + panel : '展开' + panel);
     };
     syncBtn('#btnCollapseRail', !l.railCollapsed, '导航栏');
     syncBtn('#btnCollapseBrowser', !l.browserCollapsed, '文件列表');
@@ -129,23 +146,49 @@
     const spRail = $('#splitRail'), spBrowser = $('#splitBrowser');
     spRail.classList.toggle('hidden', l.railCollapsed);
     spBrowser.classList.toggle('hidden', l.browserCollapsed || l.previewCollapsed);
+    spRail.setAttribute('aria-valuemin', String(LAYOUT.railCollapseAt + 1));
     spRail.setAttribute('aria-valuenow', String(l.railW));
-    spRail.setAttribute('aria-valuemax', String(LAYOUT.railMax));
+    spRail.setAttribute('aria-valuemax', String(maxRailWidth()));
+    spBrowser.setAttribute('aria-valuemin', String(LAYOUT.browserCollapseAt + 1));
     spBrowser.setAttribute('aria-valuenow', String(l.browserW));
     spBrowser.setAttribute('aria-valuemax', String(maxBrowserWidth()));
+    const will = (layoutDrag && layoutDrag.kind === 'split' && layoutDrag.willCollapse) || '';
+    document.body.classList.toggle('will-hide-rail', will === 'rail');
+    document.body.classList.toggle('will-hide-browser', will === 'browser');
+    document.body.classList.toggle('will-hide-preview', will === 'preview');
+    const hint = $('#layoutHint');
+    if (hint) {
+      if (will) {
+        hint.textContent = will === 'rail' ? '松开即可隐藏导航栏' : will === 'browser' ? '松开即可隐藏文件列表' : '松开即可隐藏预览';
+        hint.classList.remove('hidden');
+      } else hint.classList.add('hidden');
+    }
     syncSplitters();
     if (opts.persist) persist({ layout: Object.assign({}, l) });
   }
   function scheduleLayoutSync() {
     if (layoutSyncRaf) return;
-    layoutSyncRaf = requestAnimationFrame(function () { layoutSyncRaf = 0; applyLayout(); });
+    layoutSyncRaf = requestAnimationFrame(function () {
+      layoutSyncRaf = 0;
+      if (layoutDrag && layoutDrag.kind === 'split') return;
+      applyLayout({ dragging: !!(reopenDrag && reopenDrag.activated) });
+    });
   }
   function setPanelWidth(panel, width, opts) {
     opts = opts || {};
-    if (panel === 'rail') A.layout.railW = clamp(width, LAYOUT.railMin, maxRailWidth());
-    else if (panel === 'browser') {
+    if (panel === 'rail') {
+      if (width <= LAYOUT.railCollapseAt) {
+        if (!A.layout.railCollapsed) setPanelCollapsed('rail', true, { persist: opts.persist !== false });
+        return;
+      }
+      A.layout.railW = clamp(width, LAYOUT.railCollapseAt + 1, maxRailWidth());
+    } else if (panel === 'browser') {
       if (A.layout.browserCollapsed || A.layout.previewCollapsed) return;
-      A.layout.browserW = clamp(width, LAYOUT.browserMin, maxBrowserWidth());
+      if (width <= LAYOUT.browserCollapseAt) {
+        setPanelCollapsed('browser', true, { persist: opts.persist !== false });
+        return;
+      }
+      A.layout.browserW = clamp(width, LAYOUT.browserCollapseAt + 1, maxBrowserWidth());
     } else return;
     applyLayout({ persist: !!opts.persist });
   }
@@ -153,18 +196,27 @@
     setPanelWidth(panel, panel === 'rail' ? LAYOUT.railDefault : LAYOUT.browserDefault, { persist: true });
     toastApp(panel === 'rail' ? '导航栏宽度已恢复默认' : '文件列表宽度已恢复默认');
   }
+  function collapseNotice(panel) {
+    if (panel === 'rail') toastApp('导航栏已收起 · 点左侧「展开导航」或往右拖可展开');
+    else if (panel === 'browser') toastApp('文件列表已收起 · 点「展开列表」或往右拖可展开');
+    else toastApp('预览已收起 · 点右侧「展开预览」或往左拖可展开');
+  }
   function setPanelCollapsed(panel, collapsed, opts) {
     opts = opts || {};
     const l = A.layout, next = !!collapsed;
-    if (panel === 'rail') l.railCollapsed = next;
+    let was = false;
+    if (panel === 'rail') { was = l.railCollapsed; l.railCollapsed = next; }
     else if (panel === 'browser') {
+      was = l.browserCollapsed;
       l.browserCollapsed = next;
       if (next && l.previewCollapsed) l.previewCollapsed = false;
     } else if (panel === 'preview') {
+      was = l.previewCollapsed;
       l.previewCollapsed = next;
       if (next && l.browserCollapsed) l.browserCollapsed = false;
     } else return;
     applyLayout({ persist: opts.persist !== false });
+    if (next && !was && opts.notice !== false) collapseNotice(panel);
     if (opts.focus) {
       let target = null;
       if (panel === 'rail') target = next ? $('#railReopen') : $('#btnCollapseRail');
@@ -180,7 +232,24 @@
     d.handle.classList.remove('dragging');
     document.body.classList.remove('col-resizing');
     try { d.handle.releasePointerCapture(d.pointerId); } catch (e) {}
-    applyLayout({ persist: true });
+    if (d.willCollapse === 'rail') {
+      A.layout.railW = clamp(d.startW, LAYOUT.railCollapseAt + 1, LAYOUT.railMax);
+      setPanelCollapsed('rail', true);
+    } else if (d.willCollapse === 'browser') {
+      A.layout.browserW = clamp(d.startW, LAYOUT.browserCollapseAt + 1, Math.max(LAYOUT.browserCollapseAt + 1, maxBrowserWidth()));
+      setPanelCollapsed('browser', true);
+    } else if (d.willCollapse === 'preview') {
+      A.layout.browserW = Math.max(LAYOUT.browserCollapseAt + 1, Math.round(d.startW));
+      setPanelCollapsed('preview', true);
+    } else if (d.panel === 'rail') {
+      A.layout.railW = clamp(A.layout.railW, LAYOUT.railCollapseAt + 1, maxRailWidth());
+      applyLayout({ persist: true });
+    } else {
+      A.layout.browserW = clamp(A.layout.browserW, LAYOUT.browserCollapseAt + 1, maxBrowserWidth());
+      applyLayout({ persist: true });
+    }
+    document.body.classList.remove('will-hide-rail', 'will-hide-browser', 'will-hide-preview');
+    const hint = $('#layoutHint'); if (hint) hint.classList.add('hidden');
   }
   function bindLayoutSplitters() {
     [['#splitRail', 'rail'], ['#splitBrowser', 'browser']].forEach(function (pair) {
@@ -191,26 +260,38 @@
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
         layoutDrag = {
-          handle: el, panel: panel, pointerId: e.pointerId, startX: e.clientX,
-          startW: panel === 'rail' ? A.layout.railW : A.layout.browserW
+          kind: 'split', handle: el, panel: panel, pointerId: e.pointerId, startX: e.clientX,
+          startW: panel === 'rail' ? A.layout.railW : A.layout.browserW, willCollapse: ''
         };
         el.classList.add('dragging'); document.body.classList.add('col-resizing');
         try { el.setPointerCapture(e.pointerId); } catch (err) {}
         try { el.focus({ preventScroll: true }); } catch (err) {}
       });
       el.addEventListener('pointermove', function (e) {
-        if (!layoutDrag || layoutDrag.handle !== el || layoutDrag.pointerId !== e.pointerId) return;
+        if (!layoutDrag || layoutDrag.kind !== 'split' || layoutDrag.handle !== el || layoutDrag.pointerId !== e.pointerId) return;
         const dx = e.clientX - layoutDrag.startX;
-        setPanelWidth(layoutDrag.panel, layoutDrag.startW + dx);
+        if (layoutDrag.panel === 'rail') {
+          const raw = clamp(layoutDrag.startW + dx, 0, maxRailWidth());
+          A.layout.railW = raw;
+          layoutDrag.willCollapse = raw <= LAYOUT.railCollapseAt ? 'rail' : '';
+          applyLayout({ dragging: true });
+        } else {
+          const avail = splitAvailWidth();
+          const raw = clamp(layoutDrag.startW + dx, 0, avail);
+          A.layout.browserW = raw;
+          const previewW = avail - raw;
+          layoutDrag.willCollapse = raw <= LAYOUT.browserCollapseAt ? 'browser' : (previewW <= LAYOUT.previewCollapseAt ? 'preview' : '');
+          applyLayout({ dragging: true });
+        }
       });
       const end = function (e) {
-        if (!layoutDrag || layoutDrag.handle !== el) return;
+        if (!layoutDrag || layoutDrag.kind !== 'split' || layoutDrag.handle !== el) return;
         if (e && e.pointerId != null && e.pointerId !== layoutDrag.pointerId) return;
         finishLayoutDrag();
       };
       el.addEventListener('pointerup', end);
       el.addEventListener('pointercancel', end);
-      el.addEventListener('lostpointercapture', function () { if (layoutDrag && layoutDrag.handle === el) finishLayoutDrag(); });
+      el.addEventListener('lostpointercapture', function () { if (layoutDrag && layoutDrag.kind === 'split' && layoutDrag.handle === el) finishLayoutDrag(); });
       el.addEventListener('dblclick', function (e) { e.preventDefault(); resetPanelWidth(panel); });
       el.addEventListener('keydown', function (e) {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -221,6 +302,66 @@
         setPanelWidth(panel, cur + delta, { persist: true });
       });
     });
+  }
+  function expandFromStrip(panel, progress) {
+    if (panel === 'rail') {
+      A.layout.railCollapsed = false;
+      A.layout.railW = clamp(LAYOUT.stripW + progress, LAYOUT.railCollapseAt + 1, maxRailWidth());
+    } else if (panel === 'browser') {
+      A.layout.browserCollapsed = false;
+      if (A.layout.previewCollapsed) A.layout.previewCollapsed = false;
+      A.layout.browserW = clamp(LAYOUT.stripW + progress, LAYOUT.browserCollapseAt + 1, maxBrowserWidth());
+    } else {
+      const avail = splitAvailWidth();
+      const maxPw = Math.max(LAYOUT.previewCollapseAt + 1, avail - (LAYOUT.browserCollapseAt + 1));
+      const pw = clamp(LAYOUT.stripW + progress, LAYOUT.previewCollapseAt + 1, maxPw);
+      A.layout.previewCollapsed = false;
+      if (A.layout.browserCollapsed) A.layout.browserCollapsed = false;
+      A.layout.browserW = Math.max(LAYOUT.browserCollapseAt + 1, avail - pw);
+    }
+    applyLayout({ dragging: true });
+  }
+  function onReopenMove(e) {
+    if (!reopenDrag || e.pointerId !== reopenDrag.pointerId) return;
+    const progress = (e.clientX - reopenDrag.startX) * reopenDrag.dir;
+    if (!reopenDrag.activated) {
+      if (progress < 10) return;
+      reopenDrag.activated = true;
+      document.body.classList.add('col-resizing');
+    }
+    expandFromStrip(reopenDrag.panel, progress);
+  }
+  function onReopenEnd(e) {
+    if (!reopenDrag || (e && e.pointerId != null && e.pointerId !== reopenDrag.pointerId)) return;
+    const d = reopenDrag; reopenDrag = null;
+    document.removeEventListener('pointermove', onReopenMove);
+    document.removeEventListener('pointerup', onReopenEnd);
+    document.removeEventListener('pointercancel', onReopenEnd);
+    try { d.el.releasePointerCapture(d.pointerId); } catch (err) {}
+    document.body.classList.remove('col-resizing');
+    if (d.activated) {
+      applyLayout({ persist: true });
+      suppressReopenClick = d.panel;
+      setTimeout(function () { if (suppressReopenClick === d.panel) suppressReopenClick = null; }, 0);
+    }
+  }
+  function bindReopenStrips() {
+    [['railReopen', 'rail', 1], ['browserReopen', 'browser', 1], ['previewReopen', 'preview', -1]].forEach(function (t) {
+      const el = $('#' + t[0]); if (!el) return;
+      el.addEventListener('pointerdown', function (e) {
+        if (el.classList.contains('hidden')) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        reopenDrag = { el: el, panel: t[1], dir: t[2], pointerId: e.pointerId, startX: e.clientX, activated: false };
+        try { el.setPointerCapture(e.pointerId); } catch (err) {}
+        document.addEventListener('pointermove', onReopenMove);
+        document.addEventListener('pointerup', onReopenEnd);
+        document.addEventListener('pointercancel', onReopenEnd);
+      });
+    });
+  }
+  function consumeReopenClick(panel) {
+    if (suppressReopenClick === panel) { suppressReopenClick = null; return true; }
+    return false;
   }
 
   /* ------------------------- 未保存确认（保存 / 不保存 / 取消） ------------------------- */
@@ -1310,12 +1451,22 @@
     });
     // 三栏折叠 / 展开
     $('#btnCollapseRail').addEventListener('click', function () { togglePanelCollapsed('rail'); });
-    $('#railReopen').addEventListener('click', function () { setPanelCollapsed('rail', false, { focus: true }); });
+    $('#railReopen').addEventListener('click', function () {
+      if (consumeReopenClick('rail')) return;
+      setPanelCollapsed('rail', false, { focus: true });
+    });
     $('#btnCollapseBrowser').addEventListener('click', function () { togglePanelCollapsed('browser'); });
-    $('#browserReopen').addEventListener('click', function () { setPanelCollapsed('browser', false, { focus: true }); });
+    $('#browserReopen').addEventListener('click', function () {
+      if (consumeReopenClick('browser')) return;
+      setPanelCollapsed('browser', false, { focus: true });
+    });
     $('#btnCollapsePreview').addEventListener('click', function () { togglePanelCollapsed('preview'); });
-    $('#previewReopen').addEventListener('click', function () { setPanelCollapsed('preview', false, { focus: true }); });
+    $('#previewReopen').addEventListener('click', function () {
+      if (consumeReopenClick('preview')) return;
+      setPanelCollapsed('preview', false, { focus: true });
+    });
     bindLayoutSplitters();
+    bindReopenStrips();
     bindUpdateEvents();
     // 打开菜单（浏览文件时随时可用）
     $('#btnOpenMenu').addEventListener('click', function (e) { e.stopPropagation(); toggleOpenMenu(); });
@@ -1521,6 +1672,7 @@
     syncControls();
     bindEvents();
     applyLayout();
+    if (!A.store.layout || A.store.layout.version !== LAYOUT.version) persist({ layout: Object.assign({}, A.layout) });
     if (window.ResizeObserver) {
       const ro = new ResizeObserver(scheduleLayoutSync);
       ['#shell', '#sidebar', '#browser', '#preview', '#railReopen', '#browserReopen', '#previewReopen'].forEach(function (sel) {

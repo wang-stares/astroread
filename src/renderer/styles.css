@@ -7,7 +7,7 @@
 :root {
   --rail-w: 68px;
   --browser-w: 412px;
-  --strip-w: 36px;
+  --strip-w: 46px;
   --title-h: 40px;
   --gap: 10px;
   --radius: 20px;
@@ -188,6 +188,12 @@ input, select { font-family: inherit; }
 .icon-btn:disabled { opacity: .28; pointer-events: none; }
 .icon-btn.active { background: var(--accent-soft); color: var(--accent); }
 .icon-btn .ic { width: 17px; height: 17px; }
+.icon-btn.with-label {
+  width: auto; padding: 0 10px 0 8px;
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.icon-btn .btn-label { line-height: 1; }
 .vsep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; flex: none; }
 
 .btn {
@@ -227,18 +233,32 @@ input, select { font-family: inherit; }
   border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--surface); color: var(--text2);
   box-shadow: var(--shadow-card);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px;
   padding: 0; position: relative; z-index: 5;
-  transition: background .14s, color .14s, border-color .14s;
+  cursor: pointer; touch-action: none;
+  transition: background .14s, color .14s, border-color .14s, box-shadow .14s;
 }
-.collapsed-strip:hover { background: var(--surface-soft); color: var(--accent); border-color: var(--accent-line); }
-.collapsed-strip .ic { width: 17px; height: 17px; }
+.collapsed-strip:hover { background: var(--accent-softer); color: var(--accent); border-color: var(--accent-line); }
+.collapsed-strip .ic { width: 18px; height: 18px; }
 .collapsed-strip .cs-label {
-  writing-mode: vertical-rl; font-size: 11.5px; font-weight: 620; letter-spacing: 2px;
-  color: var(--text3);
+  writing-mode: vertical-rl; font-size: 12px; font-weight: 650; letter-spacing: 1.5px;
+  color: var(--text2); line-height: 1;
 }
 .collapsed-strip:hover .cs-label { color: var(--accent-text); }
 .collapsed-strip.rail-strip { background: var(--rail); border-radius: 22px; }
+.collapsed-strip.rail-strip:hover { background: var(--accent-softer); }
+.layout-hint {
+  position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+  z-index: 45; padding: 7px 15px; border-radius: 999px;
+  background: var(--accent); color: #fff;
+  font-size: 12px; font-weight: 650; letter-spacing: .1px; white-space: nowrap;
+  box-shadow: 0 10px 26px -10px rgba(46, 107, 255, .65);
+  pointer-events: none;
+}
+body.will-hide-rail #sidebar, body.will-hide-browser #browser, body.will-hide-preview #preview { opacity: .32; }
+body.will-hide-rail #splitRail::before, body.will-hide-browser #splitBrowser::before, body.will-hide-preview #splitBrowser::before {
+  opacity: 1; background: var(--accent); height: 54px;
+}
 .splitter {
   position: absolute; top: 8px; bottom: 8px; width: 12px; z-index: 18;
   display: flex; align-items: center; justify-content: center;
@@ -254,7 +274,8 @@ input, select { font-family: inherit; }
 }
 .splitter.hidden { display: none; }
 body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
-#shell.preview-collapsed #browser { flex: 1 1 auto; width: auto; max-width: none; min-width: 320px; }
+body.col-resizing #sidebar { overflow: hidden; }
+#shell.preview-collapsed #browser { flex: 1 1 auto; width: auto; max-width: none; min-width: 0; }
 #shell.browser-collapsed #preview { flex: 1 1 auto; }
 
 /* ---------------------------- 左侧导航轨 ---------------------------- */
@@ -279,9 +300,12 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .rail-collapse {
   width: 24px; height: 24px; padding: 0; flex: none;
   border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); color: var(--text2);
-  display: grid; place-items: center;
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
   transition: background .13s, color .13s, border-color .13s;
 }
+.rail-collapse-txt { display: none; font-size: 11px; font-weight: 600; white-space: nowrap; line-height: 1; }
+.rail.rail-wide .rail-collapse { width: auto; height: 24px; padding: 0 7px 0 5px; }
+.rail.rail-wide .rail-collapse-txt { display: inline; }
 .rail-collapse:hover { background: var(--surface-hover); color: var(--text); border-color: var(--line-strong); }
 .rail-collapse .ic { width: 14px; height: 14px; }
 .rail-label {
@@ -356,6 +380,8 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 
 /* ---------------------------- 文件浏览区 ---------------------------- */
 #browser { width: var(--browser-w); flex: none; display: flex; flex-direction: column; min-height: 0; }
+#browser.browser-narrow #btnCollapseBrowser { width: 30px; padding: 0; }
+#browser.browser-narrow #btnCollapseBrowser .btn-label { display: none; }
 #browserHead { flex: none; padding: 17px 18px 10px; }
 .bh-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .bh-titles { flex: 1; min-width: 0; }
@@ -550,7 +576,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 #footSel { overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
 
 /* ---------------------------- 预览区 ---------------------------- */
-#preview { flex: 1; min-width: 360px; display: flex; flex-direction: column; position: relative; }
+#preview { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 #pvHeader {
   flex: none; display: flex; align-items: center; gap: 11px;
   padding: 12px 14px 12px 16px; border-bottom: 1px solid var(--line);
@@ -585,6 +611,10 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .pv-actions { display: flex; align-items: center; gap: 5px; flex: none; }
 #preview.pv-compact #pvOpenExt { padding: 0; width: 30px; }
 #preview.pv-compact #pvOpenExt span { display: none; }
+#preview.pv-compact #btnCollapsePreview { width: 30px; padding: 0; }
+#preview.pv-compact #btnCollapsePreview .btn-label { display: none; }
+#preview.pv-compact .pv-nav { display: none; }
+#preview.pv-compact .vsep { display: none; }
 #browser.browser-narrow #btnOpenMenu { padding: 0; width: 30px; justify-content: center; }
 #browser.browser-narrow #btnOpenMenu > span, #browser.browser-narrow #btnOpenMenu .ic.chev { display: none; }
 .pv-nav {
