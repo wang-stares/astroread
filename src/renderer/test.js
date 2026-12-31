@@ -321,9 +321,9 @@
     await shot('u10-settings-update');
     // 模拟长更新公告，验证弹窗撑到上限后内容区可滚动、更新页红点可见
     const restoreUpdate = window.OmniUI.previewUpdate({
-      currentVersion: '0.7.8', latestVersion: '0.7.9', hasUpdate: true, status: 'available',
-      title: '星阅 AstroRead v0.7.9（预览版）', publishedAt: '2026-12-31T08:00:00.000Z',
-      notes: '## 更新公告\n\n### 全新设置页（v0.7.9）\n\n- 设置页改为「外观 / 系统与托盘 / 更新 / 关于」四页，采用星坞与启点的家族式设计。\n- 外观页支持浅色、深色与跟随系统，以及默认文件视图。\n- 系统托盘、数据目录与更新偏好各自归位，所有偏好仍只保存在本机。\n\n### 更新通道\n\n- 安装包按 2 MB 分块下载并保留断点，网络中断或线路过慢时自动换源续传。\n- 安装包都会通过文件大小、PE 头与 SHA-256 校验后才会被安装。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.7.8，新版 v0.7.9。\n- 更新完成后应用会自动重新打开星阅。\n',
+      currentVersion: '0.7.9', latestVersion: '0.7.10', hasUpdate: true, status: 'available',
+      title: '星阅 AstroRead v0.7.10（预览版）', publishedAt: '2026-12-31T08:00:00.000Z',
+      notes: '## 更新公告\n\n### 安装更新链路修复（v0.7.10）\n\n- 修复点击安装后应用消失、安装程序没有启动的问题。\n- 改为由任务计划程序启动独立安装助手，助手就绪后才退出应用。\n\n### 全新设置页（v0.7.9）\n\n- 设置页改为「外观 / 系统与托盘 / 更新 / 关于」四页，采用星坞与启点的家族式设计。\n- 外观页支持浅色、深色与跟随系统，以及默认文件视图。\n- 系统托盘、数据目录与更新偏好各自归位，所有偏好仍只保存在本机。\n\n### 更新通道\n\n- 安装包按 2 MB 分块下载并保留断点，网络中断或线路过慢时自动换源续传。\n- 安装包都会通过文件大小、PE 头与 SHA-256 校验后才会被安装。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.7.9，新版 v0.7.10。\n- 更新完成后应用会自动重新打开星阅。\n',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }, platform: 'win32', canInstall: false
     });
     await wait(650);
@@ -343,6 +343,19 @@
     }
     restoreUpdate();
     await wait(300);
+    // 模拟安装助手未启动的错误态：保留已下载状态并显示「运行安装程序」兜底
+    const restoreInstallError = window.OmniUI.previewUpdate({
+      currentVersion: '0.7.9', latestVersion: '0.7.10', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
+      error: '后台安装任务没有启动，已取消本次安装；请重试或点击「运行安装程序」。',
+      settings: { autoCheck: true, autoDownload: true, autoInstall: true }
+    });
+    await wait(300);
+    log('UPDATE_INSTALL_FALLBACK ' + JSON.stringify({
+      manualInstallerVisible: !document.querySelector('#updInstallerBtn').classList.contains('hidden'),
+      hint: (document.querySelector('#updHint') || {}).textContent || ''
+    }));
+    restoreInstallError();
+    await wait(250);
     document.querySelector('[data-set-tab="about"]').click();
     await wait(250);
     log('ABOUT_MODAL ' + JSON.stringify({

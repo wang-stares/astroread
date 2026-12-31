@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
-const { createUpdater, DEFAULT_MIRRORS, CHUNK_BYTES } = require('../src/main/updater.js');
+const { createUpdater, DEFAULT_MIRRORS, CHUNK_BYTES, INSTALL_HELPER_SCRIPT, buildInstallTaskCommand } = require('../src/main/updater.js');
 
 const VERSION = '0.7.1';
 const ASSET_NAME = `AstroRead-${VERSION}-Windows-x64-Setup.exe`;
@@ -131,7 +131,8 @@ function makeHarness(server, userData, mirrors, extraOpts) {
     app, ipcMain, getWindow: () => ({ isDestroyed: () => true }),
     getStore: () => store, scheduleSave() {},
     shell, logger: (...a) => logs.push(a.join(' ')),
-    netFetch: extraOpts && extraOpts.netFetch
+    netFetch: extraOpts && extraOpts.netFetch,
+    installDeps: extraOpts && extraOpts.installDeps
   });
   return { updater, handlers, store, logs, shell };
 }
@@ -408,6 +409,108 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed');
     } finally {
       process.env.ASTRO_UPDATE_MANIFEST = prevManifest;
     }
+  });
+
+  function winInstallHarness(opts) {
+    opts = opts || {};
+    const dir = path.join(tmpRoot, 'case-' + (++caseNo));
+    fs.mkdirSync(dir, { recursive: true });
+    server.modes = { m1: 'good', m2: 'good', official: 'good' };
+    server.dropped = {};
+    server.probeDelay = { m1: 0, m2: 0, official: 0 };
+    server.requests = [];
+    const calls = [];
+    let quitResolve = null;
+    const quitPromise = new Promise(function (resolve) { quitResolve = resolve; });
+    const installDeps = {
+      platform: 'win32',
+      isPackaged: true,
+      now: function () { return 1767200000000; },
+      launchTimeoutMs: opts.launchTimeoutMs || 1500,
+      pollIntervalMs: opts.pollIntervalMs || 25,
+      quit: function () { quitResolve(true); },
+      execFileSync: function (cmd, args) {
+        calls.push({ cmd: cmd, args: args.slice() });
+        if (cmd === 'reg') return Buffer.from('');
+        if (cmd === 'schtasks.exe') {
+          const action = args[0];
+          if (action === '/Create' && opts.failCreate) throw new Error('拒绝访问');
+          if (action === '/Run') {
+            if (!opts.noBeacon) {
+              const job = JSON.parse(fs.readFileSync(path.join(dir, 'updates', 'install-job.json'), 'utf8'));
+              fs.writeFileSync(job.beacon, new Date().toISOString(), 'utf8');
+            }
+            return '';
+          }
+          if (action === '/Delete') return '';
+          return '';
+        }
+        return Buffer.from('');
+      }
+    };
+    const h = makeHarness(server, dir, mirrors, { installDeps: installDeps });
+    return Object.assign(h, { dir, calls, quitPromise, installDeps });
+  }
+  async function downloadReady(h) {
+    await h.updater.checkForUpdates(true);
+    const st = await h.updater.download();
+    assert(st.status === 'downloaded', '下载状态=' + st.status + ' err=' + st.error);
+    return st;
+  }
+
+  await run('17. 自动安装改由计划任务助手启动，确认助手就绪后才退出应用', async () => {
+    assert(INSTALL_HELPER_SCRIPT.indexOf('Get-Process -Id $procId') >= 0, '助手应等待旧进程退出');
+    assert(INSTALL_HELPER_SCRIPT.indexOf('go flag missing') >= 0, '助手应校验安装确认标记');
+    assert(INSTALL_HELPER_SCRIPT.indexOf('installer exit code') >= 0, '助手应记录安装程序退出码');
+    assert(INSTALL_HELPER_SCRIPT.indexOf('Start-Process -FilePath $exePath') >= 0, '助手应重新启动星阅');
+    const cmd = buildInstallTaskCommand('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'C:\\Users\\a b\\星阅\\updates\\install-helper.ps1');
+    assert(cmd.indexOf('-WindowStyle Hidden') > 0 && cmd.indexOf('-File "') > 0, '任务命令应隐藏窗口并传脚本路径: ' + cmd);
+    const h = winInstallHarness();
+    await downloadReady(h);
+    const r = await h.handlers['update:install']();
+    assert(r && r.ok === true, 'install 应返回 ok: ' + JSON.stringify(r));
+    const quit = await Promise.race([h.quitPromise.then(function () { return true; }), wait(1500).then(function () { return false; })]);
+    assert(quit, '助手就绪后应调用 quit');
+    const create = h.calls.find(function (c) { return c.cmd === 'schtasks.exe' && c.args[0] === '/Create'; });
+    assert(create, '应创建计划任务');
+    const trIdx = create.args.indexOf('/TR');
+    assert(trIdx > 0 && create.args[trIdx + 1].indexOf('install-helper.ps1') > 0, '任务命令应指向安装助手: ' + JSON.stringify(create.args));
+    assert(create.args.indexOf('/RL') > 0 && create.args.indexOf('LIMITED') > 0, '任务应以普通权限运行');
+    assert(h.calls.some(function (c) { return c.cmd === 'schtasks.exe' && c.args[0] === '/Run'; }), '应运行计划任务');
+    const helper = fs.readFileSync(path.join(h.dir, 'updates', 'install-helper.ps1'), 'utf8');
+    assert(helper.charCodeAt(0) === 0xFEFF && helper.indexOf('install-job.json') > 0, '助手脚本应是带 BOM 的 UTF-8');
+    const job = JSON.parse(fs.readFileSync(path.join(h.dir, 'updates', 'install-job.json'), 'utf8'));
+    assert(job.pid === process.pid && job.taskName && job.go && job.cancel && job.beacon, 'job 配置完整');
+    assert(job.setupArgs.indexOf('/S /D=') === 0 && job.setupArgs.indexOf(h.dir) >= 0, '静默安装参数应指定安装目录: ' + job.setupArgs);
+    assert(fs.existsSync(job.go), '就绪后应写 go 标记');
+    const log = fs.readFileSync(path.join(h.dir, 'updates', 'install.log'), 'utf8');
+    assert(log.indexOf('launching update task') > 0 && log.indexOf('helper started') > 0, 'install.log 应记录启动过程');
+  });
+
+  await run('18. 计划任务创建失败 -> 不退出，恢复 downloaded 并提示错误', async () => {
+    const h = winInstallHarness({ failCreate: true });
+    await downloadReady(h);
+    let quitCalled = false;
+    h.installDeps.quit = function () { quitCalled = true; };
+    const r = await h.handlers['update:install']();
+    assert(r && r.ok === false && r.error.indexOf('启动安装程序失败') === 0, '应返回启动失败: ' + JSON.stringify(r));
+    assert(h.updater.getState().status === 'downloaded', '应恢复 downloaded，避免应用消失');
+    await wait(450);
+    assert(!quitCalled, '任务创建失败时绝对不能退出应用');
+  });
+
+  await run('19. 安装助手超时未就绪 -> 写取消标记、删除任务、恢复应用', async () => {
+    const h = winInstallHarness({ noBeacon: true, launchTimeoutMs: 180, pollIntervalMs: 20 });
+    await downloadReady(h);
+    let quitCalled = false;
+    h.installDeps.quit = function () { quitCalled = true; };
+    const r = await h.handlers['update:install']();
+    assert(r && r.ok === false && r.error.indexOf('后台安装任务没有启动') === 0, '应提示后台任务未启动: ' + JSON.stringify(r));
+    assert(h.updater.getState().status === 'downloaded', '应恢复 downloaded');
+    assert(fs.existsSync(path.join(h.dir, 'updates', 'install-cancelled.flag')), '应写入取消标记');
+    assert(h.calls.some(function (c) { return c.cmd === 'schtasks.exe' && c.args[0] === '/Delete'; }), '应删除残留计划任务');
+    await wait(450);
+    assert(!quitCalled, '助手未就绪时绝对不能退出应用');
   });
 
   await server.close();

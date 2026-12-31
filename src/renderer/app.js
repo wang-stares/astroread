@@ -1307,7 +1307,7 @@
       const instBtn = $('#updInstallBtn');
       instBtn.classList.toggle('hidden', !(st.status === 'downloaded' && st.canInstall));
       const installerBtn = $('#updInstallerBtn');
-      const showManualInstaller = st.status === 'downloaded' && !st.canInstall && st.platform === 'win32';
+      const showManualInstaller = st.status === 'downloaded' && st.platform === 'win32' && (!st.canInstall || !!st.error);
       installerBtn.classList.toggle('hidden', !showManualInstaller);
       const browserBtn = $('#updBrowserBtn');
       browserBtn.classList.toggle('hidden', !(st.status === 'error' && !!st.asset));
@@ -1317,6 +1317,7 @@
       if (st.status === 'downloaded') {
         if (st.autoInstallPending) hintText = '安装包已校验，正在等待自动安装并重启应用…';
         else if (st.autoInstallDeferred) hintText = '检测到当前文件有未保存修改，已暂缓自动安装；保存后点击「立即安装并重启」完成更新。';
+        else if (st.canInstall && st.error) hintText = st.error;
         else if (st.canInstall) hintText = '安装包已下载并校验通过，安装完成后会自动重新打开星阅。';
         else if (st.platform === 'win32') hintText = '当前是绿色版或未通过安装程序安装，无法静默覆盖；点击「运行安装程序」手动完成更新。';
         else hintText = '当前系统不支持自动安装更新，请在 Windows 安装版中使用，或前往发布页面下载。';

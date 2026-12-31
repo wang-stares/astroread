@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
-const { execFileSync, spawn } = require('child_process');
+const { execFileSync } = require('child_process');
 
 const REPO = 'wang-stares/astroread';
 const API_RELEASES = 'https://api.github.com/repos/' + REPO + '/releases?per_page=5';
@@ -37,6 +37,100 @@ const SLOW_MIN_BYTES = 96 * 1024;
 const CHUNK_BYTES = 2 * 1024 * 1024;
 const MAX_FAILURES_PER_SOURCE = 2;
 const AUTO_INSTALL_DELAY_MS = 2600;
+const INSTALL_LAUNCH_TIMEOUT_MS = 12000;
+/*
+ * Windows 安装助手：由“任务计划程序”以当前用户启动，脱离 Electron 的 Windows Job Object。
+ * 旧实现用 spawn('powershell.exe', { detached: true }) + app.quit()，Windows 上 Electron 主进程退出时
+ * 会把同一 Job 内的 PowerShell 一起结束，导致应用消失但安装程序从未启动。
+ * 助手先写 beacon 通知应用可以退出，再等待旧进程结束、运行 NSIS 静默安装，最后重新打开星阅。
+ */
+const INSTALL_HELPER_SCRIPT = `$ErrorActionPreference = 'Continue'
+$jobFile = Join-Path $PSScriptRoot 'install-job.json'
+$job = $null
+try {
+  $job = Get-Content -LiteralPath $jobFile -Raw -Encoding UTF8 | ConvertFrom-Json
+} catch {
+  exit 1
+}
+if (-not $job) { exit 1 }
+$logFile = [string]$job.log
+$beaconFile = [string]$job.beacon
+$cancelFile = [string]$job.cancel
+$goFile = [string]$job.go
+$taskName = [string]$job.taskName
+function Write-InstLog($m) {
+  try {
+    Add-Content -LiteralPath $logFile -Value ((Get-Date -Format o) + ' ' + $m) -Encoding UTF8 -ErrorAction SilentlyContinue
+  } catch {}
+}
+try {
+  Set-Content -LiteralPath $beaconFile -Value ((Get-Date -Format o) + ' helper-started') -Encoding ASCII -ErrorAction SilentlyContinue
+} catch {}
+Write-InstLog 'helper started (scheduled task)'
+if ($taskName) {
+  try {
+    $schtasks = Join-Path $env:SystemRoot 'System32\\schtasks.exe'
+    & $schtasks /Delete /TN $taskName /F 2>$null | Out-Null
+  } catch {}
+}
+$procId = [int]$job.pid
+Write-InstLog ('waiting for app exit (pid=' + $procId + ')')
+$deadline = (Get-Date).AddSeconds(75)
+while (Get-Process -Id $procId -ErrorAction SilentlyContinue) {
+  if (Test-Path -LiteralPath $cancelFile) {
+    Write-InstLog 'cancelled while waiting for app exit'
+    exit 3
+  }
+  if ((Get-Date) -gt $deadline) {
+    Write-InstLog 'timed out waiting for app exit'
+    exit 2
+  }
+  Start-Sleep -Milliseconds 200
+}
+Start-Sleep -Milliseconds 700
+if (Test-Path -LiteralPath $cancelFile) {
+  Write-InstLog 'cancelled before install'
+  exit 3
+}
+if (-not (Test-Path -LiteralPath $goFile)) {
+  Write-InstLog 'go flag missing, aborting install'
+  exit 4
+}
+$setupPath = [string]$job.setup
+$exePath = [string]$job.exe
+Write-InstLog 'starting installer'
+try {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $setupPath
+  $psi.Arguments = [string]$job.setupArgs
+  $psi.UseShellExecute = $false
+  $psi.WorkingDirectory = Split-Path -Parent $setupPath
+  $p = [System.Diagnostics.Process]::Start($psi)
+  $p.WaitForExit()
+  $code = $p.ExitCode
+  Write-InstLog ('installer exit code ' + $code)
+  if ($code -eq 0) {
+    Start-Sleep -Milliseconds 500
+    if (Test-Path -LiteralPath $exePath) {
+      Start-Process -FilePath $exePath -WorkingDirectory (Split-Path -Parent $exePath) | Out-Null
+    }
+    Start-Sleep -Milliseconds 900
+    try { Remove-Item -LiteralPath $setupPath -Force -ErrorAction SilentlyContinue } catch {}
+  } else {
+    Write-InstLog 'installer failed, restarting previous version'
+    if (Test-Path -LiteralPath $exePath) {
+      Start-Process -FilePath $exePath -WorkingDirectory (Split-Path -Parent $exePath) | Out-Null
+    }
+  }
+} catch {
+  Write-InstLog ('install exception: ' + $_.Exception.Message)
+  try {
+    if (Test-Path -LiteralPath $exePath) {
+      Start-Process -FilePath $exePath -WorkingDirectory (Split-Path -Parent $exePath) | Out-Null
+    }
+  } catch {}
+}
+`;
 
 function parseVersion(v) {
   const m = String(v || '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)/);
@@ -86,6 +180,14 @@ function errText(e) {
   return m.length > 180 ? m.slice(0, 180) + '…' : m;
 }
 
+function windowsPowerShellPath() {
+  const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+  return path.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+function buildInstallTaskCommand(powershellPath, helperPath) {
+  return '"' + powershellPath + '" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + helperPath + '"';
+}
+
 function createUpdater(opts) {
   const app = opts.app;
   const ipcMain = opts.ipcMain;
@@ -94,6 +196,15 @@ function createUpdater(opts) {
   const scheduleSave = opts.scheduleSave || function () {};
   const shell = opts.shell;
   const onStateChange = opts.onStateChange || null;
+  const installDeps = Object.assign({
+    platform: process.platform,
+    isPackaged: !!app.isPackaged,
+    execFileSync: execFileSync,
+    quit: function () { app.quit(); },
+    now: function () { return Date.now(); },
+    launchTimeoutMs: INSTALL_LAUNCH_TIMEOUT_MS,
+    pollIntervalMs: 120
+  }, opts.installDeps || {});
   /*
    * 双网络栈：
    *  - chromium：Electron net.fetch，走 Chromium 网络栈（系统代理、PAC、系统证书、企业代理）；
@@ -128,6 +239,7 @@ function createUpdater(opts) {
   let checkPromise = null;
   let downloadPromise = null;
   let installTimer = null;
+  let installSeq = 0;
   let activeJob = null;
   let preferredPrefix = null;
   let extraMirrors = [];
@@ -166,10 +278,10 @@ function createUpdater(opts) {
   }
 
   function canAutoInstall() {
-    if (process.platform !== 'win32' || !app.isPackaged) return false;
+    if (installDeps.platform !== 'win32' || !installDeps.isPackaged) return false;
     if (installedCache !== null) return installedCache;
     try {
-      execFileSync('reg', ['query', 'HKCU\\Software\\AstroRead'], { stdio: 'ignore', windowsHide: true, timeout: 3000 });
+      installDeps.execFileSync('reg', ['query', 'HKCU\\Software\\AstroRead'], { stdio: 'ignore', windowsHide: true, timeout: 3000 });
       installedCache = true;
     } catch (e) { installedCache = false; }
     return installedCache;
@@ -1205,7 +1317,23 @@ function createUpdater(opts) {
     }, AUTO_INSTALL_DELAY_MS);
   }
 
-  function performInstall() {
+  function appendInstallLog(text) {
+    try {
+      fs.mkdirSync(updatesDir(), { recursive: true });
+      fs.appendFileSync(path.join(updatesDir(), 'install.log'), new Date().toISOString() + ' [app] ' + text + '\n', 'utf8');
+    } catch (e) {}
+  }
+  function waitForPath(file, timeoutMs, intervalMs) {
+    return new Promise(function (resolve) {
+      const deadline = Date.now() + timeoutMs;
+      (function check() {
+        if (fs.existsSync(file)) return resolve(true);
+        if (Date.now() >= deadline) return resolve(false);
+        setTimeout(check, intervalMs || 120);
+      })();
+    });
+  }
+  async function performInstall() {
     if (state.status === 'installing') return { ok: true };
     if (state.status !== 'downloaded' || !state.downloadedFile || !fs.existsSync(state.downloadedFile)) {
       return { ok: false, error: '安装包不存在，请重新检查更新' };
@@ -1219,43 +1347,73 @@ function createUpdater(opts) {
     state.status = 'installing';
     state.error = null;
     broadcast();
+    const dir = updatesDir();
+    const helperPath = path.join(dir, 'install-helper.ps1');
+    const jobPath = path.join(dir, 'install-job.json');
+    const beaconFile = path.join(dir, 'install-launched.flag');
+    const cancelFile = path.join(dir, 'install-cancelled.flag');
+    const goFile = path.join(dir, 'install-go.flag');
+    const logFile = path.join(dir, 'install.log');
+    const taskName = 'AstroReadUpdate-' + process.pid + '-' + (++installSeq) + '-' + installDeps.now().toString(36);
+    let taskCreated = false;
     try {
+      fs.mkdirSync(dir, { recursive: true });
+      [beaconFile, cancelFile, goFile].forEach(function (p) {
+        try { fs.rmSync(p, { force: true }); } catch (e) { try { fs.unlinkSync(p); } catch (e2) {} }
+      });
       const exe = app.getPath('exe');
       const setup = state.downloadedFile;
-      const logFile = path.join(updatesDir(), 'install.log');
-      const ps = [
-        "$ErrorActionPreference = 'Continue'",
-        "function Write-InstLog($m) { try { Add-Content -LiteralPath '" + psQuote(logFile) + "' -Value ((Get-Date -Format o) + ' ' + $m) -Encoding UTF8 -ErrorAction SilentlyContinue } catch {} }",
-        '$procId = ' + process.pid,
-        "Write-InstLog 'waiting for app exit'",
-        'while (Get-Process -Id $procId -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }',
-        "Write-InstLog 'starting installer'",
-        'try {',
-        "  $p = Start-Process -FilePath '" + psQuote(setup) + "' -ArgumentList '/S' -PassThru -Wait",
-        "  Write-InstLog ('installer exit code ' + $(if ($p) { $p.ExitCode } else { 'null' }))",
-        "  if ($p -and $p.ExitCode -eq 0) {",
-        "    Start-Sleep -Milliseconds 350",
-        "    Start-Process -FilePath '" + psQuote(exe) + "'",
-        "    Remove-Item -LiteralPath '" + psQuote(setup) + "' -Force -ErrorAction SilentlyContinue",
-        '  } else {',
-        "    Write-InstLog 'installer failed, restarting previous version'",
-        "    Start-Process -FilePath '" + psQuote(exe) + "'",
-        '  }',
-        '} catch {',
-        "  Write-InstLog ('install exception: ' + $_.Exception.Message)",
-        "  try { Start-Process -FilePath '" + psQuote(exe) + "' } catch {}",
-        '}'
-      ].join('\n');
-      const enc = Buffer.from(ps, 'utf16le').toString('base64');
-      const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], {
-        detached: true, stdio: 'ignore', windowsHide: true
+      const installDir = path.dirname(exe);
+      const job = {
+        pid: process.pid,
+        setup: setup,
+        setupArgs: '/S /D=' + installDir,
+        exe: exe,
+        log: logFile,
+        beacon: beaconFile,
+        cancel: cancelFile,
+        go: goFile,
+        taskName: taskName
+      };
+      fs.writeFileSync(helperPath, '\ufeff' + INSTALL_HELPER_SCRIPT.replace(/\r?\n/g, '\r\n'), 'utf8');
+      fs.writeFileSync(jobPath, JSON.stringify(job, null, 2), 'utf8');
+      appendInstallLog('launching update task ' + taskName + ' setup=' + setup);
+      const psExe = windowsPowerShellPath();
+      let taskCommand = buildInstallTaskCommand(psExe, helperPath);
+      if (taskCommand.length > 260) {
+        taskCommand = '"' + psExe + '" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + helperPath + '"';
+      }
+      installDeps.execFileSync('schtasks.exe', ['/Create', '/TN', taskName, '/TR', taskCommand, '/SC', 'ONCE', '/ST', '23:59', '/F', '/RL', 'LIMITED'], {
+        windowsHide: true, timeout: 15000, stdio: 'ignore'
       });
-      child.unref();
-      setTimeout(function () { try { app.quit(); } catch (e) {} }, 650);
+      taskCreated = true;
+      installDeps.execFileSync('schtasks.exe', ['/Run', '/TN', taskName], {
+        windowsHide: true, timeout: 15000, stdio: 'ignore'
+      });
+      const started = await waitForPath(beaconFile, installDeps.launchTimeoutMs, installDeps.pollIntervalMs);
+      if (!started) {
+        try { fs.writeFileSync(cancelFile, 'cancelled', 'utf8'); } catch (e) {}
+        try { installDeps.execFileSync('schtasks.exe', ['/Delete', '/TN', taskName, '/F'], { windowsHide: true, timeout: 8000, stdio: 'ignore' }); } catch (e) {}
+        appendInstallLog('helper did not start within timeout');
+        state.status = 'downloaded';
+        state.error = '后台安装任务没有启动，已取消本次安装；请重试或点击「运行安装程序」。';
+        broadcast();
+        return { ok: false, error: state.error };
+      }
+      fs.writeFileSync(goFile, new Date().toISOString(), 'utf8');
+      appendInstallLog('helper started, quitting app for install');
+      setTimeout(function () { try { installDeps.quit(); } catch (e) {} }, 350);
       return { ok: true };
     } catch (e) {
+      if (taskCreated) {
+        try {
+          if (!fs.existsSync(beaconFile)) fs.writeFileSync(cancelFile, 'cancelled', 'utf8');
+        } catch (e2) {}
+        try { installDeps.execFileSync('schtasks.exe', ['/Delete', '/TN', taskName, '/F'], { windowsHide: true, timeout: 8000, stdio: 'ignore' }); } catch (e3) {}
+      }
+      appendInstallLog('launch failed: ' + errText(e));
       state.status = 'downloaded';
-      state.error = '启动安装程序失败：' + String((e && e.message) || e);
+      state.error = '启动安装程序失败：' + errText(e);
       broadcast();
       return { ok: false, error: state.error };
     }
@@ -1424,4 +1582,4 @@ function createUpdater(opts) {
   };
 }
 
-module.exports = { createUpdater, DEFAULT_MIRRORS, CHUNK_BYTES };
+module.exports = { createUpdater, DEFAULT_MIRRORS, CHUNK_BYTES, INSTALL_HELPER_SCRIPT, buildInstallTaskCommand };
