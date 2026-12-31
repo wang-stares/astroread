@@ -108,6 +108,8 @@
     }
     current.seq = token;
     runCleanups();
+    const toastEl = document.getElementById('toast');
+    if (toastEl) toastEl.classList.add('hidden');
     dirtyState.dirty = false; dirtyState.saver = null;
     current.baseDir = dirOf(entry.path);
     body.className = 'pv-body';
@@ -118,19 +120,37 @@
       switch (entry.kind) {
         case 'markdown': await renderText(entry, body, token, opts, true); break;
         case 'text': case 'code': await renderText(entry, body, token, opts, false); break;
-        case 'docx': await renderDocx(entry, body, token, opts); break;
+        case 'docx':
+          if (window.AstroEdit && window.AstroEdit.renderDocx) await window.AstroEdit.renderDocx(entry, body, token, opts, editApi);
+          else await renderDocx(entry, body, token, opts);
+          break;
         case 'doc': await renderDocLegacy(entry, body, token, opts); break;
-        case 'rtf': await renderRtf(entry, body, token, opts); break;
-        case 'odt': await renderOdt(entry, body, token, opts); break;
+        case 'rtf':
+          if (window.AstroEdit && window.AstroEdit.renderRtf) await window.AstroEdit.renderRtf(entry, body, token, opts, editApi);
+          else await renderRtf(entry, body, token, opts);
+          break;
+        case 'odt':
+          if (window.AstroEdit && window.AstroEdit.renderOdt) await window.AstroEdit.renderOdt(entry, body, token, opts, editApi);
+          else await renderOdt(entry, body, token, opts);
+          break;
         case 'ofd': await renderOfd(entry, body, token, opts); break;
         case 'pptx': await renderPptx(entry, body, token, opts); break;
         case 'ppt': await renderPptLegacy(entry, body, token, opts); break;
-        case 'odp': await renderOdp(entry, body, token, opts); break;
-        case 'xlsx': case 'xls': case 'ods': case 'csv': await renderSheet(entry, body, token, opts); break;
+        case 'odp':
+          if (window.AstroEdit && window.AstroEdit.renderOdp) await window.AstroEdit.renderOdp(entry, body, token, opts, editApi);
+          else await renderOdp(entry, body, token, opts);
+          break;
+        case 'xlsx': case 'xls': case 'ods': case 'csv':
+          if (window.AstroEdit && window.AstroEdit.renderSheet) await window.AstroEdit.renderSheet(entry, body, token, opts, editApi);
+          else await renderSheet(entry, body, token, opts);
+          break;
         case 'pdf': await renderPdf(entry, body, token, opts); break;
         case 'epub': await renderEpub(entry, body, token, opts); break;
         case 'fb2': await renderFb2(entry, body, token, opts); break;
-        case 'image': await renderImage(entry, body, token, opts); break;
+        case 'image':
+          if (String(entry.ext || '').toLowerCase() === 'svg' && window.AstroEdit && window.AstroEdit.renderSvg) await window.AstroEdit.renderSvg(entry, body, token, opts, editApi);
+          else await renderImage(entry, body, token, opts);
+          break;
         case 'heic': await renderHeic(entry, body, token, opts); break;
         case 'tiff': await renderTiff(entry, body, token, opts); break;
         case 'psd': await renderPsd(entry, body, token, opts); break;
@@ -304,7 +324,7 @@
     const lang = K.languageFor(entry.ext);
     let ta = null;
 
-    body.innerHTML = '<div class="pv-strip edit-strip" data-txt-bar></div><div class="tx-edit-host"></div>';
+    body.innerHTML = '<div class="pv-strip edit-strip ed-strip" data-txt-bar></div><div class="tx-edit-host"></div>';
     const bar = body.querySelector('[data-txt-bar]');
     const host = body.querySelector('.tx-edit-host');
 
@@ -331,7 +351,7 @@
       const c = counts();
       const rc = getReadCode();
       bar.innerHTML =
-        '<span class="chip">' + (rc.lang ? '语言 <b>' + esc(rc.lang) + '</b>' : '<b>纯文本</b>') + '</span>' +
+        '<span class="ed-kind"><i class="ed-kind-dot" style="--kc:' + (entry.kind === 'code' ? '#0ea5e9' : '#64748b') + '"></i><b>' + (entry.kind === 'code' ? (rc.lang ? esc(rc.lang) + ' 代码' : '源代码') : '纯文本') + '</b></span>' +
         '<span class="chip">编码 <b>' + esc(res.encoding) + '</b></span>' +
         '<span class="chip"><b data-txt-lines>' + c.lines.toLocaleString() + '</b> 行</span>' +
         '<span class="chip"><b data-txt-chars>' + c.chars.toLocaleString() + '</b> 字符</span>' +
@@ -341,7 +361,7 @@
           '<button class="mini-btn" data-txt="dec" title="减小字号">A−</button>' +
           '<button class="mini-btn" data-txt="inc" title="增大字号">A＋</button>' +
           '<button class="mini-btn" data-txt="copy"><svg class="ic"><use href="#i-copy"/></svg>复制全文</button>' : '') +
-        (editable ? '<button class="mini-btn' + (mode === 'edit' ? ' on' : '') + '" data-txt-toggle>' + (mode === 'edit' ? '阅读视图' : '编辑') + '</button>' : '<span class="chip warn">' + esc(blocked) + '</span>') +
+        (editable ? '<span class="edit-seg"><button class="mini-btn' + (mode === 'read' ? ' on' : '') + '" data-txt-mode="read">阅读视图</button><button class="mini-btn' + (mode === 'edit' ? ' on' : '') + '" data-txt-mode="edit">编辑</button></span>' : '<span class="chip warn">' + esc(blocked) + '</span>') +
         '<span class="edit-dirty hidden" data-dirty>● 未保存</span>' +
         (editable ? '<button class="mini-btn save-btn" data-save disabled>保存</button>' : '');
       bar.querySelectorAll('[data-txt]').forEach(function (b) {
@@ -353,19 +373,30 @@
           else if (t === 'copy') copyText(getReadCode().code);
         });
       });
-      const tog = bar.querySelector('[data-txt-toggle]');
-      if (tog) tog.addEventListener('click', function () { switchMode(mode === 'edit' ? 'read' : 'edit'); });
+      bar.querySelectorAll('[data-txt-mode]').forEach(function (b) {
+        b.addEventListener('click', function () { switchMode(b.getAttribute('data-txt-mode')); });
+      });
       const sb = bar.querySelector('[data-save]');
       if (sb) sb.addEventListener('click', function () { doSave(); });
     }
     function paintHost() {
       if (mode === 'edit') {
-        host.innerHTML = '<div class="edit-shell pv-scroll"><textarea class="edit-ta" spellcheck="false" wrap="off"></textarea></div>';
+        host.innerHTML = '<div class="edit-shell pv-scroll"><div class="ed-code-wrap"><pre class="ed-gutter" data-txt-gutter aria-hidden="true"></pre><textarea class="edit-ta ed-code-ta" spellcheck="false" wrap="off"></textarea></div></div>';
         ta = host.querySelector('.edit-ta');
+        const gutter = host.querySelector('[data-txt-gutter]');
+        function updateGutter() {
+          const n = ta.value.split('\n').length;
+          let g = '';
+          for (let gi = 1; gi <= n; gi++) g += gi + '\n';
+          gutter.textContent = g;
+          gutter.scrollTop = ta.scrollTop;
+        }
         ta.value = toLf(text);
+        updateGutter();
         ta.addEventListener('input', function () {
-          text = ta.value; setCounts(); refreshDirty();
+          text = ta.value; setCounts(); refreshDirty(); updateGutter();
         });
+        ta.addEventListener('scroll', function () { gutter.scrollTop = ta.scrollTop; });
       } else {
         ta = null;
         const rc = getReadCode();
@@ -478,7 +509,7 @@
     const editable = !blocked;
 
     body.innerHTML =
-      '<div class="pv-strip edit-strip" data-md-bar></div>' +
+      '<div class="pv-strip edit-strip ed-strip" data-md-bar></div>' +
       '<div class="md-edit-shell">' +
         '<div class="md-wys-wrap" data-md-wys-wrap><div class="rich md-body md-wys" data-md-wys contenteditable="' + (editable ? 'true' : 'false') + '" spellcheck="false" data-placeholder="开始写 Markdown…"></div></div>' +
         '<textarea class="edit-ta md-src hidden" data-md-srcbox spellcheck="false" wrap="off"' + (editable ? '' : ' readonly') + '></textarea>' +
@@ -590,7 +621,7 @@
           '<button class="tool-btn" data-md-cmd="insertHorizontalRule" title="分割线">—</button>' +
         '</span>' : '';
       bar.innerHTML =
-        '<span class="chip"><b>Markdown</b></span>' +
+        '<span class="ed-kind"><i class="ed-kind-dot" style="--kc:#64748b"></i><b>Markdown</b></span>' +
         '<span class="chip">编码 <b>' + esc(res.encoding) + '</b></span>' +
         '<span class="chip"><b data-md-chars>' + chars.toLocaleString() + '</b> 字符</span>' +
         (parts.fm && editable ? '' : '') +
@@ -730,16 +761,30 @@
     const editable = !blocked;
     let dirty = false;
 
-    body.innerHTML = '<div class="pv-strip edit-strip" data-html-bar></div><div class="html-edit-shell"><iframe class="html-frame" sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock" data-html-frame></iframe><textarea class="edit-ta html-src hidden" data-html-src spellcheck="false" wrap="off"' + (editable ? '' : ' readonly') + '></textarea></div>';
+    body.innerHTML = '<div class="pv-strip edit-strip ed-strip" data-html-bar></div><div class="html-edit-shell"><iframe class="html-frame" sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock" data-html-frame></iframe><textarea class="edit-ta html-src hidden" data-html-src spellcheck="false" wrap="off"' + (editable ? '' : ' readonly') + '></textarea></div>';
     const bar = body.querySelector('[data-html-bar]');
     const frame = body.querySelector('[data-html-frame]');
     const srcEl = body.querySelector('[data-html-src]');
     srcEl.value = source;
     let frameTimer = null;
+    let frameUrl = null;
+    onCleanup(function () { clearTimeout(frameTimer); if (frameUrl) { try { URL.revokeObjectURL(frameUrl); } catch (e) {} frameUrl = null; } });
 
     function renderFrame() {
-      const html = mode === 'source' ? srcEl.value : source;
-      frame.srcdoc = buildHtmlSrcdoc(html, entry);
+      const srcHtml = mode === 'source' ? srcEl.value : source;
+      const html = buildHtmlSrcdoc(srcHtml, entry);
+      try {
+        const prev = frameUrl;
+        frameUrl = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+        frame.removeAttribute('srcdoc');
+        frame.src = frameUrl;
+        frame.dataset.htmlSource = 'blob';
+        if (prev) setTimeout(function () { try { URL.revokeObjectURL(prev); } catch (e) {} }, 800);
+      } catch (e) {
+        frameUrl = null;
+        frame.srcdoc = html;
+        frame.dataset.htmlSource = 'srcdoc';
+      }
     }
     function refreshDirty() {
       if (mode === 'source') dirty = srcEl.value !== savedSource;
@@ -750,7 +795,7 @@
     }
     function paintBar() {
       bar.innerHTML =
-        '<span class="chip"><b>HTML</b></span>' +
+        '<span class="ed-kind"><i class="ed-kind-dot" style="--kc:#ea580c"></i><b>HTML</b></span>' +
         '<span class="chip">编码 <b>' + esc(res.encoding) + '</b></span>' +
         '<span class="chip">' + (editable ? '沙箱内可运行脚本，支持点击互动' : '只读预览') + '</span>' +
         '<span class="strip-spacer"></span>' +
@@ -804,7 +849,7 @@
     // 源码输入后自动延迟刷新互动预览（300ms debounce，仅当切换到预览时或直接更新 iframe）
     srcEl.addEventListener('input', function () {
       clearTimeout(frameTimer);
-      frameTimer = setTimeout(function () { if (alive(token) && mode === 'source') { frame.srcdoc = buildHtmlSrcdoc(srcEl.value, entry); } }, 350);
+      frameTimer = setTimeout(function () { if (alive(token) && mode === 'source') { renderFrame(); } }, 350);
     });
     paintBar();
     applyMode();
@@ -1142,9 +1187,9 @@
     let previewSeq = 0;
 
     body.innerHTML =
-      '<div class="pv-strip edit-strip" data-ppt-bar></div>' +
+      '<div class="pv-strip edit-strip ed-strip" data-ppt-bar></div>' +
       '<div class="pptx-pane pv-scroll" data-ppt-pv><div class="pptx-host pv-anim"></div></div>' +
-      '<div class="pptx-pane pv-scroll hidden" data-ppt-edit><div class="pptx-edit-card"><div class="pptx-edit-note">直接修改每页的文字内容，版式、图片、表格结构和动画保持不变；空文本也可以重新填写。保存后会写回原文件。</div><div class="pptx-edit-cards" data-ppt-cards></div></div></div>';
+      '<div class="pptx-pane pv-scroll hidden" data-ppt-edit><div class="pptx-edit-card"><div class="ed-paper-note"><span><b>文字大纲编辑</b> · 直接修改每页的文字内容，版式、图片、表格结构和动画保持不变；空文本也可以重新填写。保存后会写回原文件。</span></div><div class="pptx-edit-cards" data-ppt-cards></div></div></div>';
     stripEl = body.querySelector('[data-ppt-bar]');
     pvPane = body.querySelector('[data-ppt-pv]');
     editPane = body.querySelector('[data-ppt-edit]');
@@ -1158,8 +1203,9 @@
     }
     function paintBar() {
       stripEl.innerHTML =
-        '<span class="chip"><b>PowerPoint</b></span>' +
+        '<span class="ed-kind"><i class="ed-kind-dot" style="--kc:#d24726"></i><b>PowerPoint 演示</b></span>' +
         '<span class="chip">共 <b>' + slides.length + '</b> 页</span>' +
+        '<span class="chip">保留版式与动画</span>' +
         '<span class="strip-spacer"></span>' +
         (editable ? '<span class="edit-seg"><button class="mini-btn' + (mode === 'preview' ? ' on' : '') + '" data-ppt-mode="preview">幻灯片预览</button><button class="mini-btn' + (mode === 'edit' ? ' on' : '') + '" data-ppt-mode="edit">编辑文字</button></span>' : '<span class="chip warn">' + esc(entry._virtual ? '压缩包内只读预览' : (!parsed ? '无法解析编辑结构，仅预览' : '只读')) + '</span>') +
         '<span class="edit-dirty hidden" data-dirty>● 未保存</span>' +
@@ -1406,6 +1452,7 @@
     const res = await omni.readBuffer(entry.path);
     check(token);
     const ab = toAB(res.data);
+    const abForEdit = ab.slice(0); // pdf.js 会接管传入的 ArrayBuffer，编辑另存一份原始副本
     const base = new URL('../../node_modules/pdfjs-dist/', document.baseURI).href;
     const task = pdfjsLib.getDocument({ data: ab, cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/' });
     const pdf = await task.promise;
@@ -1413,14 +1460,18 @@
     const pageCount = pdf.numPages;
     opts.setExtra(' · 共 ' + pageCount + ' 页');
 
+    const pdfCanEdit = !entry._virtual && !res.truncated && res.size < 120 * 1024 * 1024;
     body.innerHTML =
       '<div class="pdf-shell">' +
-        '<div class="pv-strip"><span class="chip">共 <b>' + pageCount + '</b> 页</span>' +
+        '<div class="pv-strip edit-strip ed-strip">' +
+          '<span class="ed-kind"><i class="ed-kind-dot" style="--kc:#dc2626"></i><b>PDF 文档</b></span>' +
+          '<span class="chip">共 <b>' + pageCount + '</b> 页</span>' +
           '<span class="pdf-ctl"><button class="icon-btn" data-pdf="out" title="缩小"><svg class="ic"><use href="#i-zoom-out"/></svg></button>' +
           '<span class="pdf-zoomval" data-pdf="val">—</span>' +
           '<button class="icon-btn" data-pdf="in" title="放大"><svg class="ic"><use href="#i-zoom-in"/></svg></button>' +
           '<button class="mini-btn" data-pdf="fit">适应宽度</button></span>' +
           '<span class="strip-spacer"></span>' +
+          (pdfCanEdit ? '<button class="ed-tool-btn" data-pdf="organize" title="排序、旋转、删除、复制或追加页面"><svg class="ic"><use href="#i-layers"/></svg>整理页面</button>' : '<span class="chip">只读预览</span>') +
           '<button class="mini-btn" data-pdf="ext"><svg class="ic"><use href="#i-external"/></svg>系统打开</button>' +
         '</div>' +
         '<div class="pdf-scroll pv-scroll"><div class="pdf-pages"></div></div>' +
@@ -1507,6 +1558,13 @@
         if (act === 'in') { fitMode = false; scale = clamp(scale * 1.25, 0.2, 6); buildPages(); }
         else if (act === 'out') { fitMode = false; scale = clamp(scale / 1.25, 0.2, 6); buildPages(); }
         else if (act === 'fit') refit();
+        else if (act === 'organize') {
+          if (io) { io.disconnect(); io = null; }
+          if (window.AstroEdit && window.AstroEdit.openPdfOrganizer) {
+            window.AstroEdit.openPdfOrganizer(entry, body, token, opts, editApi, { pdf: pdf, ab: abForEdit, pageCount: pageCount })
+              .catch(function (e) { toast('无法进入页面整理：' + ((e && e.message) || e)); });
+          } else toast('页面整理组件未加载');
+        }
         else if (act === 'ext') omni.openPath(entry.path);
       });
     });
@@ -1905,6 +1963,7 @@
         '<button class="icon-btn" data-img="in" title="放大（滚轮）"><svg class="ic"><use href="#i-zoom-in"/></svg></button>' +
         '<button class="icon-btn" data-img="fit" title="适应窗口（双击）"><svg class="ic"><use href="#i-fit"/></svg></button>' +
         '<button class="icon-btn" data-img="one" title="原始尺寸 1:1" style="font-size:10.5px;font-weight:700">1:1</button>' +
+        (cfg.onEdit ? '<div class="vsep"></div><button class="icon-btn" data-img="edit" title="编辑图片（旋转 / 翻转 / 光色调整）"><svg class="ic"><use href="#i-settings"/></svg></button>' : '') +
         '<div class="vsep"></div>' +
         '<button class="icon-btn" data-img="rot" title="旋转 90°"><svg class="ic"><use href="#i-rotate"/></svg></button>' +
         '<button class="icon-btn" data-img="full" title="全屏查看（空格）"><svg class="ic"><use href="#i-fullscreen"/></svg></button>' +
@@ -1995,6 +2054,7 @@
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         const act = btn.getAttribute('data-img');
+        if (act === 'edit') { if (cfg.onEdit) cfg.onEdit(); return; }
         if (act === 'in') zoom = clamp(zoom * 1.25, 0.05, 30);
         else if (act === 'out') zoom = clamp(zoom / 1.25, 0.05, 30);
         else if (act === 'fit') { reset(); return; }
@@ -2079,11 +2139,16 @@
     }
     opts.setExtra('' + (live ? (motion ? ' · 含动态照片视频' : ' · 含实况视频') : ''));
     body.innerHTML = '';
+    const imgEditable = !isSvg && !entry._virtual && window.AstroEdit && window.AstroEdit.canEditImage && window.AstroEdit.canEditImage(entry);
     openImageStage(body, opts, {
       src: entry.url, plain: isSvg, sizeText: fmtSize(entry.size), live: live,
       lbEntry: entry,
+      onEdit: imgEditable ? function () {
+        window.AstroEdit.openImageEditor(entry, body, token, opts, editApi).catch(function (e) { toast('无法进入图片编辑：' + ((e && e.message) || e)); });
+      } : null,
       onError: function () { throw new Error('图片解码失败，可能文件已损坏'); }
     });
+    if (imgEditable) opts.setExtra(' · 可编辑图片');
     check(token);
   }
 
@@ -2956,4 +3021,12 @@
       }
     });
   }
+
+  /* ------------------------- 共享编辑 API ------------------------- */
+  const editApi = {
+    esc: esc, escAttr: escAttr, clamp: clamp, fmtSize: fmtSize, toast: toast, copyText: copyText,
+    alive: alive, check: check, setDirtyState: setDirtyState, dirtyChip: dirtyChip,
+    editBlockReason: editBlockReason, countText: countText, detectEol: detectEol, toLf: toLf, fromLf: fromLf,
+    odtToHtml: odtToHtml, rtfToHtml: rtfToHtml, onCleanup: onCleanup
+  };
 })();

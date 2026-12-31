@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.8.1 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.9.0 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.8.1 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.9.0 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.8.1) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.9.0) 下载：
 
-- **`AstroRead-0.8.1-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.8.1-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.8.1-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.9.0-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.9.0-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.9.0-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -30,6 +30,16 @@
 
 ![外部打开文件默认折叠左侧两栏](docs/screenshots/external-open-focused.png)
 
+统一编辑工作台（v0.9.0）——同一套工具条、纸面排版与保存流程：
+
+| 表格编辑（CSV / XLSX / XLS / ODS） | Word 文稿编辑（DOCX / ODT / RTF） |
+| --- | --- |
+| ![表格编辑](docs/screenshots/editor-table.png) | ![文稿编辑](docs/screenshots/editor-docx.png) |
+| 演示文稿编辑（PPTX / ODP） | 图片编辑（旋转 / 翻转 / 滤镜） |
+| ![演示编辑](docs/screenshots/editor-odp.png) | ![图片编辑](docs/screenshots/editor-image.png) |
+| Markdown 所见即所得 | PDF 页面整理 |
+| ![Markdown 编辑](docs/screenshots/editor-markdown.png) | ![PDF 页面整理](docs/screenshots/editor-pdf.png) |
+
 | OFD 版式文档 | FB2 电子书 |
 | --- | --- |
 | ![OFD](docs/screenshots/ofd.png) | ![FB2](docs/screenshots/fb2.png) |
@@ -46,6 +56,15 @@
 
 ## 功能一览
 
+- **统一编辑工作台（v0.9.0 新增）**：
+  - **家族式编辑界面**：所有可编辑格式统一使用同一套编辑工具条（类型色点、状态信息、胶囊模式切换、未保存提示与蓝色「保存」按钮）、纸面 / 卡片排版与深浅双主题；工具条操作分区清楚，编辑区留白更干净
+  - **表格**：新增 CSV / TSV / XLSX / XLS / ODS 编辑工作台——双击单元格或公式栏输入，支持以 `=` 开头的公式、键盘导航、撤销 / 重做、追加行列、多工作表切换；保存时保留原分隔符、换行与其它工作表（基于 SheetJS 写回）
+  - **文稿**：新增 DOCX / ODT / RTF 纸面编辑——段落左侧识别标题 / 副标题 / 正文 / 列表 / 引用，Enter 新建段落、空段 Backspace 删除、悬停删除段落、底部追加段落；DOCX 只重写改动段落并尽量保留图片、表格与域，ODT 替换改动段落文字并重新打包，RTF 支持加粗 / 斜体 / 下划线并写回规范化 RTF
+  - **演示**：PPTX 保持逐页文字编辑；新增 ODP 逐页提取标题与正文文字编辑，保存写回 `content.xml` 并刷新版式预览
+  - **矢量与图片**：SVG 支持带行号源码编辑与防抖实时图形预览；JPG / PNG / WebP / BMP 图片查看器新增「编辑图片」——左右旋转 90°、水平 / 垂直翻转、亮度 / 对比度 / 饱和度滑杆与 4 套预设滤镜，保存按原格式写回并刷新预览
+  - **PDF 页面整理**：缩略图卡片网格，可拖动 / 按钮调整顺序、左右旋转 90°、复制、删除（至少保留一页）、追加 A4 空白页、还原；保存用 pdf-lib 重建 PDF 并写回原文件，原有文字与矢量内容保持
+  - **文本 / Markdown / HTML**：TXT / 代码新增行号栏与「阅读视图 / 编辑」分段切换；Markdown 与 HTML 沿用所见即所得 / 源码双模式并使用统一工具条；修复 HTML 互动预览在沙箱下空白的问题（改为 Blob URL 加载，按钮 / 脚本 / 表单可正常交互）
+  - **诚实边界**：旧版二进制 `.doc` / `.ppt`、OFD、EPUB / FB2 电子书，GIF / HEIC / TIFF / PSD / RAW / ICNS / TGA / Netpbm 图片，以及音视频、字体、压缩包、安装包、CAD / GIS / 点云等专业格式仍为只读查看；PDF 只做页面整理，不改写正文；RTF 保存会将复杂表格 / 图片 / 嵌入对象简化为规范化基础 RTF；编辑前建议保留原文件备份
 - **CAD 与地理测绘专业格式（v0.8.0 新增）**：
   - **CAD 图纸**：DWG（R12–2018+）、DXF（ASCII / 二进制）、DWFx、SXF（SFC / P21 / SFZ / P2Z）、Jw_cad（JWW / JWC）离线预览；按图纸布局展示，支持图层开关、多图纸切换、滚轮缩放与拖动平移；对带离群实体的 DWG 自动裁剪空白视口，大范围地形图自动保证线宽可见。旧版 DWF、加密图纸、三维模型与 DGN 给出明确说明卡
   - **GIS 矢量数据**：Shapefile（.shp 自动读取同名 .shx 索引、.dbf 属性表、.prj 坐标系与 .cpg 编码）、DBF 独立属性表、SHX 索引、PRJ / QPJ / WKT / CPG 坐标系卡片；KML、KMZ（取 doc.kml）、GPX（航点 / 轨迹 / 路线）、GeoJSON（点 / 线 / 面 / Multi*）、GML
@@ -95,13 +114,10 @@
   - **未保存三选一**：有未保存修改时，切换文件、切换文件夹、返回首页、历史前进/后退、多文件打开都会弹出统一确认框，可选择「保存并继续」「不保存」或「取消」，不再只能保存或卡在原处
   - **预览按钮更明确**：原预览区「打开」更名为「外部打开」，避免与左侧打开入口混淆；查看压缩包内条目或多文件列表时，不可用的上/下一个按钮会正确置灰
   - **界面清理**：移除侧栏隐藏的重复最近列表，最近打开只在首页展示
-- **右侧可交互工作区（v0.5.0 新增）**：
-  - **TXT / 代码**：直接在右侧编辑，保留原编码（UTF-8 / UTF-8 BOM / UTF-16 / GB18030 / Big5 / Shift_JIS 等）与换行符（CRLF / LF），保存时原子写回原文件，也可一键切换回阅读视图
-  - **Markdown**：默认所见即所得（标题、表格、任务列表、代码块、图片、引用直接排版编辑），支持加粗、斜体、标题、引用、列表、链接、图片、分割线工具栏；可随时切到源码模式编辑；保存时用 Turndown 转回 Markdown，图片与本地链接保持原始相对路径，YAML frontmatter 原样保留
-  - **HTML**：在沙箱 iframe 中直接互动预览（按钮、脚本、表单可用，相对图片 / 样式资源自动解析），可切换源码模式直接修改并保存，保存后刷新预览
-  - **PPTX**：可在「编辑文字」视图逐页直接修改所有幻灯片文字并写回原 PPTX，版式、图片、表格结构保持不变；`.ppt` 旧格式仍为只读文字提取
-  - **压缩包**：打开 ZIP / 7Z / TAR.GZ 等后，点击任意非加密条目即可在应用内直接预览图片、Markdown、文本、代码、PDF、音视频等；顶部提供「返回压缩包」导航，压缩包内文件为只读预览
-  - **安全保护**：支持 Ctrl / Cmd + S 保存；切换文件、切换文件夹、返回首页、历史前进/后退时会弹出未保存确认框，可选择「保存并继续」「不保存」或「取消」，关闭窗口时也会提示未保存修改；超过 8MB 或读取时被截断的文本文件、压缩包内文件保持只读
+- **只读预览与未保存保护**：
+  - 压缩包内文件保持只读预览，点击列表条目即可在应用内查看，顶部提供「返回压缩包」导航
+  - 有未保存修改时，切换文件 / 文件夹、返回首页、历史前进后退都会弹出「保存并继续 / 不保存 / 取消」确认框，关闭窗口时也会提示；支持 Ctrl / Cmd + S 保存
+  - 超过 8MB、读取时被截断的文本文件与压缩包内文件保持只读
 - **自动更新可靠性（v0.7.3 增强）**：
   - **双网络栈**：更新检查、下载源探测与安装包下载同时使用 Chromium `net.fetch`（跟随系统代理 / 系统证书）与 Node `fetch` 竞速，自动接管失败通道，避免 Windows 代理 / VPN 环境下集体 `fetch failed`
   - **多清单源与旧缓存保护**：并行请求 GitHub raw / github.com raw、gh-proxy.org、gh-proxy.com、ghproxy.net 与 GitHub API；jsDelivr 仅作为缓存兜底，旧版本缓存不会遮蔽更新版本
@@ -135,6 +151,7 @@ src/shared/kinds.js     扩展名 → 类型识别（主进程与渲染进程共
 src/renderer/index.html 界面骨架 + UMD 库脚本
 src/renderer/styles.css + extra-langs.css  深/浅双主题样式
 src/renderer/preview.js 各格式渲染器
+src/renderer/editor.js + editor.css  统一编辑工作台（表格 / 文稿 / 演示 / SVG / 图片 / PDF / RTF）
 src/renderer/geo.js    CAD 图纸与地理测绘格式渲染（DWG/DXF、Shapefile/KML/GPX/GeoJSON/GML、LAS/测绘点）
 src/renderer/app.js     应用状态、列表、主题、灯箱、快捷键
 src/renderer/test.js    仅 OMNI_TEST=1 时运行的自动化验收脚本

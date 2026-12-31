@@ -485,9 +485,9 @@
     await shot('u10-settings-update');
     // 模拟长更新公告，验证弹窗撑到上限后内容区可滚动、更新页红点可见
     const restoreUpdate = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.0', latestVersion: '0.8.1', hasUpdate: true, status: 'available',
-      title: '星阅 AstroRead v0.8.1（预览版）', publishedAt: '2027-01-01T08:00:00.000Z',
-      notes: '## 更新公告\n\n### CAD 与地理测绘专业格式（v0.8.0）\n\n- 新增 DWG / DXF / DWFx / SXF / Jw_cad 等 CAD 图纸离线预览，支持图层开关、图纸切换与缩放平移。\n- 新增 SHP / KML / KMZ / GPX / GeoJSON / GML / DBF / PRJ 等地理信息数据预览，可浏览要素、属性表与坐标系。\n- 新增 LAS 点云与 CASS .dat / XYZ / PTS 坐标观测数据预览，支持高程着色、分类着色与属性查看。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.0，新版 v0.8.1。\n- 更新完成后应用会自动重新打开星阅。\n',
+      currentVersion: '0.8.1', latestVersion: '0.9.0', hasUpdate: true, status: 'available',
+      title: '星阅 AstroRead v0.9.0（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
+      notes: '## 更新公告\n\n### 统一编辑工作台（v0.9.0）\n\n- 新增表格、文稿、演示、矢量图、图片与 PDF 页面整理等编辑工作台，统一的编辑工具条、纸面排版与未保存提示。\n- 支持 TXT / 代码、Markdown、HTML、CSV / XLSX / XLS / ODS、DOCX / ODT / RTF、PPTX / ODP、SVG、JPG / PNG / WebP / BMP 图片与 PDF 页面整理。\n- 所有保存都写回原文件，切换文件前会提示保存、不保存或取消。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.9.0。\n- 更新完成后应用会自动重新打开星阅。\n',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }, platform: 'win32', canInstall: false
     });
     await wait(650);
@@ -509,7 +509,7 @@
     await wait(300);
     // 模拟安装助手未启动的错误态：保留已下载状态并显示「运行安装程序」兜底
     const restoreInstallError = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.0', latestVersion: '0.8.1', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
+      currentVersion: '0.8.1', latestVersion: '0.9.0', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
       error: '后台安装任务没有启动，已取消本次安装；请重试或点击「运行安装程序」。',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }
     });
@@ -586,6 +586,434 @@
     await wait(500);
     document.querySelector('#updClose').click();
     await wait(200);
+
+    // 8d. 编辑与保存回归：文本 / 表格 / 文稿 / 演示 / SVG / 图片 / PDF / ODP（统一使用 _edit/ 副本，避免改动原样本）
+    await OmniUI.navigate(dir + '/_edit');
+    await wait(450);
+    {
+      const editFails = [];
+      const echeck = function (name, cond) {
+        if (!cond) editFails.push(name);
+        log('EDIT_CHECK ' + name + ' ' + (cond ? 'ok' : 'FAIL'));
+      };
+      const openEditFile = async function (name, ms) {
+        await OmniUI.openFileInFolder(dir + '/_edit/' + name);
+        await wait(ms);
+      };
+      const fireInput = function (el) { el.dispatchEvent(new Event('input', { bubbles: true })); };
+      const readTextFile = async function (rel) { const r = await omni.readText(dir + '/_edit/' + rel); return (r && r.text) || ''; };
+      const readZipEntry = async function (rel, entryName) {
+        const r = await omni.readBuffer(dir + '/_edit/' + rel);
+        const z = await JSZip.loadAsync(new Uint8Array(r.data));
+        const f = z.file(entryName);
+        return f ? await f.async('string') : '';
+      };
+      const dirtyVisible = function () {
+        const d = document.querySelector('#pvBody [data-dirty]');
+        return !!d && !d.classList.contains('hidden');
+      };
+
+      // (1) 纯文本
+      await openEditFile('笔记.txt', 800);
+      {
+        const ta = document.querySelector('#pvBody textarea.edit-ta');
+        let ok = false;
+        if (ta) {
+          ta.value = (ta.value || '') + '\n星阅编辑回归 TXT';
+          fireInput(ta);
+          await wait(150);
+          const dv = dirtyVisible();
+          await shot('e00-txt-edit');
+          const sb = document.querySelector('#pvBody [data-save]');
+          if (sb) sb.click();
+          await wait(550);
+          const txt = await readTextFile('笔记.txt');
+          ok = dv && txt.includes('星阅编辑回归 TXT') && sb && sb.disabled;
+        }
+        echeck('txt-edit-save', ok);
+      }
+
+      // (1b) Markdown 所见即所得编辑
+      await openEditFile('说明.md', 850);
+      {
+        let ok = false, detail = {};
+        const wys = document.querySelector('#pvBody [data-md-wys]');
+        if (wys) {
+          const p = document.createElement('p');
+          p.textContent = '星阅编辑回归 Markdown';
+          wys.appendChild(p);
+          fireInput(wys);
+          await wait(180);
+          const dv = dirtyVisible();
+          await shot('e00a-md-edit');
+          const sb = document.querySelector('#pvBody [data-save]');
+          if (dv && sb) sb.click();
+          await wait(600);
+          const txt = await readTextFile('说明.md');
+          detail = { dirty: dv, hit: txt.includes('星阅编辑回归 Markdown'), disabled: sb && sb.disabled };
+          ok = dv && detail.hit && sb && sb.disabled;
+        }
+        echeck('md-edit-save', ok);
+        log('EDIT_DETAIL md ' + JSON.stringify(detail));
+      }
+
+      // (1c) HTML 互动预览与源码编辑
+      await openEditFile('晨光小站.html', 950);
+      {
+        let ok = false, detail = {};
+        const src = document.querySelector('#pvBody [data-html-src]');
+        if (src) {
+          const modeBtn = document.querySelector('#pvBody [data-html-mode="source"]');
+          if (modeBtn) modeBtn.click();
+          await wait(220);
+          src.value = src.value.replace('</body>', '    <p id="edited-mark">星阅编辑回归 HTML</p>\n</body>');
+          fireInput(src);
+          await wait(650);
+          const dv = dirtyVisible();
+          await shot('e00b-html-edit');
+          const sb = document.querySelector('#pvBody [data-save]');
+          if (dv && sb) sb.click();
+          await wait(650);
+          const txt = await readTextFile('晨光小站.html');
+          const pvBtn = document.querySelector('#pvBody [data-html-mode="preview"]');
+          if (pvBtn) pvBtn.click();
+          await wait(700);
+          const frame = document.querySelector('#pvBody [data-html-frame]');
+          await wait(1100);
+          const previewHit = !!(frame && ((frame.dataset && frame.dataset.htmlSource === 'blob' && /^blob:/.test(frame.getAttribute('src') || '')) || String(frame.getAttribute('srcdoc') || frame.srcdoc || '').indexOf('星阅编辑回归 HTML') >= 0));
+          await shot('e00c-html-preview');
+          detail = { dirty: dv, hit: txt.includes('星阅编辑回归 HTML'), previewHit: previewHit, disabled: sb && sb.disabled };
+          ok = dv && detail.hit && previewHit && sb && sb.disabled;
+        }
+        echeck('html-edit-save', ok);
+        log('EDIT_DETAIL html ' + JSON.stringify(detail));
+      }
+
+      // (2) CSV 内联表格编辑
+      await openEditFile('employees.csv', 1000);
+      {
+        const editBtn = document.querySelector('#pvBody [data-sh-mode="edit"]');
+        if (editBtn) editBtn.click();
+        await wait(420);
+        const cell = document.querySelector('#pvBody td[data-r="1"][data-c="1"]');
+        let ok = false, msg = '';
+        if (cell) {
+          cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+          await wait(220);
+          const inp = document.querySelector('#pvBody [data-sh-cell-input]');
+          if (inp && !inp.classList.contains('hidden')) {
+            inp.value = '增长部';
+            inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            await wait(380);
+          }
+          const after = document.querySelector('#pvBody td[data-r="1"][data-c="1"]');
+          msg = after ? after.textContent : 'no-cell';
+          const dv = dirtyVisible();
+          await shot('e01-csv-edit');
+          document.documentElement.setAttribute('data-theme', 'light');
+          await wait(280);
+          await shot('e01b-csv-edit-light');
+          document.documentElement.setAttribute('data-theme', 'dark');
+          await wait(180);
+          const sb = document.querySelector('#pvBody [data-save]');
+          if (dv && sb) sb.click();
+          await wait(650);
+          const txt = await readTextFile('employees.csv');
+          ok = !!after && after.textContent === '增长部' && dv && txt.includes('张明,增长部') && txt.includes('UI 设计师, 资深') && sb && sb.disabled;
+        }
+        echeck('csv-edit-save', ok);
+        log('EDIT_DETAIL csv ' + JSON.stringify({ cell: msg }));
+      }
+
+      // (3) XLSX 单元格编辑与写回
+      await openEditFile('销售数据.xlsx', 1500);
+      {
+        const eb = document.querySelector('#pvBody [data-sh-mode="edit"]');
+        let ok = false, detail = {};
+        if (eb) {
+          eb.click(); await wait(500);
+          const td = document.querySelector('#pvBody td[data-r="3"][data-c="1"]') || document.querySelector('#pvBody td[data-r="2"][data-c="1"]') || document.querySelector('#pvBody td[data-r="1"][data-c="1"]');
+          if (td) {
+            const r = +td.getAttribute('data-r'), c = +td.getAttribute('data-c');
+            td.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            await wait(240);
+            const inp = document.querySelector('#pvBody [data-sh-cell-input]');
+            if (inp && !inp.classList.contains('hidden')) {
+              inp.value = '星阅表格测试';
+              inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+              await wait(420);
+            }
+            const dv = dirtyVisible();
+            await shot('e02-xlsx-edit');
+            const sb = document.querySelector('#pvBody [data-save]');
+            if (dv && sb) sb.click();
+            await wait(1100);
+            const res = await omni.readBuffer(dir + '/_edit/销售数据.xlsx');
+            const wb = XLSX.read(new Uint8Array(res.data), { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const cell = ws[XLSX.utils.encode_cell({ r: r, c: c })];
+            detail = { r: r, c: c, val: cell && cell.v, sheets: wb.SheetNames.length, dirty: dv, disabled: sb && sb.disabled };
+            ok = !!cell && String(cell.v) === '星阅表格测试' && dv && sb && sb.disabled === true;
+          }
+        }
+        echeck('xlsx-edit-save', ok);
+        log('EDIT_DETAIL xlsx ' + JSON.stringify(detail));
+      }
+
+      // (4) DOCX 段落编辑、新增段落、写回与预览
+      await openEditFile('项目周报.docx', 2300);
+      {
+        let ok = false, detail = {};
+        const eb = document.querySelector('#pvBody [data-doc-mode="edit"]');
+        if (eb) {
+          eb.click(); await wait(500);
+          let blocks = document.querySelectorAll('#pvBody .doc-block');
+          if (blocks.length > 2) {
+            blocks[1].textContent = blocks[1].textContent + '（星阅DOCX编辑）';
+            fireInput(blocks[1]); await wait(140);
+            const addBtn = document.querySelector('#pvBody [data-doc-add]');
+            if (addBtn) addBtn.click();
+            await wait(280);
+            blocks = document.querySelectorAll('#pvBody .doc-block');
+            const last = blocks[blocks.length - 1];
+            last.textContent = '星阅DOCX新增段落';
+            fireInput(last); await wait(180);
+            const dv = dirtyVisible();
+            await shot('e03-docx-edit');
+            const sb = document.querySelector('#pvBody [data-save]');
+            if (dv && sb) sb.click();
+            await wait(1000);
+            const xml = await readZipEntry('项目周报.docx', 'word/document.xml');
+            const doc = new DOMParser().parseFromString(xml, 'application/xml');
+            const parseErr = doc.getElementsByTagName('parsererror').length > 0;
+            const pe = document.querySelector('#pvBody [data-doc-mode="preview"]');
+            if (pe) pe.click();
+            await wait(1700);
+            const pvText = (document.querySelector('#pvBody [data-doc-pv]') || {}).innerText || '';
+            detail = { xmlLen: xml.length, parseErr: parseErr, edited: xml.includes('星阅DOCX编辑'), added: xml.includes('星阅DOCX新增段落'), pv: pvText.includes('星阅DOCX新增段落'), dirty: dv, disabled: sb && sb.disabled };
+            ok = dv && !parseErr && detail.edited && detail.added && detail.pv && sb && sb.disabled;
+          }
+        }
+        echeck('docx-edit-save', ok);
+        log('EDIT_DETAIL docx ' + JSON.stringify(detail));
+      }
+
+      // (5) ODT 段落编辑、删除、新增、写回与预览
+      await openEditFile('会议纪要.odt', 950);
+      {
+        let ok = false, detail = {};
+        const eb = document.querySelector('#pvBody [data-doc-mode="edit"]');
+        if (eb) {
+          eb.click(); await wait(420);
+          let blocks = document.querySelectorAll('#pvBody .doc-block');
+          if (blocks.length > 3) {
+            blocks[1].textContent = blocks[1].textContent + '（星阅ODT编辑）';
+            fireInput(blocks[1]); await wait(140);
+            const delBtn = blocks[0].parentNode.querySelector('.doc-block-del');
+            if (delBtn) delBtn.click();
+            await wait(220);
+            const addBtn = document.querySelector('#pvBody [data-doc-add]');
+            if (addBtn) addBtn.click();
+            await wait(260);
+            blocks = document.querySelectorAll('#pvBody .doc-block');
+            const last = blocks[blocks.length - 1];
+            last.textContent = '星阅ODT新增段落';
+            fireInput(last); await wait(160);
+            const dv = dirtyVisible();
+            await shot('e04-odt-edit');
+            const sb = document.querySelector('#pvBody [data-save]');
+            if (dv && sb) sb.click();
+            await wait(800);
+            const xml = await readZipEntry('会议纪要.odt', 'content.xml');
+            const doc = new DOMParser().parseFromString(xml, 'application/xml');
+            const parseErr = doc.getElementsByTagName('parsererror').length > 0;
+            const pe = document.querySelector('#pvBody [data-doc-mode="preview"]');
+            if (pe) pe.click();
+            await wait(700);
+            const pvText = (document.querySelector('#pvBody [data-doc-pv]') || {}).innerText || '';
+            detail = { parseErr: parseErr, edited: xml.includes('星阅ODT编辑'), added: xml.includes('星阅ODT新增段落'), deleted: !xml.includes('项目会议纪要'), pv: pvText.includes('星阅ODT新增段落'), dirty: dv };
+            ok = dv && !parseErr && detail.edited && detail.added && detail.deleted && detail.pv;
+          }
+        }
+        echeck('odt-edit-save', ok);
+        log('EDIT_DETAIL odt ' + JSON.stringify(detail));
+      }
+
+      // (6) PPTX 文字编辑写回
+      await openEditFile('产品发布会.pptx', 3300);
+      {
+        let ok = false, detail = {};
+        const eb = document.querySelector('#pvBody [data-ppt-mode="edit"]');
+        if (eb) {
+          eb.click(); await wait(480);
+          const ta = document.querySelector('#pvBody .ppt-text-input');
+          if (ta) {
+            ta.value = '星阅PPT编辑测试';
+            fireInput(ta);
+            await wait(180);
+            const dv = dirtyVisible();
+            await shot('e05-pptx-edit');
+            const sb = document.querySelector('#pvBody [data-save]');
+            if (dv && sb) sb.click();
+            await wait(1500);
+            const xml = await readZipEntry('产品发布会.pptx', 'ppt/slides/slide1.xml');
+            detail = { dirty: dv, hit: xml.includes('星阅PPT编辑测试'), disabled: sb && sb.disabled };
+            ok = dv && detail.hit && sb && sb.disabled;
+          }
+        }
+        echeck('pptx-edit-save', ok);
+        log('EDIT_DETAIL pptx ' + JSON.stringify(detail));
+      }
+
+      // (7) ODP 文字编辑写回
+      await openEditFile('演示文稿样例.odp', 800);
+      {
+        let ok = false, detail = {};
+        const eb = document.querySelector('#pvBody [data-odp-mode="edit"]');
+        if (eb) {
+          eb.click(); await wait(350);
+          const ta = document.querySelector('#pvBody .ppt-text-input');
+          if (ta) {
+            ta.value = '星阅ODP编辑测试';
+            fireInput(ta);
+            await wait(160);
+            const dv = dirtyVisible();
+            await shot('e06-odp-edit');
+            const sb = document.querySelector('#pvBody [data-save]');
+            if (dv && sb) sb.click();
+            await wait(750);
+            const xml = await readZipEntry('演示文稿样例.odp', 'content.xml');
+            detail = { dirty: dv, hit: xml.includes('星阅ODP编辑测试'), disabled: sb && sb.disabled };
+            ok = dv && detail.hit && sb && sb.disabled;
+          }
+        }
+        echeck('odp-edit-save', ok);
+        log('EDIT_DETAIL odp ' + JSON.stringify(detail));
+      }
+
+      // (7b) RTF 富文本编辑与规范化写回
+      await openEditFile('简报.rtf', 900);
+      {
+        let ok = false, detail = {};
+        const root = document.querySelector('#pvBody [data-rtf-wys]');
+        if (root) {
+          const firstP = root.querySelector('p') || root;
+          firstP.textContent = (firstP.textContent || '') + '（星阅RTF编辑）';
+          fireInput(root);
+          await wait(180);
+          const dv = dirtyVisible();
+          await shot('e06b-rtf-edit');
+          const sb = document.querySelector('#pvBody [data-save]');
+          if (dv && sb) sb.click();
+          await wait(700);
+          const r = await omni.readBuffer(dir + '/_edit/简报.rtf');
+          const raw = new TextDecoder('utf-8').decode(new Uint8Array(r.data));
+          const decoded = raw.replace(/\\u(-?\d+)\?/g, function (m, n) { let c = parseInt(n, 10); if (c < 0) c += 65536; return String.fromCharCode(c); });
+          detail = { dirty: dv, head: raw.slice(0, 6), hit: decoded.includes('星阅RTF编辑'), disabled: sb && sb.disabled };
+          ok = dv && raw.indexOf('{\\rtf1') === 0 && detail.hit && sb && sb.disabled;
+        }
+        echeck('rtf-edit-save', ok);
+        log('EDIT_DETAIL rtf ' + JSON.stringify(detail));
+      }
+
+      // (8) SVG 源码编辑与实时预览
+      await openEditFile('vector.svg', 1000);
+      {
+        let ok = false, detail = {};
+        const img = document.querySelector('#pvBody [data-svg-img]');
+        const imgOk = !!img && img.complete && img.naturalWidth > 0;
+        const eb = document.querySelector('#pvBody [data-svg-mode="edit"]');
+        if (eb) {
+          eb.click(); await wait(280);
+          const ta = document.querySelector('#pvBody [data-svg-src]');
+          if (ta) {
+            ta.value = ta.value.replace('<svg ', '<!-- 星阅SVG编辑测试 -->\n<svg ');
+            fireInput(ta);
+            await wait(220);
+            const dv = dirtyVisible();
+            await shot('e07-svg-edit');
+            const sb = document.querySelector('#pvBody [data-save]');
+            if (dv && sb) sb.click();
+            await wait(550);
+            const txt = await readTextFile('vector.svg');
+            detail = { imgOk: imgOk, dirty: dv, hit: txt.includes('星阅SVG编辑测试'), disabled: sb && sb.disabled };
+            ok = imgOk && dv && detail.hit && sb && sb.disabled;
+          }
+        }
+        echeck('svg-edit-save', ok);
+        log('EDIT_DETAIL svg ' + JSON.stringify(detail));
+      }
+
+      // (9) 图片编辑：旋转 + 预设 + 保存写回并重新载入
+      await openEditFile('photo.jpg', 1100);
+      {
+        let ok = false, detail = {};
+        const stageImg = document.querySelector('#pvBody .img-canvas img');
+        const beforeW = stageImg ? stageImg.naturalWidth : 0, beforeH = stageImg ? stageImg.naturalHeight : 0;
+        const eb = document.querySelector('#pvBody .img-toolbar [data-img="edit"]');
+        if (eb) {
+          eb.click(); await wait(700);
+          const layout = document.querySelector('#pvBody .imged-layout');
+          const rotBtn = document.querySelector('#pvBody [data-im-rot="90"]');
+          const preset = document.querySelector('#pvBody [data-im-preset="vivid"]');
+          if (rotBtn) rotBtn.click();
+          if (preset) preset.click();
+          await wait(450);
+          const dv = dirtyVisible();
+          await shot('e08-image-edit');
+          if (dv) { const sb = document.querySelector('#pvBody [data-save]'); if (sb) sb.click(); }
+          await wait(1900);
+          const reloaded = document.querySelector('#pvBody .img-canvas img');
+          const afterW = reloaded ? reloaded.naturalWidth : 0, afterH = reloaded ? reloaded.naturalHeight : 0;
+          detail = { backToStage: !!reloaded, beforeW: beforeW, beforeH: beforeH, afterW: afterW, afterH: afterH, layout: !!layout, dirty: dv };
+          ok = !!layout && dv && !!reloaded && beforeW > 0 && afterW === beforeH && afterH === beforeW;
+        }
+        echeck('image-edit-save', ok);
+        log('EDIT_DETAIL image ' + JSON.stringify(detail));
+      }
+
+      // (10) PDF 页面整理：旋转 + 删除 + 保存并预览
+      await openEditFile('使用手册.pdf', 2500);
+      {
+        let ok = false, detail = {};
+        const eb = document.querySelector('#pvBody [data-pdf="organize"]');
+        if (eb) {
+          eb.click(); await wait(1000);
+          let cards = document.querySelectorAll('#pvBody .pof-card');
+          detail.cards0 = cards.length;
+          const rot = cards[0] && cards[0].querySelector('[data-pof-act="rotr"]');
+          if (rot) { rot.click(); await wait(350); }
+          const rotLabel = cards[0] ? (cards[0].querySelector('.pof-rot') || {}).textContent : '';
+          const del = cards[1] && cards[1].querySelector('[data-pof-act="del"]');
+          if (del) { del.click(); await wait(380); }
+          cards = document.querySelectorAll('#pvBody .pof-card');
+          detail.cards1 = cards.length;
+          const dv = dirtyVisible();
+          await shot('e09-pdf-organize');
+          if (dv) { const sb = document.querySelector('#pvBody [data-save]'); if (sb) sb.click(); }
+          await wait(2100);
+          const res = await omni.readBuffer(dir + '/_edit/使用手册.pdf');
+          let pages = -1, rotAngle = -1;
+          try {
+            const out = await PDFLib.PDFDocument.load(new Uint8Array(res.data));
+            pages = out.getPageCount();
+            rotAngle = out.getPage(0).getRotation().angle;
+          } catch (e) { detail.err = String(e && e.message || e); }
+          detail.pages = pages; detail.rot = rotAngle; detail.rotLabel = rotLabel; detail.dirty = dv; detail.back = !!document.querySelector('#pvBody .pdf-pages');
+          ok = detail.cards0 === 2 && detail.cards1 === 1 && dv && pages === 1 && rotAngle === 90 && detail.back;
+        }
+        echeck('pdf-organize-save', ok);
+        log('EDIT_DETAIL pdf ' + JSON.stringify(detail));
+      }
+
+      log('EDIT_FAILED ' + JSON.stringify(editFails));
+      results.push({ name: '编辑保存回归（13 项）', ok: editFails.length === 0 });
+      // 恢复浅色主题，供后续布局专项截图使用
+      try {
+        const seg = document.querySelector('#themeSeg [data-theme-choice="light"]');
+        if (seg && omni.getStore) { /* 主题在后续布局测试中不强制 */ }
+      } catch (e) {}
+    }
 
     // 8c. 三栏折叠、拖到底自动收起、展开条拖出与无级缩放
     await OmniUI.navigate(dir);

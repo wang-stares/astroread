@@ -605,4 +605,51 @@ mp4_src = OUT / '演示视频.mp4'
 if mp4_src.exists() and mp4_src.stat().st_size < 60 * 1024 * 1024:
     (OUT / '动态照片.jpg').write_bytes((OUT / 'photo.jpg').read_bytes() + mp4_src.read_bytes())
 
+
+# HTML 互动预览与源码编辑样本
+(OUT / '晨光小站.html').write_text("""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>晨光小站 · 星阅 HTML 示例</title>
+<style>
+  :root{--ink:#1f2937;--muted:#64748b;--brand:#3b6ef5;--bg:#f6f8fc}
+  *{box-sizing:border-box} body{margin:0;font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:radial-gradient(900px 420px at 15% 0%,#e0eaff 0%,transparent 60%),var(--bg);min-height:100vh;display:grid;place-items:center;padding:32px}
+  .card{width:min(620px,100%);background:#fff;border:1px solid #e5eaf3;border-radius:18px;padding:34px 36px;box-shadow:0 18px 50px rgba(30,58,138,.10)}
+  .tag{display:inline-block;font-size:12px;letter-spacing:.12em;color:var(--brand);background:#eef4ff;border-radius:999px;padding:5px 12px;font-weight:700}
+  h1{margin:16px 0 8px;font-size:28px;letter-spacing:.01em} p{margin:0 0 18px;color:var(--muted);line-height:1.8}
+  button{appearance:none;border:0;border-radius:10px;background:var(--brand);color:#fff;font-size:14px;font-weight:600;padding:10px 18px;cursor:pointer;transition:.18s}
+  button:hover{filter:brightness(1.06);transform:translateY(-1px)} button:active{transform:none}
+  #msg{margin-top:18px;font-size:14px;color:#0f766e;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:10px 14px}
+</style></head>
+<body>
+  <main class="card">
+    <span class="tag">ASTROREAD · HTML 互动预览</span>
+    <h1>晨光小站</h1>
+    <p>这是一份可以直接在星阅里预览和编辑源码的网页样例。保存后，改动会写回原文件。</p>
+    <button id="hello" type="button">点我试试互动</button>
+    <div id="msg" hidden>脚本运行正常：按钮点击成功。</div>
+  </main>
+  <script>
+    document.getElementById('hello').addEventListener('click', function () {
+      document.getElementById('msg').hidden = false;
+    });
+  </script>
+</body></html>
+""", encoding='utf-8')
+log('HTML 样本已生成')
+
 log('完成基础样本 →', OUT)
+# OpenDocument 演示文稿（ODP）可编辑测试样本
+try:
+    odp_content = '''<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" office:version="1.2">
+<office:body><office:presentation>
+<draw:page draw:name="page1"><draw:frame svg:width="20cm" svg:height="10cm"><draw:text-box><text:p>星阅 ODP 示例标题</text:p><text:p>第一页正文：可编辑的演示文字</text:p></draw:text-box></draw:frame></draw:page>
+<draw:page draw:name="page2"><draw:frame svg:width="20cm" svg:height="10cm"><draw:text-box><text:p>第二页：目录与摘要</text:p><text:p>支持逐页编辑并写回 content.xml</text:p></draw:text-box></draw:frame></draw:page>
+</office:presentation></office:body></office:document-content>'''
+    with zipfile.ZipFile(OUT / '演示文稿样例.odp', 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('mimetype', 'application/vnd.oasis.opendocument.presentation', compress_type=zipfile.ZIP_STORED)
+        z.writestr('content.xml', odp_content)
+        z.writestr('META-INF/manifest.xml', '<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.presentation"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>')
+    log('ODP 样本已生成')
+except Exception as e:
+    log('ODP 样本生成跳过:', e)

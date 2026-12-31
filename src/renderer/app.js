@@ -935,7 +935,8 @@
         toast: toastApp,
         archiveContext: archiveEntry,
         goBackArchive: function () { A.archiveOrigin = null; selectEntry(archiveEntry); },
-        refreshMeta: function () { if (A.selectedEntry === vEntry) updateHeader(vEntry); }
+        refreshMeta: function () { if (A.selectedEntry === vEntry) updateHeader(vEntry); },
+        reloadCurrent: function () { try { return selectEntry(vEntry, true); } catch (e) {} }
       });
     } catch (e) { console.error(e); }
   }
@@ -959,7 +960,8 @@
         openLightbox: function (e, src) { openLightbox(e, src); },
         toast: toastApp,
         openArchiveEntry: selectArchiveEntry,
-        refreshMeta: function () { if (A.selectedEntry === entry) updateHeader(entry); }
+        refreshMeta: function () { if (A.selectedEntry === entry) updateHeader(entry); },
+        reloadCurrent: function () { try { return selectEntry(entry, true); } catch (e) {} }
       });
     } catch (e) { console.error(e); }
     if (seq === A.seq && !entry.isDir) addRecentFile(entry);
