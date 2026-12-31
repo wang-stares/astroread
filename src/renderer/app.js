@@ -120,17 +120,46 @@
     }
     return tile;
   }
+  function shortParent(p) {
+    const parts = String(p || '').split(/[\\/]+/).filter(Boolean);
+    return parts.length >= 2 ? parts[parts.length - 2] : '';
+  }
   function renderWelcomeRecent() {
     const host = $('#wcRecent'); if (!host) return;
     host.innerHTML = '';
-    const rec = ((A.store && A.store.recentFiles) || []).slice(0, 4);
-    const wrap = $('#wcRecentWrap'); if (wrap) wrap.classList.toggle('hidden', !rec.length);
+    const rec = ((A.store && A.store.recentFiles) || []).slice(0, 8);
+    const empty = $('#wcRecentEmpty'); if (empty) empty.classList.toggle('hidden', rec.length > 0);
+    host.classList.toggle('hidden', !rec.length);
+    const meta = $('#wcRecentMeta'); if (meta) meta.textContent = rec.length ? '点击即可打开' : '';
     rec.forEach(function (r) {
-      const b = document.createElement('button'); b.className = 'wc-chip'; b.dataset.recentPath = r.path; b.title = r.path;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'wc-file'; b.dataset.recentPath = r.path; b.title = r.path;
       b.appendChild(recentTile(r, 'sb-recent-tile'));
-      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = r.name;
-      b.appendChild(nm); host.appendChild(b);
+      const info = document.createElement('span'); info.className = 'wc-file-info';
+      const nm = document.createElement('span'); nm.className = 'wc-file-name'; nm.textContent = r.name;
+      const sub = document.createElement('span'); sub.className = 'wc-file-meta';
+      const bits = []; if (r.time) bits.push(fmtDate(r.time));
+      const parent = shortParent(r.path); if (parent) bits.push(parent);
+      sub.textContent = bits.join(' · ') || r.path;
+      info.appendChild(nm); info.appendChild(sub); b.appendChild(info); host.appendChild(b);
     });
+  }
+  function renderWelcomePlaces() {
+    const host = $('#wcPlaces'); if (!host) return;
+    const p = A.paths || {}; host.innerHTML = '';
+    const places = [
+      [p.home, '主文件夹', 'i-home'], [p.desktop, '桌面', 'i-desktop'], [p.documents, '文档', 'i-doc'],
+      [p.downloads, '下载', 'i-download'], [p.pictures, '图片', 'i-image'], [p.music, '音乐', 'i-music'], [p.videos, '视频', 'i-video']
+    ];
+    (p.drives || []).forEach(function (d) { places.push([d.path, d.name, 'i-drive']); });
+    const seen = {};
+    places.forEach(function (pl) {
+      if (!pl[0] || seen[pl[0]]) return; seen[pl[0]] = true;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'wc-place'; b.dataset.placePath = pl[0]; b.title = pl[0];
+      b.innerHTML = '<span class="wc-place-ic"><svg class="ic"><use href="#' + pl[2] + '"/></svg></span>';
+      const nm = document.createElement('span'); nm.className = 'wc-place-nm'; nm.textContent = pl[1]; b.appendChild(nm);
+      host.appendChild(b);
+    });
+    const wrap = $('#wcPlacesWrap'); if (wrap) wrap.classList.toggle('hidden', !host.children.length);
   }
   function renderSidebarActive() {
     const cur = A.location && A.location.type === 'folder' ? A.location.path : null;
@@ -338,7 +367,7 @@
     hideWelcome(); $('#welcome').classList.remove('hidden');
     clearSelection(true);
     A.location = null;
-    renderCrumbs(); renderSidebarActive(); renderWelcomeRecent(); updateNavBtns();
+    renderCrumbs(); renderSidebarActive(); renderWelcomeRecent(); renderWelcomePlaces(); updateNavBtns();
     setPageTitle('首页');
     const bt = $('#browserTitle'), bs = $('#browserSub');
     if (bt) bt.textContent = '文件库';
@@ -985,6 +1014,20 @@
     $('#btnUpdates').classList.remove('active');
     renderUpdatePrompt(UPD.state);
   }
+  function openAboutModal() {
+    const v = $('#aboutVersion');
+    if (v) v.textContent = (A.paths && A.paths.appVersion) ? ('v' + A.paths.appVersion) : '';
+    // 二级弹窗单独显示，避免两个 backdrop-filter 弹窗叠加
+    UPD.modalOpen = false;
+    $('#updateModal').classList.add('hidden');
+    $('#btnUpdates').classList.remove('active');
+    $('#aboutModal').classList.remove('hidden');
+  }
+  function closeAboutModal() {
+    if ($('#aboutModal').classList.contains('hidden')) return;
+    $('#aboutModal').classList.add('hidden');
+    openUpdateModal();
+  }
   function bindUpdateEvents() {
     if (!omni.update) return;
     $('#btnUpdates').addEventListener('click', openUpdateModal);
@@ -1148,9 +1191,21 @@
     $('#pvNext').addEventListener('click', function () { selectPrevNext(1); });
     $('#pvLocate').addEventListener('click', function () { if (A.selectedEntry) omni.showInFolder(A.selectedEntry.path); });
     $('#pvOpenExt').addEventListener('click', function () { if (A.selectedEntry) omni.openPath(A.selectedEntry.path); });
-    // 欢迎页
+    // 首页
     $('#wcOpenFiles').addEventListener('click', chooseOpenFiles);
     $('#wcOpenFolder').addEventListener('click', chooseOpenFolder);
+    $('#wcDrop').addEventListener('click', chooseOpenFiles);
+    $('#wcPlaces').addEventListener('click', function (e) {
+      const it = e.target.closest('[data-place-path]');
+      if (it) navigate(it.dataset.placePath);
+    });
+    // 关于星阅（二级弹窗）
+    $('#updAboutBtn').addEventListener('click', openAboutModal);
+    $('#aboutClose').addEventListener('click', closeAboutModal);
+    $('#aboutModal').addEventListener('mousedown', function (e) { if (e.target === this) closeAboutModal(); });
+    $('#aboutReleaseBtn').addEventListener('click', function () {
+      try { omni.openExternal('https://github.com/wang-stares/astroread/releases'); } catch (e) {}
+    });
     // 拖放
     let dragDepth = 0;
     window.addEventListener('dragenter', function (e) {
@@ -1183,6 +1238,7 @@
       if (e.key === 'Escape') { closeUnsaved('cancel'); e.preventDefault(); }
       return;
     }
+    if (!$('#aboutModal').classList.contains('hidden')) { if (e.key === 'Escape') { closeAboutModal(); e.preventDefault(); } return; }
     if (UPD.modalOpen) { if (e.key === 'Escape') { closeUpdateModal(); e.preventDefault(); } return; }
     if (e.key === 'Escape' && OPEN_MENU.open) { closeOpenMenu(); e.preventDefault(); return; }
     const tag = ((e.target && e.target.tagName) || '').toLowerCase();
@@ -1261,6 +1317,7 @@
     syncTraySetting();
     if (omni.onShowUpdatePanel) omni.onShowUpdatePanel(function () { openUpdateModal(); });
     renderWelcomeRecent();
+    renderWelcomePlaces();
     renderCrumbs();
     updatePreviewNav();
     if (omni.update) {

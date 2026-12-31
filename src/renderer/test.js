@@ -271,10 +271,30 @@
       }
     }
 
-    // 8. 欢迎页
+    // 8. 首页（最近打开 + 常用位置）与二级「关于星阅」弹窗
     OmniUI.showWelcome(false);
     await wait(700);
     await shot('u07-welcome');
+    log('WELCOME_UI ' + JSON.stringify({
+      recent: document.querySelectorAll('#wcRecent .wc-file').length,
+      places: document.querySelectorAll('#wcPlaces .wc-place').length,
+      hasPromo: !!document.querySelector('.wc-stats, .wc-foot, .wc-eyebrow'),
+      drop: !!document.querySelector('#wcDrop'),
+      emptyHidden: document.querySelector('#wcRecentEmpty').classList.contains('hidden')
+    }));
+    document.querySelector('#btnUpdates').click();
+    await wait(350);
+    document.querySelector('#updAboutBtn').click();
+    await wait(850);
+    log('ABOUT_MODAL ' + JSON.stringify({
+      open: !document.querySelector('#aboutModal').classList.contains('hidden'),
+      version: (document.querySelector('#aboutVersion') || {}).textContent
+    }));
+    await shot('u10-about');
+    document.querySelector('#aboutClose').click();
+    await wait(200);
+    document.querySelector('#updClose').click();
+    await wait(200);
 
     // 9. 汇总行
     log('FAILED_LIST ' + JSON.stringify(results.filter(function (x) { return !x.ok; }).map(function (x) { return x.name; })));
