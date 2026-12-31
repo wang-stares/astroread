@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "version": "0.7.10",
-  "tag": "v0.7.10",
-  "title": "星阅 AstroRead v0.7.10（预览版）",
-  "publishedAt": "2026-12-31T07:18:54Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.7.10",
-  "notes": "星阅 AstroRead v0.7.10 预览版 — 修复点击「立即安装并重启」后软件消失、安装程序未正常启动的问题，并保留 v0.7.9 的设置页重做。预览阶段版本号继续使用 0.x（小于 1.0.0），正式版本从 v1.0.0 起。\n\n## 更新公告\n\n### 安装更新链路修复（v0.7.10）\n\n- **问题原因**：旧版在点击「立即安装并重启」后，用 `detached` PowerShell 等待星阅进程退出再运行安装包。Windows 上 Electron 主进程属于带 `KILL_ON_JOB_CLOSE` 的 Job Object，主进程退出时会把同一个 Job 里的 PowerShell 子进程一并结束，安装包从未获得执行机会。现场事件日志显示 PowerShell 控制台已经启动，但 `updates/install.log` 没有生成任何一条日志，安装目录仍是旧版本。\n- **独立安装助手**：新版改为通过 Windows「任务计划程序」为当前用户创建一次性任务并运行 PowerShell 安装助手，助手运行在独立进程与独立 Job 中，不再随星阅退出被结束。\n- **先就绪、再退出**：安装助手启动后先写就绪标记，星阅确认收到后才调用 `app.quit()`；助手等待旧进程退出后执行 NSIS 静默安装（`/S /D=<当前安装目录>`），安装成功后等待 0.5 秒自动重新打开星阅；安装失败则重新打开旧版本，并把步骤与安装程序退出码写入 `updates/install.log`。\n- **失败不会让应用消失**：计划任务创建 / 运行失败，或助手 12 秒内未就绪时，星阅会恢复为「已下载」状态并提示原因，不退出应用；「设置 → 更新」同时显示「运行安装程序」兜底按钮。\n- **安装目录一致**：静默安装显式传入 `/D=<当前 exe 所在目录>`，避免注册表安装目录缺失时装到默认目录、却仍从旧位置启动的问题。\n- **更完整的安装日志**：`updates/install.log` 现在同时记录应用侧 `[app]` 与助手侧 `helper started` / `waiting for app exit` / `starting installer` / `installer exit code` 等每一步，便于下一次升级排查。\n\n### 升级提示\n\n- 已安装 **v0.7.7 / v0.7.8 / v0.7.9** 的用户：这些版本内置的仍是旧安装启动逻辑，请先从本 Release 手动下载并运行一次 `AstroRead-0.7.10-Windows-x64-Setup.exe` 完成安装；装好 v0.7.10 后，后续版本即可在应用内正常点击「立即安装并重启」自动更新。\n- 仍在使用 **v0.4.0 或更早版本** 的用户，旧版内置更新器线路已失效，同样请先手动安装一次 v0.7.10 安装程序。\n- 安装与更新不会改动用户设置，三栏布局、主题偏好与系统托盘设置保持原样。\n\n### 验证结果\n\n- 更新器集成测试 `node scripts/test-updater.js` **19 / 19 通过**：新增计划任务助手启动、确认助手就绪后才退出、任务创建失败不退出、助手超时写取消标记并删除任务等用例。\n- Windows 实机验证安装助手（使用临时目录与假安装程序，不触碰已安装的星阅）：中文路径下由任务计划程序启动正常，3 秒内写入就绪标记并自动删除计划任务；父进程退出约 1.4 秒后开始安装，记录 `installer exit code 0`，并清理安装包。\n- 45 个格式样本与界面自动化回归全部通过（`FAILED_LIST []`、`LAYOUT_FAILED []`）；设置页安装失败态验证「运行安装程序」兜底按钮显示正常。\n- 绿色版与安装程序已重新构建，校验值见下。\n\n## 下载\n\n- `AstroRead-0.7.10-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（110324933 字节，105.2 MB）\n- `AstroRead-0.7.10-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（155846298 字节，148.6 MB）\n- `AstroRead-update.json`：自动更新清单。\n- `AstroRead-0.7.10-User-Guide.txt`：格式支持、快捷键与已知边界说明。（16498 字节）\n\n### 安装包校验\n\nAstroRead-0.7.10-Windows-x64-Setup.exe — SHA-256：\n`7ef5c19ea0b3aedb7581861b5f9181c88dde0adac3bba695e2d270bef234d47d`\n\nAstroRead-0.7.10-Windows-x64.zip — SHA-256：\n`83d9850b755d17d581643fed66220892ccc5f682e1f3da12fa4d24b0bd352350`\n\n## 已知边界\n\n- 本版本修复从 v0.7.10 起的应用内安装链路；v0.7.7 / v0.7.8 / v0.7.9 内置的旧启动逻辑无法被远程修补，需先手动安装一次 v0.7.10。\n- 安装程序与可执行文件未做代码签名，首次运行可能触发 SmartScreen 提示；点击「更多信息 → 仍要运行」即可。\n- 自动更新仅支持 Windows 安装版；绿色版或未通过安装程序安装时，请使用「运行安装程序」或前往发布页面下载。\n",
+  "version": "0.7.11",
+  "tag": "v0.7.11",
+  "title": "星阅 AstroRead v0.7.11（预览版）",
+  "publishedAt": "2026-12-31T07:35:05Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.7.11",
+  "notes": "星阅 AstroRead v0.7.11 预览版 — 安装更新链路验证版：功能与 v0.7.10 相同，用于实测从 v0.7.10 在应用内「检查更新 → 下载 → 立即安装并重启」升级到 v0.7.11 的完整链路。预览阶段版本号继续使用 0.x（小于 1.0.0），正式版本从 v1.0.0 起。\n\n## 更新公告\n\n### 安装更新链路验证版（v0.7.11）\n\n- **本版与 v0.7.10 功能相同**，没有新增功能或界面变化；单独发版是为了让已安装 v0.7.10 的用户能在应用内实测修复后的「立即安装并重启」流程。\n- **如何实测**：\n  1. 先手动下载并运行一次 v0.7.10 的安装程序（见 [v0.7.10 Release](https://github.com/wang-stares/astroread/releases/tag/v0.7.10)）。\n  2. 打开星阅，进入「设置 → 更新」，应能发现 v0.7.11。\n  3. 点击下载，下载完成后点击「立即安装并重启」。\n  4. 观察星阅退出后是否自动运行安装程序、安装完成后是否自动重新打开，并在「设置 → 关于」确认版本变为 v0.7.11。\n  5. 如需排查细节，可查看 `%APPDATA%\\星阅\\updates\\install.log`，新版会依次记录 `[app] launching update task`、`helper started (scheduled task)`、`waiting for app exit`、`starting installer`、`installer exit code 0` 等步骤。\n- **v0.7.10 已修复的问题**：旧版用 detached PowerShell 等待进程退出，Windows 上 Electron 主进程退出时会把同一 Job Object 内的 PowerShell 一并结束，安装程序从未启动，表现为「点击安装后应用消失但什么都没装」。v0.7.10 起改为由任务计划程序启动独立安装助手，收到就绪标记后才退出应用，并用 `/S /D=<当前安装目录>` 静默安装；启动失败会留在应用并提示错误，不会直接消失。\n- **旧版本升级提示**：v0.7.7 / v0.7.8 / v0.7.9 内置的仍是旧安装逻辑，必须先手动安装一次 v0.7.10（或 v0.7.11）安装程序；如果只想正常使用，可直接手动安装 v0.7.11；如果想验证应用内升级链路，请按上面的步骤先安装 v0.7.10，再在应用内升级到 v0.7.11。\n\n### 验证结果\n\n- 更新器集成测试 `node scripts/test-updater.js` **19 / 19 通过**：包含计划任务助手启动、确认助手就绪后才退出、任务创建失败不退出、助手超时写取消标记并删除任务等用例。\n- 界面自动化回归通过（`FAILED_LIST []`、`LAYOUT_FAILED []`）：设置页版本显示 `v0.7.11`，安装失败态的「运行安装程序」兜底按钮与提示正常。\n- Windows 实机验证安装助手（临时目录 + 假安装程序，不触碰已安装的星阅）：中文路径下由任务计划程序启动正常，3 秒内写入就绪标记并自动删除计划任务；父进程退出约 1.4 秒后开始安装，记录 `installer exit code 0` 并清理安装包。\n\n## 下载\n\n- `AstroRead-0.7.11-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（110326661 字节，105.2 MB）\n- `AstroRead-0.7.11-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（155846242 字节，148.6 MB）\n- `AstroRead-update.json`：自动更新清单。\n- `AstroRead-0.7.11-User-Guide.txt`：格式支持、快捷键与已知边界说明。（16610 字节）\n\n### 安装包校验\n\nAstroRead-0.7.11-Windows-x64-Setup.exe — SHA-256：\n`ca2bacb31b56a973abad5f7421619949872d044527b9d8f256c283c11a236b97`\n\nAstroRead-0.7.11-Windows-x64.zip — SHA-256：\n`af1346e3a4d2c95b985eec7826ff0f1822993af42dbcf309834de4d49882ee68`\n\n## 已知边界\n\n- 安装更新链路的修复从 v0.7.10 起生效；v0.7.7 / v0.7.8 / v0.7.9 内置的旧启动逻辑无法被远程修补，需先手动安装一次 v0.7.10 或更新版本。\n- 安装程序与可执行文件未做代码签名，首次运行可能触发 SmartScreen 提示；点击「更多信息 → 仍要运行」即可。\n- 自动更新仅支持 Windows 安装版；绿色版或未通过安装程序安装时，请使用「运行安装程序」或前往发布页面下载。\n",
   "mirrors": [
     "https://gh-proxy.org/",
     "https://gh-proxy.com/",
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.7.10-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.7.10/AstroRead-0.7.10-Windows-x64-Setup.exe",
-    "size": 110324933,
-    "sha256": "7ef5c19ea0b3aedb7581861b5f9181c88dde0adac3bba695e2d270bef234d47d"
+    "name": "AstroRead-0.7.11-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.7.11/AstroRead-0.7.11-Windows-x64-Setup.exe",
+    "size": 110326661,
+    "sha256": "ca2bacb31b56a973abad5f7421619949872d044527b9d8f256c283c11a236b97"
   }
 }
