@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('omni', {
     onMaximized: (cb) => ipcRenderer.on('win:maximized', (_e, v) => cb(!!v))
   },
   paths: () => invoke('app:paths'),
+  peekOpenPaths: () => invoke('app:peekOpenPaths'),
   rendererReady: () => invoke('app:rendererReady'),
   onOpenPaths: (cb) => {
     const listener = (_e, paths) => { try { cb(paths || []); } catch (err) {} };

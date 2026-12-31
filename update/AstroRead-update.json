@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "version": "0.8.0",
-  "tag": "v0.8.0",
-  "title": "星阅 AstroRead v0.8.0（预览版）",
-  "publishedAt": "2026-12-31T11:30:08Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.8.0",
-  "notes": "星阅 AstroRead v0.8.0 预览版 — 新增 CAD 与地理测绘专业格式预览。\n\n这一版面向测绘地理信息技术、土木建筑与工程制图场景，把常见的 CAD 图纸、GIS 矢量数据、点云和测绘观测数据都做成了本地离线预览，不需要安装 AutoCAD、CASS、ArcGIS 或 QGIS。预览阶段版本号继续使用 0.x（小于 1.0.0），正式版本从 v1.0.0 起。\n\n## 更新公告\n\n### CAD 图纸（新增）\n- 支持 **DWG（R12–2018+）、DXF（ASCII / 二进制）、DWFx、SXF（SFC / P21 / SFZ / P2Z）、Jw_cad（JWW / JWC）** 二维图纸离线预览，使用 MIT 许可的 `ezpzfile-cad` 解析引擎。\n- 按图纸布局（Model / Layout）展示，支持 **多图纸切换、图层开关、滚轮缩放、拖动平移、双击适应窗口**，右侧显示格式、版本、图形单位、图元数、图层数、图块数与布局数。\n- 对带有少量远离主图离群实体的 DWG 自动裁剪空白视口；对大幅地形图自动保证最小屏幕线宽，避免缩放到窗口后线条细到看不见。\n- 旧版经典 DWF、加密图纸、不支持的高版本、三维模型与 MicroStation DGN 会显示明确的说明卡；超过 120 MB 的图纸不解析。\n\n### 地理信息数据（新增）\n- **Shapefile**：直接打开 `.shp` 即可看图，自动读取同目录同名 `.shx` 索引、`.dbf` 属性表、`.prj` 坐标系与 `.cpg` 编码；自动识别点 / 线 / 面 / MultiPoint 类型，支持 UTF-8 / GBK 等中文属性。\n- **DBF / SHX / PRJ / QPJ / WKT / CPG** 可单独打开：DBF 展示字段与记录表，SHX 展示索引头与记录数，PRJ / QPJ / WKT 展示坐标系名称与完整 WKT，CPG 展示编码声明。\n- **KML / KMZ / GPX / GeoJSON / GML**：支持点、线、面与 Multi* 几何，KMZ 自动读取包内 `doc.kml`；GPX 区分航点 / 轨迹 / 路线；KML 按 Folder 分层；属性表汇总要素字段。\n- 地图画布使用本地 Canvas 绘制：自动坐标网格（经纬度显示 °，米制投影显示数值）、图层开关、要素列表、点击要素高亮并在右侧查看属性、底部属性表、拖动平移 / 滚轮缩放 / 双击适应窗口，完整支持浅色与深色主题。\n\n### 点云与测绘观测数据（新增）\n- **LAS 点云**：支持 LAS 1.0–1.4 文件头、点格式 0–3 与 6–7，读取 X / Y / Z 与分类；超过 30 万点自动等间隔抽样；按高程 Z 连续渐变或按分类着色，右侧显示高程范围、分类统计、点信息与 LAS 版本 / 点格式 / 记录长度。\n- **CASS 坐标数据 `.dat`**：按常见五列格式「点号, 编码, Y（东坐标）, X（北坐标）, 高程」解析，空编码也能保留列位置；同时兼容其他列顺序的通用 XYZ 尝试。带点号与高程标注、坐标点表和点信息查看。\n- **XYZ / PTS**：空白或逗号分隔的坐标点文本，支持 `x y z [intensity]` 与带点号的格式，展示点云 / 散点图与属性表。\n- **LAZ**：识别压缩标记并给出提示卡，建议先用 CloudCompare / QGIS / laszip 转为 `.las` 再预览（当前内置版本不含 LAZ 解压器）。\n\n### 识别与界面\n- 扩展名识别新增 CAD 图纸、地理信息数据、点云 / 坐标点、测绘观测数据四类，共新增 30 个扩展名，内置 381 种扩展名识别；文件列表自动使用对应的 CAD / GIS / XYZ / SUR 图标色板。\n- 所有新视图沿用墨纸设计语言的圆角卡片、胶囊工具条与深浅双主题；较窄窗口下侧栏自动折到画布下方。\n- 新增 `scripts/make_geo_samples.py`，可一键生成 DXF、KML/KMZ、GPX、GeoJSON、GML、Shapefile、LAS、CASS DAT 等验收样本（真实 DWG 样本取自 LibreDWG 测试数据）。\n\n## 验证结果\n\n- 更新器集成测试 `node scripts/test-updater.js` **19 / 19 通过**，既有更新链路未受影响。\n- 界面自动化回归 61 个样本全部通过（`FAILED_LIST []`、`LAYOUT_FAILED []`）：新增 DWG、DXF、KML、KMZ、GPX、GeoJSON、GML、Shapefile（面 / 点）、DBF、PRJ、CASS DAT、XYZ、PTS、LAS、LAZ 共 16 个样本，结构断言覆盖 CAD 画布与图层切换、DWG 视口裁剪、GIS 要素 / 图层 / 属性表 / 点击选中、Shapefile 中文属性表、CASS 字段顺序、LAS 分类统计与着色切换、LAZ 提示卡。\n- 打包验证：`app.asar` 已包含 `ezpzfile-cad` 解析引擎与 `src/renderer/geo.js`，安装包与绿色版均可正常生成；设置页、关于页版本号已更新为 v0.8.0。\n\n## 下载\n\n- `AstroRead-0.8.0-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（110681392 字节，105.6 MB）\n- `AstroRead-0.8.0-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（156400778 字节，149.2 MB）\n- `AstroRead-update.json`：应用内自动更新清单。\n- `AstroRead-0.8.0-User-Guide.txt`：格式支持、快捷键与已知边界说明。（16914 字节）\n\n### 安装包校验\n\nAstroRead-0.8.0-Windows-x64-Setup.exe — SHA-256：\n`04a3fdbed14ac3628429b3eed4dda2d475fb3b2fe0072a0c9a63f6d15f114a09`\n\nAstroRead-0.8.0-Windows-x64.zip — SHA-256：\n`2ff90ff0efab0fd99e05fdd4f35cd18655c0d5d3f5ab51ad08c10f5d65f67212`\n\n## 已知边界\n\n- CAD 使用二维绘图引擎，不还原 CAD 的线宽样式表；旧版经典 DWF、加密图纸、三维模型与 DGN 只显示说明卡；不解析外部参照（XREF）。\n- GIS：Shapefile 属性表最多展示前 300 条，图形最多 20,000 个要素 / 60 万个节点，超出提示截断；KML 的样式图标与三维模型不渲染；DEM / GeoTIFF 等栅格不作为 GIS 图层绘制；GML 支持常见要素与点 / 线 / 面几何。\n- 点云：LAS 只读取坐标与分类，不读取 RGB 颜色 / 法线字段；超过 30 万点自动抽样预览；LAZ 需先转 LAS。\n- 安装更新链路的修复从 v0.7.10 起生效；v0.7.7 / v0.7.8 / v0.7.9 仍需先手动安装一次 v0.7.10 或更新版本。安装程序与可执行文件未做代码签名，首次运行可能触发 SmartScreen 提示；自动更新仅支持 Windows 安装版。\n",
+  "version": "0.8.1",
+  "tag": "v0.8.1",
+  "title": "星阅 AstroRead v0.8.1（预览版）",
+  "publishedAt": "2026-12-31T18:59:26Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.8.1",
+  "notes": "星阅 AstroRead v0.8.1 预览版 — 外部打开文件默认沉浸看文件，左侧导航与文件列表自动收起。\n\n这次是一个小版本修复：从桌面、资源管理器、命令行等外部入口把文件交给星阅时，不再带着上次展开的三栏布局挡住预览，而是默认收起左侧两栏，让文件直接铺满窗口。预览阶段版本号继续使用 0.x（小于 1.0.0），正式版本从 v1.0.0 起。\n\n## 更新公告\n\n### 外部打开文件：左侧两栏默认折叠（v0.8.1 修复）\n- **从任何外部入口打开文件都默认沉浸预览**：在桌面双击文件、资源管理器「打开方式」、命令行传文件路径、开始菜单 / 托盘二次启动，或者把文件拖进星阅窗口，左侧「导航栏」和「文件列表」会默认收起为两条展开条，预览区直接铺满窗口（1480px 窗口下预览区 1340px）。\n- **展开条随时恢复浏览**：点左侧「展开导航」「展开列表」即可按原宽度展开；展开后可继续在文件列表里切换文件、或回到文件夹浏览。\n- **不改写你的布局偏好**：这次自动折叠只在本次会话生效，不会覆盖已保存的三栏布局；下次正常启动仍按你上次手动调整的布局显示。在应用内点击文件、打开文件夹、首页最近打开时的自动展开逻辑保持原样。\n- **打开文件夹仍按常规展开**：从外部传入的是文件夹时不会收起文件列表，直接进入文件夹浏览。\n- **冷启动首帧即折叠**：新增启动前路径预判，外部带文件启动时第一帧就是收起状态，不会先闪一下展开的三栏再收起。\n- **失败或取消可恢复**：如果切换文件时取消了未保存确认或文件无法打开，会恢复打开前的布局。\n\n### 验证结果\n\n- 界面自动化回归 61 个样本全部通过（`FAILED_LIST []`、`LAYOUT_FAILED []`），新增 6 项布局断言：外部打开收起左侧两栏、预览铺满宽度、不改写已保存布局、两条展开条可恢复、文件正常预览。\n- 更新器集成测试 `node scripts/test-updater.js` **19 / 19 通过**。\n- 打包验证：`app.asar` 已包含本次改动（`focusOnExternalFile` / `peekOpenPaths`），安装包、绿色版与使用说明均已按 v0.8.1 重新生成；设置页、关于页版本号显示 v0.8.1。\n\n## 下载\n\n- `AstroRead-0.8.1-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（110673002 字节，105.5 MB）\n- `AstroRead-0.8.1-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（156403781 字节，149.1 MB）\n- `AstroRead-update.json`：应用内自动更新清单。\n- `AstroRead-0.8.1-User-Guide.txt`：格式支持、外部打开行为、快捷键与已知边界说明。（17342 字节）\n\n### 安装包校验\n\nAstroRead-0.8.1-Windows-x64-Setup.exe — SHA-256：\n`735a4f793c37622798e94a6fb62175cdcb73005adb158ed64e51d4e8e567adbe`\n\nAstroRead-0.8.1-Windows-x64.zip — SHA-256：\n`3299f04b72dc50c92b401d46f760508a12cc9356d4090d81a5446a90a6b89384`\n\n## 升级说明\n\n- 已安装 v0.7.10 及以上版本（含 v0.8.0）的用户：打开「设置 → 更新 → 检查更新」即可看到 v0.8.1 并按原自动更新链路升级；升级后从桌面 / 资源管理器双击文件验证左侧两栏是否默认收起。\n- 本版未改动 v0.8.0 新增的 CAD 与地理测绘格式能力，支持范围与已知边界与 v0.8.0 相同。\n",
   "mirrors": [
     "https://gh-proxy.org/",
     "https://gh-proxy.com/",
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.8.0-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.8.0/AstroRead-0.8.0-Windows-x64-Setup.exe",
-    "size": 110681392,
-    "sha256": "04a3fdbed14ac3628429b3eed4dda2d475fb3b2fe0072a0c9a63f6d15f114a09"
+    "name": "AstroRead-0.8.1-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.8.1/AstroRead-0.8.1-Windows-x64-Setup.exe",
+    "size": 110673002,
+    "sha256": "735a4f793c37622798e94a6fb62175cdcb73005adb158ed64e51d4e8e567adbe"
   }
 }

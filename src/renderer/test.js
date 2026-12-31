@@ -485,9 +485,9 @@
     await shot('u10-settings-update');
     // 模拟长更新公告，验证弹窗撑到上限后内容区可滚动、更新页红点可见
     const restoreUpdate = window.OmniUI.previewUpdate({
-      currentVersion: '0.7.11', latestVersion: '0.8.0', hasUpdate: true, status: 'available',
-      title: '星阅 AstroRead v0.8.0（预览版）', publishedAt: '2026-12-31T08:00:00.000Z',
-      notes: '## 更新公告\n\n### CAD 与地理测绘专业格式（v0.8.0）\n\n- 新增 DWG / DXF / DWFx / SXF / Jw_cad 等 CAD 图纸离线预览，支持图层开关、图纸切换与缩放平移。\n- 新增 SHP / KML / KMZ / GPX / GeoJSON / GML / DBF / PRJ 等地理信息数据预览，可浏览要素、属性表与坐标系。\n- 新增 LAS 点云与 CASS .dat / XYZ / PTS 坐标观测数据预览，支持高程着色、分类着色与属性查看。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.7.11，新版 v0.8.0。\n- 更新完成后应用会自动重新打开星阅。\n',
+      currentVersion: '0.8.0', latestVersion: '0.8.1', hasUpdate: true, status: 'available',
+      title: '星阅 AstroRead v0.8.1（预览版）', publishedAt: '2027-01-01T08:00:00.000Z',
+      notes: '## 更新公告\n\n### CAD 与地理测绘专业格式（v0.8.0）\n\n- 新增 DWG / DXF / DWFx / SXF / Jw_cad 等 CAD 图纸离线预览，支持图层开关、图纸切换与缩放平移。\n- 新增 SHP / KML / KMZ / GPX / GeoJSON / GML / DBF / PRJ 等地理信息数据预览，可浏览要素、属性表与坐标系。\n- 新增 LAS 点云与 CASS .dat / XYZ / PTS 坐标观测数据预览，支持高程着色、分类着色与属性查看。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.0，新版 v0.8.1。\n- 更新完成后应用会自动重新打开星阅。\n',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }, platform: 'win32', canInstall: false
     });
     await wait(650);
@@ -509,7 +509,7 @@
     await wait(300);
     // 模拟安装助手未启动的错误态：保留已下载状态并显示「运行安装程序」兜底
     const restoreInstallError = window.OmniUI.previewUpdate({
-      currentVersion: '0.7.11', latestVersion: '0.8.0', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
+      currentVersion: '0.8.0', latestVersion: '0.8.1', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
       error: '后台安装任务没有启动，已取消本次安装；请重试或点击「运行安装程序」。',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }
     });
@@ -754,6 +754,27 @@
       OmniUI.setPanelCollapsed('browser', false); OmniUI.setPanelCollapsed('preview', false); await wait(260);
       log('LAYOUT_RESTORED ' + JSON.stringify(metric()));
       check('restored-default', OmniUI.getLayout().railW === 68 && OmniUI.getLayout().browserW === 412 && metric().preview.w === 952 && metric().rail.vis && metric().browser.vis && metric().preview.vis);
+
+      // 外部入口打开文件（桌面 / 资源管理器 / 二次启动 / 拖放）：左侧导航与文件列表默认折叠，预览铺满；不改写已保存布局
+      const storeBeforeExt = await omni.getStore();
+      const extOpened = await OmniUI.openPaths([dir + '/说明.md'], { external: true });
+      await wait(700);
+      const extMetric = metric();
+      const storeAfterExt = await omni.getStore();
+      log('LAYOUT_EXTERNAL_OPEN ' + JSON.stringify({
+        opened: !!extOpened, layout: extMetric.layout, shellW: extMetric.shellW, previewW: extMetric.preview.w,
+        railVis: extMetric.rail.vis, browserVis: extMetric.browser.vis, railStrip: extMetric.railStrip, browserStrip: extMetric.browserStrip,
+        name: document.querySelector('#pvName').textContent, savedBefore: storeBeforeExt && storeBeforeExt.layout, savedAfter: storeAfterExt && storeAfterExt.layout
+      }));
+      await shot('l07-external-open-focused');
+      check('external-open-file-ok', extOpened === true && document.querySelector('#pvName').textContent === '说明.md' && !!document.querySelector('#pvBody').children.length);
+      check('external-open-left-collapsed', extMetric.layout.railCollapsed === true && extMetric.layout.browserCollapsed === true && extMetric.layout.previewCollapsed === false && extMetric.rail.vis === false && extMetric.browser.vis === false && extMetric.railStrip.vis && extMetric.browserStrip.vis);
+      check('external-open-preview-fills', extMetric.preview.vis && extMetric.preview.w === extMetric.shellW - 28 - 46 - 46 - 20 && extMetric.preview.w > 1300);
+      check('external-open-not-persisted', !!(storeBeforeExt && storeAfterExt) && JSON.stringify(storeBeforeExt.layout) === JSON.stringify(storeAfterExt.layout));
+      document.querySelector('#railReopen').click(); await wait(260);
+      check('external-open-rail-can-reopen', OmniUI.getLayout().railCollapsed === false && OmniUI.getLayout().browserCollapsed === true && metric().rail.vis && metric().preview.w > 900);
+      document.querySelector('#browserReopen').click(); await wait(260);
+      check('external-open-browser-can-reopen', OmniUI.getLayout().browserCollapsed === false && metric().browser.vis && metric().preview.vis);
       log('LAYOUT_FAILED ' + JSON.stringify(layoutFails));
       results.push({ name: '三栏布局专项', ok: layoutFails.length === 0 });
     }

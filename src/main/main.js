@@ -1019,6 +1019,7 @@ function registerIpc() {
   ipcMain.on('win:toggleMaximize', () => { if (!win) return; if (win.isMaximized()) win.unmaximize(); else win.maximize(); });
   ipcMain.on('win:close', () => { if (win) win.close(); });
 
+  ipcMain.handle('app:peekOpenPaths', () => pendingOpenPaths.slice());
   ipcMain.handle('app:rendererReady', () => {
     rendererReady = true;
     const out = pendingOpenPaths.slice();

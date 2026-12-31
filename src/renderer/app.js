@@ -226,6 +226,16 @@
     }
   }
   function togglePanelCollapsed(panel) { setPanelCollapsed(panel, !A.layout[panel + 'Collapsed'], { focus: true }); }
+  // 外部入口（桌面 / 资源管理器 / 命令行 / 二次启动 / 拖放）打开文件：默认收起导航栏与文件列表，让预览区占满窗口。
+  // 只在本次会话生效，不写回已保存的布局偏好。
+  function focusOnExternalFile() {
+    const l = A.layout;
+    if (l.railCollapsed && l.browserCollapsed && !l.previewCollapsed) return;
+    l.railCollapsed = true;
+    l.browserCollapsed = true;
+    l.previewCollapsed = false;
+    applyLayout({ persist: false });
+  }
   function finishLayoutDrag() {
     if (!layoutDrag) return;
     const d = layoutDrag; layoutDrag = null;
@@ -745,7 +755,7 @@
     try { res = await omni.listDir(dirPath); }
     catch (e) { toastApp('无法打开文件夹：' + ((e && e.message) || e)); return false; }
     if (!res) return false;
-    if (A.layout.browserCollapsed) setPanelCollapsed('browser', false);
+    if (A.layout.browserCollapsed && !opts.keepBrowserCollapsed) setPanelCollapsed('browser', false);
     hideWelcome();
     A.location = { type: 'folder', path: res.path, parent: res.parent, name: res.name };
     A.entries = res.entries || [];
@@ -759,7 +769,7 @@
     if (opts.hist !== false) pushHist(navStateForCur());
     if (opts.selectPath) {
       const e = A.entries.find(function (x) { return x.path === opts.selectPath; });
-      if (e) selectEntry(e, true);
+      if (e) await selectEntry(e, true);
     }
     return true;
   }
@@ -770,7 +780,7 @@
     try { entries = await omni.listFiles(paths); } catch (e) { entries = []; }
     entries = entries.filter(function (e) { return e && !e.isDir; });
     if (!entries.length) { toastApp('没有可预览的文件'); return false; }
-    if (A.layout.browserCollapsed) setPanelCollapsed('browser', false);
+    if (A.layout.browserCollapsed && !opts.keepBrowserCollapsed) setPanelCollapsed('browser', false);
     hideWelcome();
     A.location = { type: 'files', name: '已打开的文件', path: null, parent: null };
     A.entries = entries; A.search = '';
@@ -780,7 +790,7 @@
     applyFilter();
     renderCrumbs(); renderSidebarActive(); updateNavBtns();
     if (opts.hist !== false) pushHist({ type: 'files', paths: entries.map(function (e) { return e.path; }) });
-    selectEntry(entries[0], true);
+    await selectEntry(entries[0], true);
     return true;
   }
   async function restoreNav(st) {
@@ -803,37 +813,61 @@
   function refreshCurrent() {
     if (A.location && A.location.type === 'folder') navigate(A.location.path, { hist: false, selectPath: A.selectedPath });
   }
-  async function openFileInFolder(p) {
+  async function openFileInFolder(p, opts) {
+    opts = opts || {};
+    const keep = opts.keepBrowserCollapsed === true;
     let st;
-    try { st = await omni.stat(p); } catch (e) { toastApp('无法打开该文件'); return; }
-    if (st.isDir) { navigate(st.path); return; }
+    try { st = await omni.stat(p); } catch (e) { toastApp('无法打开该文件'); return false; }
+    if (st.isDir) return await navigate(st.path);
     const parent = p.replace(/[\\/][^\\/]*$/, '') || p;
     if (st.sniffed || st.kind !== K.classify(st.name)) { /* stat 已完成类型修正 */ }
     if (parent && parent !== p && parent !== A.location?.path) {
-      const ok = await navigate(parent, { selectPath: p });
-      if (ok && A.selectedPath === p) return;
-      if (ok) { const e = A.entries.find(function (x) { return x.path === p; }); if (e) { selectEntry(e, true); return; } }
-    } else {
-      if (parent === A.location?.path) {
-        const e = A.entries.find(function (x) { return x.path === p; });
-        if (e) { selectEntry(e, true); return; }
-      }
-      await navigate(parent, { selectPath: p });
-      if (A.selectedPath === p) return;
+      const ok = await navigate(parent, { selectPath: p, keepBrowserCollapsed: keep });
+      if (ok && A.selectedPath === p) return true;
+      if (ok) { const e = A.entries.find(function (x) { return x.path === p; }); if (e) return await selectEntry(e, true); }
+      return false;
     }
-    selectEntry(st, true);
+    if (parent === A.location?.path) {
+      const e = A.entries.find(function (x) { return x.path === p; });
+      if (e) return await selectEntry(e, true);
+    }
+    const ok = await navigate(parent, { selectPath: p, keepBrowserCollapsed: keep });
+    if (ok && A.selectedPath === p) return true;
+    if (ok) { const e = A.entries.find(function (x) { return x.path === p; }); if (e) return await selectEntry(e, true); }
+    return !!ok && A.selectedPath === p;
   }
-  async function openPaths(paths) {
+  async function openPaths(paths, opts) {
+    opts = opts || {};
+    const external = opts.external === true;
     const list = (paths || []).filter(Boolean);
-    if (!list.length) return;
-    if (list.length === 1) { await openFileInFolder(list[0]); return; }
+    if (!list.length) return false;
+    const prev = { railCollapsed: A.layout.railCollapsed, browserCollapsed: A.layout.browserCollapsed, previewCollapsed: A.layout.previewCollapsed };
+    const restorePrev = function () {
+      const l = A.layout;
+      l.railCollapsed = prev.railCollapsed; l.browserCollapsed = prev.browserCollapsed; l.previewCollapsed = prev.previewCollapsed;
+      if (l.browserCollapsed && l.previewCollapsed) l.previewCollapsed = false;
+      applyLayout({ persist: false });
+    };
+    const begin = function () { if (external) focusOnExternalFile(); };
+    const done = function (opened) {
+      if (external) { if (opened) focusOnExternalFile(); else restorePrev(); }
+      return opened;
+    };
+    if (list.length === 1) {
+      const only = await omni.stat(list[0]).catch(function () { return null; });
+      if (!only) { toastApp('无法打开该文件'); return false; }
+      if (only.isDir) return await navigate(only.path);
+      begin();
+      return done(await openFileInFolder(only.path, { keepBrowserCollapsed: external }));
+    }
     const stats = await Promise.all(list.map(function (p) { return omni.stat(p).catch(function () { return null; }); }));
     const dirs = stats.filter(function (s) { return s && s.isDir; });
     const files = stats.filter(function (s) { return s && !s.isDir; });
-    if (dirs.length === 1 && !files.length) { await navigate(dirs[0].path); return; }
-    if (files.length === 1 && !dirs.length) { await openFileInFolder(files[0].path); return; }
-    if (files.length) await setVirtualFiles(files.map(function (f) { return f.path; }));
-    else if (dirs.length) await navigate(dirs[0].path);
+    if (dirs.length === 1 && !files.length) return await navigate(dirs[0].path);
+    if (files.length === 1 && !dirs.length) { begin(); return done(await openFileInFolder(files[0].path, { keepBrowserCollapsed: external })); }
+    if (files.length) { begin(); return done(await setVirtualFiles(files.map(function (f) { return f.path; }), { keepBrowserCollapsed: external })); }
+    if (dirs.length) return await navigate(dirs[0].path);
+    return false;
   }
   async function chooseOpenFiles() {
     const ps = await omni.openFilesDialog();
@@ -906,7 +940,7 @@
     } catch (e) { console.error(e); }
   }
   async function selectEntry(entry, fromList) {
-    if (!(await ensureNoDirty())) { highlightSelection(true); return; }
+    if (!(await ensureNoDirty())) { highlightSelection(true); return false; }
     if (A.layout.previewCollapsed) setPanelCollapsed('preview', false);
     A.archiveOrigin = null;
     A.selectedEntry = entry;
@@ -929,6 +963,7 @@
       });
     } catch (e) { console.error(e); }
     if (seq === A.seq && !entry.isDir) addRecentFile(entry);
+    return true;
   }
   function clearSelection(resetPreview) {
     A.selectedPath = null; A.selectedEntry = null; A.archiveOrigin = null;
@@ -1673,7 +1708,7 @@
       const files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
       const paths = files.map(function (f) { return omni.pathForFile(f); }).filter(Boolean);
       if (!paths.length) { toastApp('未能识别拖入的文件'); return; }
-      openPaths(paths);
+      openPaths(paths, { external: true });
     });
     // 键盘
     window.addEventListener('keydown', onKeyDown);
@@ -1755,6 +1790,20 @@
     A.sort = (A.store.sort && A.store.sort.key) ? A.store.sort : { key: 'name', dir: 'asc' };
     A.textSize = A.store.textSize || 14;
     loadLayout(A.store.layout);
+    const bootQs = new URLSearchParams(location.search);
+    const bootTest = bootQs.get('test') === '1' && !!window.OmniTest;
+    // 由桌面 / 资源管理器 / 命令行带着文件启动时，首帧就收起导航与文件列表，避免先展开再收起
+    if (!bootTest && window.omni.peekOpenPaths) {
+      try {
+        const early = await window.omni.peekOpenPaths();
+        if (early && early.length) {
+          const est = await Promise.all(early.map(function (p) { return omni.stat(p).catch(function () { return null; }); }));
+          if (est.some(function (x) { return x && !x.isDir; })) {
+            A.layout.railCollapsed = true; A.layout.browserCollapsed = true; A.layout.previewCollapsed = false;
+          }
+        }
+      } catch (e) {}
+    }
     const pref = themePref();
     applyTheme(resolveTheme(pref));
     if (window.matchMedia) {
@@ -1788,13 +1837,12 @@
       omni.update.getState().then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
     }
 
-    const qs = new URLSearchParams(location.search);
-    if (qs.get('test') === '1' && window.OmniTest) { window.OmniTest.run(); return; }
+    if (bootTest) { window.OmniTest.run(); return; }
 
     // 从资源管理器 / 命令行 / 二次启动传入的文件或文件夹：直接打开并展示
-    if (window.omni.onOpenPaths) window.omni.onOpenPaths(function (paths) { if (paths && paths.length) openPaths(paths); });
+    if (window.omni.onOpenPaths) window.omni.onOpenPaths(function (paths) { if (paths && paths.length) openPaths(paths, { external: true }); });
     const launchPaths = window.omni.rendererReady ? await window.omni.rendererReady() : [];
-    if (launchPaths && launchPaths.length) { await openPaths(launchPaths); return; }
+    if (launchPaths && launchPaths.length) { await openPaths(launchPaths, { external: true }); return; }
 
     let ok = false;
     if (A.store.lastFolder) {
