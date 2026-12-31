@@ -56,6 +56,8 @@
     <symbol id="i-font" viewBox="0 0 24 24"><path d="M5 19 11.2 5h1.6L19 19M7.7 14h8.6"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3.8 8.4 4.6L12 13 3.6 8.4 12 3.8Z"/><path d="m3.6 12.4 8.4 4.6 8.4-4.6"/><path d="m3.6 16.2 8.4 4.6 8.4-4.6"/></symbol>
+    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.2"/><path d="M9.2 4.5v15"/></symbol>
+    <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.2"/><path d="M14.8 4.5v15"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2 4.8 6v5.4c0 4.4 3 8 7.2 9.4 4.2-1.4 7.2-5 7.2-9.4V6L12 3.2Z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M19.3 14.8a1.6 1.6 0 0 0 .3 1.8l.1.1a1.9 1.9 0 1 1-2.7 2.7l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5v.2a1.9 1.9 0 1 1-3.8 0v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a1.9 1.9 0 1 1-2.7-2.7l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1h-.2a1.9 1.9 0 1 1 0-3.8h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a1.9 1.9 0 1 1 2.7-2.7l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5v-.2a1.9 1.9 0 1 1 3.8 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a1.9 1.9 0 1 1 2.7 2.7l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1h.2a1.9 1.9 0 1 1 0 3.8h-.2a1.6 1.6 0 0 0-1.5 1Z"/></symbol>
   </svg>
@@ -79,26 +81,35 @@
     <div id="shell">
       <!-- 左侧胶囊导航轨 -->
       <aside id="sidebar" class="rail">
-        <div class="rail-brand" aria-hidden="true">
-          <img src="../../assets/icon-64.png" alt="">
+        <div class="rail-head">
+          <div class="rail-brand" aria-hidden="true">
+            <img src="../../assets/icon-64.png" alt="">
+          </div>
+          <div class="rail-name">星阅</div>
+          <button id="btnCollapseRail" type="button" class="rail-collapse" title="折叠导航栏" aria-label="折叠导航栏">
+            <svg class="ic"><use href="#i-back"/></svg>
+          </button>
         </div>
         <div class="rail-sep"></div>
-        <button id="navHome" class="rail-btn" data-tip="首页" aria-label="首页">
-          <svg class="ic"><use href="#i-home"/></svg>
+        <button id="navHome" type="button" class="rail-btn" data-tip="首页" aria-label="首页">
+          <svg class="ic"><use href="#i-home"/></svg><span class="rail-label">首页</span>
         </button>
         <div class="rail-group" id="placesList"></div>
         <div class="rail-sep"></div>
         <div class="rail-group" id="drivesList"></div>
         <div class="rail-grow"></div>
-        <button id="btnUpdates" class="rail-btn" data-tip="设置与更新" aria-label="设置与更新">
-          <svg class="ic"><use href="#i-settings"/></svg>
+        <button id="btnUpdates" type="button" class="rail-btn" data-tip="设置与更新" aria-label="设置与更新">
+          <svg class="ic"><use href="#i-settings"/></svg><span class="rail-label">设置与更新</span>
           <span id="updateBadge" class="rail-badge hidden"></span>
         </button>
-        <button id="btnTheme" class="rail-btn" data-tip="切换主题" aria-label="切换主题">
-          <svg class="ic"><use href="#i-sun"/></svg>
+        <button id="btnTheme" type="button" class="rail-btn" data-tip="切换主题" aria-label="切换主题">
+          <svg class="ic"><use href="#i-sun"/></svg><span class="rail-label">切换主题</span>
         </button>
-        <div class="rail-status" data-tip="本地模式 · 文件不会离开电脑"><i></i></div>
+        <div class="rail-status" data-tip="本地模式 · 文件不会离开电脑"><i></i><span class="rail-label">本地模式</span></div>
       </aside>
+      <button id="railReopen" type="button" class="collapsed-strip rail-strip hidden" title="展开导航栏" aria-label="展开导航栏">
+        <svg class="ic"><use href="#i-fwd"/></svg><span class="cs-label">导航</span>
+      </button>
 
       <!-- 文件浏览 -->
       <section id="browser" class="panel">
@@ -119,6 +130,7 @@
                 </div>
               </div>
               <button id="btnRefresh" class="icon-btn" title="刷新 (F5)"><svg class="ic"><use href="#i-refresh"/></svg></button>
+              <button id="btnCollapseBrowser" type="button" class="icon-btn" title="折叠文件列表" aria-label="折叠文件列表"><svg class="ic"><use href="#i-panel-left"/></svg></button>
             </div>
           </div>
           <div id="navBar">
@@ -160,6 +172,9 @@
           <span id="footSel"></span>
         </footer>
       </section>
+      <button id="browserReopen" type="button" class="collapsed-strip hidden" title="展开文件列表" aria-label="展开文件列表">
+        <svg class="ic"><use href="#i-folder"/></svg><span class="cs-label">文件列表</span>
+      </button>
 
       <!-- 预览 -->
       <main id="preview" class="panel">
@@ -180,6 +195,8 @@
             <div class="vsep"></div>
             <button id="pvLocate" class="icon-btn" title="在文件夹中显示"><svg class="ic"><use href="#i-folder-open"/></svg></button>
             <button id="pvOpenExt" class="btn ghost sm" title="用系统默认程序打开（不会改变当前预览）"><svg class="ic"><use href="#i-external"/></svg><span>外部打开</span></button>
+            <div class="vsep"></div>
+            <button id="btnCollapsePreview" type="button" class="icon-btn" title="折叠预览面板" aria-label="折叠预览面板"><svg class="ic"><use href="#i-panel-right"/></svg></button>
           </div>
         </div>
         <div id="pvBody"></div>
@@ -189,6 +206,11 @@
           <span>支持文档、表格、演示、PDF、电子书、OFD、图片、HEIC、Live Photo、动态照片、RAW、压缩包、音视频等 300+ 种格式</span>
         </div>
       </main>
+      <button id="previewReopen" type="button" class="collapsed-strip hidden" title="展开预览面板" aria-label="展开预览面板">
+        <svg class="ic"><use href="#i-panel-right"/></svg><span class="cs-label">预览</span>
+      </button>
+      <div id="splitRail" class="splitter" role="separator" aria-orientation="vertical" aria-label="调节导航栏宽度" aria-valuemin="64" aria-valuemax="208" tabindex="0" title="拖动调节导航栏宽度，双击恢复默认"></div>
+      <div id="splitBrowser" class="splitter" role="separator" aria-orientation="vertical" aria-label="调节文件列表宽度" aria-valuemin="320" aria-valuemax="760" tabindex="0" title="拖动调节文件列表宽度，双击恢复默认"></div>
     </div>
 
     <!-- 首页 -->

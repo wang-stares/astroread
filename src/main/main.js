@@ -54,7 +54,8 @@ const DEFAULT_STORE = {
   closeToTray: true,
   minimizeToTray: true,
   trayHintShown: false,
-  windowBounds: null
+  windowBounds: null,
+  layout: null
 };
 
 /* ------------------------------ 存档 ------------------------------ */

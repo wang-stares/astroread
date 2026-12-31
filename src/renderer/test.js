@@ -296,6 +296,77 @@
     document.querySelector('#updClose').click();
     await wait(200);
 
+    // 8c. 三栏折叠与无级缩放
+    await OmniUI.navigate(dir);
+    await OmniUI.openFileInFolder(dir + '/说明.md');
+    await wait(800);
+    {
+      const box = function (sel) {
+        const el = document.querySelector(sel); const r = el ? el.getBoundingClientRect() : null;
+        return r ? { w: Math.round(r.width), vis: !el.classList.contains('hidden') && r.width > 0 } : null;
+      };
+      const metric = function () {
+        return {
+          layout: OmniUI.getLayout(),
+          shellW: Math.round(document.querySelector('#shell').getBoundingClientRect().width),
+          rail: box('#sidebar'), railStrip: box('#railReopen'),
+          browser: box('#browser'), browserStrip: box('#browserReopen'),
+          preview: box('#preview'), previewStrip: box('#previewReopen'),
+          railWide: document.querySelector('#sidebar').classList.contains('rail-wide'),
+          splitRail: box('#splitRail'), splitBrowser: box('#splitBrowser')
+        };
+      };
+      log('LAYOUT_BASE ' + JSON.stringify(metric()));
+      await shot('l00-layout-base');
+
+      document.querySelector('#btnCollapseRail').click(); await wait(250);
+      log('LAYOUT_RAIL_COLLAPSED ' + JSON.stringify(metric()));
+      await shot('l01-rail-collapsed');
+      document.querySelector('#railReopen').click(); await wait(250);
+
+      document.querySelector('#btnCollapseBrowser').click(); await wait(250);
+      log('LAYOUT_BROWSER_COLLAPSED ' + JSON.stringify(metric()));
+      await shot('l02-browser-collapsed');
+      document.querySelector('#browserReopen').click(); await wait(250);
+
+      document.querySelector('#btnCollapsePreview').click(); await wait(250);
+      log('LAYOUT_PREVIEW_COLLAPSED ' + JSON.stringify(metric()));
+      await shot('l03-preview-collapsed');
+      document.querySelector('#previewReopen').click(); await wait(250);
+
+      OmniUI.setPanelWidth('rail', 170, { persist: false }); await wait(250);
+      log('LAYOUT_RAIL_WIDE ' + JSON.stringify(metric()));
+      await shot('l04-rail-wide');
+      OmniUI.setPanelWidth('browser', 560, { persist: false }); await wait(250);
+      log('LAYOUT_RESIZED ' + JSON.stringify(metric()));
+      await shot('l05-resized');
+
+      OmniUI.resetPanelWidth('rail'); OmniUI.resetPanelWidth('browser'); await wait(250);
+      const sp = document.querySelector('#splitBrowser');
+      const b0 = Math.round(document.querySelector('#browser').getBoundingClientRect().width);
+      sp.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 500, pointerId: 7, button: 0, pointerType: 'mouse' }));
+      sp.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 560, pointerId: 7, pointerType: 'mouse' }));
+      sp.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 560, pointerId: 7, pointerType: 'mouse' }));
+      await wait(250);
+      log('LAYOUT_DRAG ' + JSON.stringify({ before: b0, after: Math.round(document.querySelector('#browser').getBoundingClientRect().width), layout: OmniUI.getLayout() }));
+
+      OmniUI.setPanelCollapsed('browser', true); await wait(200);
+      OmniUI.setPanelCollapsed('preview', true); await wait(200);
+      log('LAYOUT_MUTUAL ' + JSON.stringify(metric()));
+      OmniUI.setPanelCollapsed('preview', false); await wait(200);
+
+      omni.test.resize(1120, 700); await wait(700);
+      OmniUI.setPanelWidth('rail', 208, { persist: false });
+      OmniUI.setPanelWidth('browser', 760, { persist: false }); await wait(300);
+      log('LAYOUT_SMALL_CLAMP ' + JSON.stringify(metric()));
+      await shot('l06-small-resized');
+      OmniUI.resetPanelWidth('rail'); OmniUI.resetPanelWidth('browser'); await wait(250);
+      omni.test.resize(1480, 940); await wait(500);
+      OmniUI.setPanelCollapsed('browser', false); OmniUI.setPanelCollapsed('preview', false);
+      await wait(250);
+      log('LAYOUT_RESTORED ' + JSON.stringify(metric()));
+    }
+
     // 9. 汇总行
     log('FAILED_LIST ' + JSON.stringify(results.filter(function (x) { return !x.ok; }).map(function (x) { return x.name; })));
     await wait(200);

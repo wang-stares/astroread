@@ -40,6 +40,189 @@
   }
   function persist(patch) { Object.assign(A.store || (A.store = {}), patch); try { omni.setStore(patch); } catch (e) {} }
 
+  /* ------------------------- 三栏布局：折叠与无级缩放 ------------------------- */
+  const LAYOUT = {
+    railMin: 64, railMax: 208, railWide: 136, railDefault: 68,
+    browserMin: 320, browserMax: 760, browserDefault: 412,
+    previewMin: 360, stripW: 36, gap: 10, splitterW: 12
+  };
+  A.layout = { railW: LAYOUT.railDefault, browserW: LAYOUT.browserDefault, railCollapsed: false, browserCollapsed: false, previewCollapsed: false };
+  let layoutSyncRaf = 0;
+  let layoutDrag = null;
+
+  function loadLayout(raw) {
+    const r = (raw && typeof raw === 'object') ? raw : {};
+    const num = function (v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; };
+    A.layout = {
+      railW: clamp(num(r.railW, LAYOUT.railDefault), LAYOUT.railMin, LAYOUT.railMax),
+      browserW: clamp(num(r.browserW, LAYOUT.browserDefault), LAYOUT.browserMin, LAYOUT.browserMax),
+      railCollapsed: r.railCollapsed === true,
+      browserCollapsed: r.browserCollapsed === true,
+      previewCollapsed: r.previewCollapsed === true
+    };
+    if (A.layout.browserCollapsed && A.layout.previewCollapsed) A.layout.browserCollapsed = false;
+  }
+  function shellInnerWidth() {
+    const shell = $('#shell'); if (!shell) return 0;
+    const cs = getComputedStyle(shell);
+    return Math.max(0, shell.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0));
+  }
+  function railSlotWidth() { return A.layout.railCollapsed ? LAYOUT.stripW : A.layout.railW; }
+  function maxBrowserWidth() {
+    const avail = shellInnerWidth() - railSlotWidth() - 2 * LAYOUT.gap - LAYOUT.previewMin;
+    return Math.max(LAYOUT.browserMin, Math.min(LAYOUT.browserMax, Math.floor(avail)));
+  }
+  function maxRailWidth() {
+    const l = A.layout;
+    let requiredAfter;
+    if (l.previewCollapsed) requiredAfter = LAYOUT.browserMin + LAYOUT.gap + LAYOUT.stripW;
+    else if (l.browserCollapsed) requiredAfter = LAYOUT.stripW + LAYOUT.gap + LAYOUT.previewMin;
+    else requiredAfter = l.browserW + LAYOUT.gap + LAYOUT.previewMin;
+    const avail = shellInnerWidth() - requiredAfter - LAYOUT.gap;
+    return Math.max(LAYOUT.railMin, Math.min(LAYOUT.railMax, Math.floor(avail)));
+  }
+  function syncSplitters() {
+    const shell = $('#shell'); if (!shell) return;
+    const sr = shell.getBoundingClientRect();
+    const place = function (el, prev) {
+      if (!el || !prev || el.classList.contains('hidden') || prev.classList.contains('hidden')) return;
+      const r = prev.getBoundingClientRect();
+      el.style.left = Math.round(r.right - sr.left + LAYOUT.gap / 2 - LAYOUT.splitterW / 2) + 'px';
+    };
+    place($('#splitRail'), A.layout.railCollapsed ? $('#railReopen') : $('#sidebar'));
+    place($('#splitBrowser'), A.layout.browserCollapsed ? $('#browserReopen') : $('#browser'));
+  }
+  function applyLayout(opts) {
+    opts = opts || {};
+    const l = A.layout, shell = $('#shell'); if (!shell) return;
+    if (l.browserCollapsed && l.previewCollapsed) l.browserCollapsed = false;
+    l.railW = Math.round(clamp(l.railW, LAYOUT.railMin, LAYOUT.railMax));
+    l.browserW = Math.round(clamp(l.browserW, LAYOUT.browserMin, LAYOUT.browserMax));
+    if (!l.previewCollapsed) l.browserW = Math.min(l.browserW, maxBrowserWidth());
+    if (!l.railCollapsed) l.railW = Math.min(l.railW, maxRailWidth());
+    const root = document.documentElement;
+    root.style.setProperty('--rail-w', (l.railCollapsed ? LAYOUT.stripW : l.railW) + 'px');
+    root.style.setProperty('--browser-w', l.browserW + 'px');
+    const sidebar = $('#sidebar'), browser = $('#browser'), preview = $('#preview');
+    sidebar.classList.toggle('hidden', l.railCollapsed);
+    sidebar.classList.toggle('rail-wide', l.railW >= LAYOUT.railWide);
+    $('#railReopen').classList.toggle('hidden', !l.railCollapsed);
+    browser.classList.toggle('hidden', l.browserCollapsed);
+    $('#browserReopen').classList.toggle('hidden', !l.browserCollapsed);
+    preview.classList.toggle('hidden', l.previewCollapsed);
+    $('#previewReopen').classList.toggle('hidden', !l.previewCollapsed);
+    shell.classList.toggle('rail-collapsed', l.railCollapsed);
+    shell.classList.toggle('browser-collapsed', l.browserCollapsed);
+    shell.classList.toggle('preview-collapsed', l.previewCollapsed);
+    const br = browser.getBoundingClientRect(), pr = preview.getBoundingClientRect();
+    browser.classList.toggle('browser-narrow', !l.browserCollapsed && br.width > 0 && br.width < 380);
+    preview.classList.toggle('pv-compact', !l.previewCollapsed && pr.width > 0 && pr.width < 480);
+    const syncBtn = function (id, expanded, panel) {
+      const b = $(id); if (!b) return;
+      b.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      b.title = expanded ? '折叠' + panel : '展开' + panel;
+      b.setAttribute('aria-label', expanded ? '折叠' + panel : '展开' + panel);
+    };
+    syncBtn('#btnCollapseRail', !l.railCollapsed, '导航栏');
+    syncBtn('#btnCollapseBrowser', !l.browserCollapsed, '文件列表');
+    syncBtn('#btnCollapsePreview', !l.previewCollapsed, '预览面板');
+    const spRail = $('#splitRail'), spBrowser = $('#splitBrowser');
+    spRail.classList.toggle('hidden', l.railCollapsed);
+    spBrowser.classList.toggle('hidden', l.browserCollapsed || l.previewCollapsed);
+    spRail.setAttribute('aria-valuenow', String(l.railW));
+    spRail.setAttribute('aria-valuemax', String(LAYOUT.railMax));
+    spBrowser.setAttribute('aria-valuenow', String(l.browserW));
+    spBrowser.setAttribute('aria-valuemax', String(maxBrowserWidth()));
+    syncSplitters();
+    if (opts.persist) persist({ layout: Object.assign({}, l) });
+  }
+  function scheduleLayoutSync() {
+    if (layoutSyncRaf) return;
+    layoutSyncRaf = requestAnimationFrame(function () { layoutSyncRaf = 0; applyLayout(); });
+  }
+  function setPanelWidth(panel, width, opts) {
+    opts = opts || {};
+    if (panel === 'rail') A.layout.railW = clamp(width, LAYOUT.railMin, maxRailWidth());
+    else if (panel === 'browser') {
+      if (A.layout.browserCollapsed || A.layout.previewCollapsed) return;
+      A.layout.browserW = clamp(width, LAYOUT.browserMin, maxBrowserWidth());
+    } else return;
+    applyLayout({ persist: !!opts.persist });
+  }
+  function resetPanelWidth(panel) {
+    setPanelWidth(panel, panel === 'rail' ? LAYOUT.railDefault : LAYOUT.browserDefault, { persist: true });
+    toastApp(panel === 'rail' ? '导航栏宽度已恢复默认' : '文件列表宽度已恢复默认');
+  }
+  function setPanelCollapsed(panel, collapsed, opts) {
+    opts = opts || {};
+    const l = A.layout, next = !!collapsed;
+    if (panel === 'rail') l.railCollapsed = next;
+    else if (panel === 'browser') {
+      l.browserCollapsed = next;
+      if (next && l.previewCollapsed) l.previewCollapsed = false;
+    } else if (panel === 'preview') {
+      l.previewCollapsed = next;
+      if (next && l.browserCollapsed) l.browserCollapsed = false;
+    } else return;
+    applyLayout({ persist: opts.persist !== false });
+    if (opts.focus) {
+      let target = null;
+      if (panel === 'rail') target = next ? $('#railReopen') : $('#btnCollapseRail');
+      else if (panel === 'browser') target = next ? $('#browserReopen') : $('#btnCollapseBrowser');
+      else target = next ? $('#previewReopen') : $('#btnCollapsePreview');
+      if (target) { try { target.focus({ preventScroll: true }); } catch (e) {} }
+    }
+  }
+  function togglePanelCollapsed(panel) { setPanelCollapsed(panel, !A.layout[panel + 'Collapsed'], { focus: true }); }
+  function finishLayoutDrag() {
+    if (!layoutDrag) return;
+    const d = layoutDrag; layoutDrag = null;
+    d.handle.classList.remove('dragging');
+    document.body.classList.remove('col-resizing');
+    try { d.handle.releasePointerCapture(d.pointerId); } catch (e) {}
+    applyLayout({ persist: true });
+  }
+  function bindLayoutSplitters() {
+    [['#splitRail', 'rail'], ['#splitBrowser', 'browser']].forEach(function (pair) {
+      const el = $(pair[0]), panel = pair[1];
+      if (!el) return;
+      el.addEventListener('pointerdown', function (e) {
+        if (el.classList.contains('hidden')) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault();
+        layoutDrag = {
+          handle: el, panel: panel, pointerId: e.pointerId, startX: e.clientX,
+          startW: panel === 'rail' ? A.layout.railW : A.layout.browserW
+        };
+        el.classList.add('dragging'); document.body.classList.add('col-resizing');
+        try { el.setPointerCapture(e.pointerId); } catch (err) {}
+        try { el.focus({ preventScroll: true }); } catch (err) {}
+      });
+      el.addEventListener('pointermove', function (e) {
+        if (!layoutDrag || layoutDrag.handle !== el || layoutDrag.pointerId !== e.pointerId) return;
+        const dx = e.clientX - layoutDrag.startX;
+        setPanelWidth(layoutDrag.panel, layoutDrag.startW + dx);
+      });
+      const end = function (e) {
+        if (!layoutDrag || layoutDrag.handle !== el) return;
+        if (e && e.pointerId != null && e.pointerId !== layoutDrag.pointerId) return;
+        finishLayoutDrag();
+      };
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+      el.addEventListener('lostpointercapture', function () { if (layoutDrag && layoutDrag.handle === el) finishLayoutDrag(); });
+      el.addEventListener('dblclick', function (e) { e.preventDefault(); resetPanelWidth(panel); });
+      el.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const step = e.shiftKey ? 32 : 12;
+        const delta = e.key === 'ArrowRight' ? step : -step;
+        const cur = panel === 'rail' ? A.layout.railW : A.layout.browserW;
+        setPanelWidth(panel, cur + delta, { persist: true });
+      });
+    });
+  }
+
   /* ------------------------- 未保存确认（保存 / 不保存 / 取消） ------------------------- */
   const UNS = { resolver: null };
   function askUnsaved() {
@@ -89,10 +272,13 @@
   }
   function sidebarItem(opts) {
     const b = document.createElement('button');
+    b.type = 'button';
     b.className = 'rail-btn';
     b.dataset.path = opts.path; b.title = opts.title || opts.path;
     b.setAttribute('data-tip', opts.label); b.setAttribute('aria-label', opts.label);
     b.innerHTML = '<svg class="ic"><use href="#' + opts.icon + '"/></svg>';
+    const lab = document.createElement('span'); lab.className = 'rail-label'; lab.textContent = opts.label;
+    b.appendChild(lab);
     if (opts.onClick) b.addEventListener('click', opts.onClick);
     return b;
   }
@@ -394,6 +580,7 @@
     try { res = await omni.listDir(dirPath); }
     catch (e) { toastApp('无法打开文件夹：' + ((e && e.message) || e)); return false; }
     if (!res) return false;
+    if (A.layout.browserCollapsed) setPanelCollapsed('browser', false);
     hideWelcome();
     A.location = { type: 'folder', path: res.path, parent: res.parent, name: res.name };
     A.entries = res.entries || [];
@@ -418,6 +605,7 @@
     try { entries = await omni.listFiles(paths); } catch (e) { entries = []; }
     entries = entries.filter(function (e) { return e && !e.isDir; });
     if (!entries.length) { toastApp('没有可预览的文件'); return false; }
+    if (A.layout.browserCollapsed) setPanelCollapsed('browser', false);
     hideWelcome();
     A.location = { type: 'files', name: '已打开的文件', path: null, parent: null };
     A.entries = entries; A.search = '';
@@ -554,6 +742,7 @@
   }
   async function selectEntry(entry, fromList) {
     if (!(await ensureNoDirty())) { highlightSelection(true); return; }
+    if (A.layout.previewCollapsed) setPanelCollapsed('preview', false);
     A.archiveOrigin = null;
     A.selectedEntry = entry;
     A.selectedPath = entry.path;
@@ -1119,6 +1308,14 @@
       const t = A.theme === 'dark' ? 'light' : 'dark';
       applyTheme(t); persist({ theme: t });
     });
+    // 三栏折叠 / 展开
+    $('#btnCollapseRail').addEventListener('click', function () { togglePanelCollapsed('rail'); });
+    $('#railReopen').addEventListener('click', function () { setPanelCollapsed('rail', false, { focus: true }); });
+    $('#btnCollapseBrowser').addEventListener('click', function () { togglePanelCollapsed('browser'); });
+    $('#browserReopen').addEventListener('click', function () { setPanelCollapsed('browser', false, { focus: true }); });
+    $('#btnCollapsePreview').addEventListener('click', function () { togglePanelCollapsed('preview'); });
+    $('#previewReopen').addEventListener('click', function () { setPanelCollapsed('preview', false, { focus: true }); });
+    bindLayoutSplitters();
     bindUpdateEvents();
     // 打开菜单（浏览文件时随时可用）
     $('#btnOpenMenu').addEventListener('click', function (e) { e.stopPropagation(); toggleOpenMenu(); });
@@ -1315,6 +1512,7 @@
     A.view = A.store.view === 'list' ? 'list' : 'grid';
     A.sort = (A.store.sort && A.store.sort.key) ? A.store.sort : { key: 'name', dir: 'asc' };
     A.textSize = A.store.textSize || 14;
+    loadLayout(A.store.layout);
     const sysDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     const initTheme = (A.store.theme === 'light' || A.store.theme === 'dark') ? A.store.theme : (sysDark ? 'dark' : 'light');
     applyTheme(initTheme);
@@ -1322,6 +1520,14 @@
     renderSidebar();
     syncControls();
     bindEvents();
+    applyLayout();
+    if (window.ResizeObserver) {
+      const ro = new ResizeObserver(scheduleLayoutSync);
+      ['#shell', '#sidebar', '#browser', '#preview', '#railReopen', '#browserReopen', '#previewReopen'].forEach(function (sel) {
+        const el = $(sel); if (el) ro.observe(el);
+      });
+    }
+    window.addEventListener('resize', scheduleLayoutSync);
     syncTraySetting();
     if (omni.onShowUpdatePanel) omni.onShowUpdatePanel(function () { openUpdateModal(); });
     renderWelcomeRecent();
@@ -1355,6 +1561,8 @@
     setSearch: function (q) { A.search = q || ''; $('#searchInput').value = A.search; applyFilter(); },
     setSort: function (key, dir) { A.sort = { key: key, dir: dir }; syncControls(); applyFilter(); },
     setTheme: function (t) { applyTheme(t); },
+    setPanelCollapsed: setPanelCollapsed, setPanelWidth: setPanelWidth, resetPanelWidth: resetPanelWidth,
+    getLayout: function () { return Object.assign({}, A.layout); },
     state: A
   };
 
