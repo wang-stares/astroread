@@ -88,7 +88,25 @@
     ['地形网格.ply', 1900],
     ['徽章模型.3mf', 1800],
     ['宝石模型.gltf', 1800],
-    ['星环卫星.glb', 1800]
+    ['星环卫星.glb', 1800],
+    ['招行对账单.ofx', 1100],
+    ['日常记账.qif', 1000],
+    ['企业流水.mt940', 1000],
+    ['检验报告.hl7', 1100],
+    ['胸部CT.dcm', 2000],
+    ['脑部核磁.nii', 1500],
+    ['脑部核磁.nii.gz', 1700],
+    ['猎户星云.fits', 1700],
+    ['常用药物.sdf', 1700],
+    ['蛋白质示例.pdb', 2000],
+    ['星形徽章.gcode', 1900],
+    ['开发板.gtl', 1700],
+    ['示例办公楼.ifc', 1500],
+    ['机械支架.step', 1500],
+    ['局域网抓包.pcap', 1600],
+    ['镜像流量.pcapng', 1600],
+    ['采购订单.edi', 1100],
+    ['发货通知.edi', 1100]
   ];
 
   function imgStats(sel) {
@@ -571,6 +589,264 @@
     await modelCheck('宝石模型.gltf', 'x55-model-gltf');
     await modelCheck('星环卫星.glb', 'x56-model-glb');
 
+    // 3f. 行业格式专项：金融 / 医疗 / 科研影像 / 分子 / 制造 / 电子 / 建筑 / 网络 / 供应链
+    const indFails = [];
+    const indCheck = function (name, cond, detail) {
+      if (!cond) indFails.push(name + (detail ? ': ' + detail : ''));
+      log('IND_CHECK ' + name + ' ' + (cond ? 'OK' : 'FAIL') + (detail ? ' ' + detail : ''));
+    };
+    const iTxt = function () { return ((document.querySelector('#pvBody') || {}).innerText || '').replace(/\s+/g, ' ').trim(); };
+    const iExtra = function () { return (document.querySelector('#pvMeta') || {}).textContent || ''; };
+    const iShell = function () { return !!document.querySelector('#pvBody .ind-shell'); };
+
+    // 金融对账单 OFX / QIF / MT940
+    await OmniUI.openFileInFolder(dir + '/招行对账单.ofx');
+    await wait(1100);
+    {
+      const rowsAll = document.querySelectorAll('#pvBody .ind-fin-table tbody tr').length;
+      const txt0 = iTxt();
+      indCheck('ofx-shell-rows', iShell() && rowsAll === 12, 'rows=' + rowsAll);
+      indCheck('ofx-account', txt0.indexOf('招商银行') >= 0 && txt0.indexOf('12,850.60') >= 0, txt0.slice(0, 80));
+      const fb = document.querySelector('#pvBody .ind-toolbar-filters [data-f="in"]');
+      if (fb) { fb.click(); await wait(300); }
+      const rowsIn = document.querySelectorAll('#pvBody .ind-fin-table tbody tr').length;
+      indCheck('ofx-income-filter', rowsIn === 2, 'rowsIn=' + rowsIn);
+      log('FIN_OFX_CHECK ' + JSON.stringify({ rowsAll: rowsAll, rowsIn: rowsIn, extra: iExtra(), hero: ((document.querySelector('#pvBody .ind-hero h2') || {}).textContent || '') }));
+      await shot('x60-fin-ofx');
+    }
+    await OmniUI.openFileInFolder(dir + '/日常记账.qif');
+    await wait(1000);
+    {
+      const rowsAll = document.querySelectorAll('#pvBody .ind-fin-table tbody tr').length;
+      const txt0 = iTxt();
+      const ob = document.querySelector('#pvBody .ind-toolbar-filters [data-f="out"]');
+      if (ob) { ob.click(); await wait(300); }
+      const rowsOut = document.querySelectorAll('#pvBody .ind-fin-table tbody tr').length;
+      indCheck('qif-rows-filter', iShell() && rowsAll === 10 && rowsOut === 8 && txt0.indexOf('食堂午餐') >= 0, 'all=' + rowsAll + ' out=' + rowsOut);
+      log('FIN_QIF_CHECK ' + JSON.stringify({ rowsAll: rowsAll, rowsOut: rowsOut, extra: iExtra() }));
+      await shot('x61-fin-qif');
+    }
+    await OmniUI.openFileInFolder(dir + '/企业流水.mt940');
+    await wait(1000);
+    {
+      const rowsAll = document.querySelectorAll('#pvBody .ind-fin-table tbody tr').length;
+      const txt0 = iTxt();
+      indCheck('mt940-closing', iShell() && rowsAll === 7 && txt0.indexOf('63,841.00') >= 0 && txt0.indexOf('星辰公寓') >= 0, 'rows=' + rowsAll + ' ' + txt0.slice(0, 70));
+      log('FIN_MT940_CHECK ' + JSON.stringify({ rowsAll: rowsAll, extra: iExtra() }));
+      await shot('x62-fin-mt940');
+    }
+
+    // 医疗 HL7 v2 / DICOM
+    await OmniUI.openFileInFolder(dir + '/检验报告.hl7');
+    await wait(1100);
+    {
+      const txt0 = iTxt();
+      const pat = (document.querySelector('#pvBody .ind-patient-card') || {}).innerText || '';
+      const abn = document.querySelectorAll('#pvBody .ind-abn').length;
+      indCheck('hl7-patient', iShell() && pat.indexOf('张 伟') >= 0 && pat.indexOf('P20261230001') >= 0, pat.replace(/\s+/g, ' ').slice(0, 80));
+      indCheck('hl7-results-charset', txt0.indexOf('C反应蛋白') >= 0 && txt0.indexOf('UNICODE UTF-8') >= 0 && abn === 1, 'abn=' + abn);
+      log('HL7_CHECK ' + JSON.stringify({ patient: pat.replace(/\s+/g, ' ').slice(0, 100), abnormal: abn, extra: iExtra() }));
+      await shot('x63-hl7');
+    }
+    await OmniUI.openFileInFolder(dir + '/胸部CT.dcm');
+    await wait(2000);
+    {
+      const st = imgStats('#pvBody .ind-gray-canvas');
+      const presets = document.querySelectorAll('#pvBody .ind-preset').length;
+      const txt0 = iTxt();
+      indCheck('dicom-shell-canvas', iShell() && st && typeof st.ink === 'number' && st.ink > 5000, JSON.stringify(st));
+      indCheck('dicom-controls', presets >= 3 && !!document.querySelector('#pvBody .ind-wc') && !!document.querySelector('#pvBody .ind-ww') && !!document.querySelector('#pvBody .ind-auto'), 'presets=' + presets);
+      indCheck('dicom-meta', txt0.indexOf('胸部 CT 平扫') >= 0 && txt0.indexOf('512') >= 0 && !!document.querySelector('#pvBody .ind-details'), '');
+      // 切到肺窗，画布应重绘
+      const lung = document.querySelectorAll('#pvBody .ind-preset')[1];
+      if (lung) { lung.click(); await wait(500); }
+      log('DICOM_CHECK ' + JSON.stringify({ canvas: st, presets: presets, wc: (document.querySelector('#pvBody .ind-wc-val') || {}).textContent || '', ww: (document.querySelector('#pvBody .ind-ww-val') || {}).textContent || '', extra: iExtra() }));
+      await shot('x64-dicom');
+    }
+
+    // NIfTI（含 .nii.gz）与 FITS
+    async function scanCheck(name, shotName, label, opts) {
+      await OmniUI.openFileInFolder(dir + '/' + name);
+      await wait(opts.wait || 1600);
+      const st0 = imgStats('#pvBody .ind-gray-canvas');
+      const sl = document.querySelector('#pvBody .ind-slice');
+      const sliceMax = sl ? parseInt(sl.getAttribute('max'), 10) : -1;
+      const txt0 = iTxt();
+      indCheck(label + '-shell-canvas', iShell() && st0 && typeof st0.ink === 'number' && st0.ink > 3000, JSON.stringify(st0));
+      indCheck(label + '-meta-text', txt0.indexOf(opts.expect1) >= 0 && txt0.indexOf(opts.expect2) >= 0, txt0.slice(0, 90));
+      let stAfter = null;
+      if (sl && sliceMax >= 1) {
+        sl.value = Math.floor(sliceMax / 2);
+        sl.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(450);
+        stAfter = imgStats('#pvBody .ind-gray-canvas');
+      }
+      if (opts.colormap) {
+        const cb = document.querySelector('#pvBody .ind-cmap');
+        if (cb) { cb.click(); await wait(400); }
+        stAfter = imgStats('#pvBody .ind-gray-canvas');
+      }
+      indCheck(label + '-slice-count', sliceMax === opts.slices, 'sliceMax=' + sliceMax + ' expect=' + opts.slices);
+      indCheck(label + '-interactive', !stAfter || (typeof stAfter.ink === 'number' && stAfter.ink > 1000), JSON.stringify(stAfter));
+      log(label.toUpperCase() + '_CHECK ' + JSON.stringify({ canvas: st0, after: stAfter, sliceMax: sliceMax, sliceLabel: (document.querySelector('#pvBody .ind-slice-val') || {}).textContent || '', extra: iExtra() }));
+      await shot(shotName);
+    }
+    await scanCheck('脑部核磁.nii', 'x65-nifti', 'nifti', { slices: 23, expect1: 'NIfTI', expect2: '64×64×24' });
+    await scanCheck('脑部核磁.nii.gz', 'x66-nifti-gz', 'niftigz', { slices: 23, expect1: 'gzip', expect2: '脑部核磁.nii.gz' });
+    await scanCheck('猎户星云.fits', 'x67-fits', 'fits', { colormap: true, slices: -1, expect1: 'M42 Orion Nebula', expect2: '256×256' });
+
+    // 分子：SDF 多记录 / PDB 真实结构
+    await OmniUI.openFileInFolder(dir + '/常用药物.sdf');
+    await wait(1700);
+    {
+      const c0 = imgStats('#pvBody .ind-mol-canvas');
+      const recs = document.querySelectorAll('#pvBody .mol-rec').length;
+      const hud0 = ((document.querySelector('#pvBody .mol-hud-left') || {}).innerText || '').trim();
+      const side0 = ((document.querySelector('#pvBody .ind-mol-side') || {}).innerText || '').replace(/\s+/g, ' ');
+      indCheck('sdf-canvas-records', iShell() && c0 && c0.ink > 200 && recs === 2, JSON.stringify(c0) + ' recs=' + recs);
+      indCheck('sdf-aspirin', side0.indexOf('C9H8O4') >= 0 && side0.indexOf('阿司匹林') >= 0, side0.slice(0, 90));
+      const r2 = document.querySelectorAll('#pvBody .mol-rec')[1];
+      if (r2) { r2.click(); await wait(700); }
+      const side1 = ((document.querySelector('#pvBody .ind-mol-side') || {}).innerText || '').replace(/\s+/g, ' ');
+      const c1 = imgStats('#pvBody .ind-mol-canvas');
+      indCheck('sdf-switch-paracetamol', side1.indexOf('C8H9NO2') >= 0 && side1.indexOf('对乙酰氨基酚') >= 0 && c1 && c1.ink > 200, side1.slice(0, 90));
+      const sp = document.querySelector('#pvBody .mol-space');
+      if (sp) { sp.click(); await wait(450); }
+      const spActive = !!(sp && sp.classList.contains('active'));
+      const spTxt = ((document.querySelector('#pvBody .mol-hud-mode') || {}).innerText || '').trim();
+      log('SDF_CHECK ' + JSON.stringify({ canvas: c0, canvasAfter: c1, records: recs, hud: hud0, spaceActive: spActive, mode: spTxt, extra: iExtra() }));
+      await shot('x68-sdf');
+    }
+    await OmniUI.openFileInFolder(dir + '/蛋白质示例.pdb');
+    await wait(2000);
+    {
+      const c0 = imgStats('#pvBody .ind-mol-canvas');
+      const side = ((document.querySelector('#pvBody .ind-mol-side') || {}).innerText || '').replace(/\s+/g, ' ');
+      const txt0 = iTxt();
+      indCheck('pdb-canvas', iShell() && c0 && c0.ink > 300, JSON.stringify(c0));
+      indCheck('pdb-1crn-info', side.indexOf('1CRN') >= 0 && side.indexOf('327') >= 0 && txt0.indexOf('CRAMBIN') >= 0, side.slice(0, 100));
+      const sp = document.querySelector('#pvBody .mol-space');
+      if (sp) { sp.click(); await wait(500); }
+      const c1 = imgStats('#pvBody .ind-mol-canvas');
+      log('PDB_CHECK ' + JSON.stringify({ canvas: c0, spaceCanvas: c1, side: side.slice(0, 160), extra: iExtra() }));
+      await shot('x69-pdb');
+    }
+
+    // G-code 三维路径
+    await OmniUI.openFileInFolder(dir + '/星形徽章.gcode');
+    await wait(1900);
+    {
+      const c0 = imgStats('#pvBody .ind-gcode-canvas');
+      const rng = document.querySelector('#pvBody .gc-layer-range');
+      const rmax = rng ? parseInt(rng.getAttribute('max'), 10) : -1;
+      indCheck('gcode-shell-canvas', iShell() && c0 && c0.ink > 500, JSON.stringify(c0));
+      indCheck('gcode-layers', rmax === 12, 'max=' + rmax);
+      indCheck('gcode-arcs', iTxt().indexOf('G2/G3') >= 0 || iTxt().indexOf('圆弧') >= 0, '');
+      let c1 = null, val1 = '';
+      if (rng) {
+        rng.value = 4;
+        rng.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(600);
+        c1 = imgStats('#pvBody .ind-gcode-canvas');
+        val1 = ((document.querySelector('#pvBody .gc-layer-val') || {}).textContent || '');
+      }
+      indCheck('gcode-layer-slider', c1 && c1.ink > 100 && c1.ink < c0.ink && val1.indexOf('4 /') === 0, JSON.stringify(c1) + ' ' + val1);
+      log('GCODE_CHECK ' + JSON.stringify({ canvas: c0, after: c1, rangeMax: rmax, val1: val1, side: ((document.querySelector('#pvBody .ind-side') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 140), extra: iExtra() }));
+      await shot('x70-gcode');
+    }
+
+    // PCB 多层（Gerber + Excellon 同主文件名兄弟加载）
+    await OmniUI.openFileInFolder(dir + '/开发板.gtl');
+    await wait(1700);
+    {
+      const c0 = imgStats('#pvBody .ind-pcb-canvas');
+      const layerRows = document.querySelectorAll('#pvBody .ind-layer-row').length;
+      const names = Array.prototype.map.call(document.querySelectorAll('#pvBody .ind-layer-name'), function (e) { return (e.getAttribute('title') || ''); });
+      const checksAll = document.querySelectorAll('#pvBody .pcb-layer-cb:checked').length;
+      indCheck('pcb-canvas-layers', iShell() && c0 && c0.ink > 800 && layerRows === 6 && checksAll === 6, JSON.stringify(c0) + ' layers=' + layerRows + ' checked=' + checksAll);
+      indCheck('pcb-sibling-names', names.some(function (n) { return /\.gbl$/.test(n); }) && names.some(function (n) { return /\.drl$/.test(n); }) && names.some(function (n) { return /\.gko$/.test(n); }), names.join(','));
+      const mainOnly = document.querySelector('#pvBody .pcb-main-only');
+      if (mainOnly) { mainOnly.click(); await wait(500); }
+      const checksMain = document.querySelectorAll('#pvBody .pcb-layer-cb:checked').length;
+      indCheck('pcb-main-only', checksMain === 1, 'checked=' + checksMain);
+      const allOn = document.querySelector('#pvBody .pcb-all-on');
+      if (allOn) { allOn.click(); await wait(400); }
+      const c1 = imgStats('#pvBody .ind-pcb-canvas');
+      log('PCB_CHECK ' + JSON.stringify({ canvas: c0, allCanvas: c1, layers: layerRows, names: names, extra: iExtra(), checkedMainOnly: checksMain }));
+      await shot('x71-pcb');
+    }
+
+    // IFC 建筑 BIM / STEP 机械模型
+    await OmniUI.openFileInFolder(dir + '/示例办公楼.ifc');
+    await wait(1600);
+    {
+      const txt0 = iTxt();
+      const storeys = document.querySelectorAll('#pvBody .ind-storey-row').length;
+      const storeyText = ((document.querySelector('#pvBody .ind-storeys, #pvBody .ind-panel') || {}).innerText || '');
+      indCheck('ifc-shell', iShell() && txt0.indexOf('星阅办公楼') >= 0 && txt0.indexOf('IFC4') >= 0, txt0.slice(0, 80));
+      indCheck('ifc-storeys', storeys === 3 && txt0.indexOf('一层') >= 0 && txt0.indexOf('7.2 m') >= 0, 'storeys=' + storeys);
+      indCheck('ifc-elements-props', txt0.indexOf('58 个构件') >= 0 && txt0.indexOf('Pset_WallCommon') >= 0 && txt0.indexOf('防火等级') >= 0 && txt0.indexOf('A级') >= 0, '');
+      indCheck('ifc-mep-furniture', txt0.indexOf('机电与管线 MEP') >= 0 && txt0.indexOf('家具与设备') >= 0 && txt0.indexOf('IFCLIGHTFIXTURE') >= 0, '');
+      log('IFC_CHECK ' + JSON.stringify({ storeys: storeys, extra: iExtra(), stats: Array.prototype.map.call(document.querySelectorAll('#pvBody .ind-stat'), function (e) { return e.innerText.replace(/\s+/g, ' '); }) }));
+      await shot('x72-ifc');
+    }
+    await OmniUI.openFileInFolder(dir + '/机械支架.step');
+    await wait(1600);
+    {
+      const txt0 = iTxt();
+      indCheck('step-shell', iShell() && txt0.indexOf('BRK-2026-001') >= 0 && txt0.indexOf('机械支架') >= 0, txt0.slice(0, 80));
+      indCheck('step-geometry', txt0.indexOf('120 × 80 × 12') >= 0 && txt0.indexOf('ADVANCED_FACE') >= 0 && txt0.indexOf('CARTESIAN_POINT') >= 0, '');
+      indCheck('step-boundary-note', txt0.indexOf('不重建 B-Rep') >= 0, '');
+      log('STEP_CHECK ' + JSON.stringify({ extra: iExtra(), stats: Array.prototype.map.call(document.querySelectorAll('#pvBody .ind-stat'), function (e) { return e.innerText.replace(/\s+/g, ' '); }) }));
+      await shot('x73-step');
+    }
+
+    // 网络抓包 pcap / pcapng
+    async function pcapCheck(name, shotName, label, expectCount) {
+      await OmniUI.openFileInFolder(dir + '/' + name);
+      await wait(1600);
+      const rows0 = document.querySelectorAll('#pvBody .ind-packet-row').length;
+      const protoText = ((document.querySelectorAll('#pvBody .ind-panel')[0] || {}).innerText || '').replace(/\s+/g, ' ');
+      const detail0 = ((document.querySelector('#pvBody .ind-pkt-detail') || {}).innerText || '').replace(/\s+/g, ' ');
+      indCheck(label + '-packets', iShell() && rows0 === expectCount, 'rows=' + rows0 + ' expect=' + expectCount);
+      indCheck(label + '-detail', detail0.length > 40 && detail0.indexOf('Ethernet') >= 0 && detail0.indexOf('ARP') >= 0, detail0.slice(0, 70));
+      indCheck(label + '-protocols', protoText.indexOf('DNS') >= 0 && protoText.indexOf('HTTP') >= 0 && protoText.indexOf('TLS') >= 0 && protoText.indexOf('ARP') >= 0, '');
+      // 按 HTTP 过滤并选中第一行
+      const hf = document.querySelector('#pvBody .ind-pkt-filters [data-f="HTTP"]');
+      if (hf) { hf.click(); await wait(450); }
+      const rowsHttp = document.querySelectorAll('#pvBody .ind-packet-row').length;
+      const detailHttp = ((document.querySelector('#pvBody .ind-pkt-detail') || {}).innerText || '').replace(/\s+/g, ' ');
+      indCheck(label + '-http-filter', rowsHttp === 5 && /HTTP|GET|POST/.test(detailHttp), 'rowsHttp=' + rowsHttp + ' ' + detailHttp.slice(0, 50));
+      log(label.toUpperCase() + '_CHECK ' + JSON.stringify({ rowsAll: rows0, rowsHttp: rowsHttp, detail: detail0.slice(0, 120), extra: iExtra() }));
+      await shot(shotName);
+    }
+    await pcapCheck('局域网抓包.pcap', 'x74-pcap', 'pcap', 27);
+    await pcapCheck('镜像流量.pcapng', 'x75-pcapng', 'pcapng', 27);
+
+    // 供应链 EDI：X12 850 / EDIFACT ORDERS
+    await OmniUI.openFileInFolder(dir + '/采购订单.edi');
+    await wait(1100);
+    {
+      const txt0 = iTxt();
+      indCheck('edi-x12-shell', iShell() && txt0.indexOf('X12') >= 0 && txt0.indexOf('850') >= 0 && txt0.indexOf('PO20261231001') >= 0, txt0.slice(0, 80));
+      indCheck('edi-x12-items', txt0.indexOf('星阅科技有限公司') >= 0 && txt0.indexOf('ASTRO-CHIP-01') >= 0 && txt0.indexOf('4,341.00') >= 0 && txt0.indexOf('35') >= 0, '');
+      indCheck('edi-x12-segments', txt0.indexOf('ISA') >= 0 && txt0.indexOf('PO1') >= 0 && txt0.indexOf('CTT') >= 0, '');
+      log('EDI_X12_CHECK ' + JSON.stringify({ extra: iExtra(), stats: Array.prototype.map.call(document.querySelectorAll('#pvBody .ind-stat'), function (e) { return e.innerText.replace(/\s+/g, ' '); }) }));
+      await shot('x76-edi-x12');
+    }
+    await OmniUI.openFileInFolder(dir + '/发货通知.edi');
+    await wait(1100);
+    {
+      const txt0 = iTxt();
+      indCheck('edi-edifact-shell', iShell() && txt0.indexOf('EDIFACT') >= 0 && txt0.indexOf('ORDERS') >= 0 && txt0.indexOf('PO20261231002') >= 0, txt0.slice(0, 80));
+      indCheck('edi-edifact-items', txt0.indexOf('星辰电子元件有限公司') >= 0 && txt0.indexOf('ASTRO-CHIP-02') >= 0 && txt0.indexOf('SENSOR-TEMP-01') >= 0 && txt0.indexOf('2,602.00') >= 0, '');
+      indCheck('edi-edifact-segments', txt0.indexOf('UNB') >= 0 && txt0.indexOf('LIN') >= 0 && txt0.indexOf('MOA') >= 0, '');
+      log('EDI_EDIFACT_CHECK ' + JSON.stringify({ extra: iExtra(), stats: Array.prototype.map.call(document.querySelectorAll('#pvBody .ind-stat'), function (e) { return e.innerText.replace(/\s+/g, ' '); }) }));
+      await shot('x77-edi-edifact');
+    }
+    results.push({ name: '行业格式专项', ok: indFails.length === 0 });
+    log('INDUSTRY_FAILS ' + JSON.stringify(indFails));
+
     // 4. 全屏灯箱
     const st = OmniUI.state;
     const pe = (st.filtered || []).find(function (e) { return e.name === 'photo.jpg'; });
@@ -734,9 +1010,9 @@
     await shot('u10-settings-update');
     // 模拟长更新公告，验证弹窗撑到上限后内容区可滚动、更新页红点可见
     const restoreUpdate = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.1', latestVersion: '0.9.4', hasUpdate: true, status: 'available',
-      title: '星阅 AstroRead v0.9.4（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
-      notes: '## 更新公告\n\n### 修复升级显示终端而不是安装程序（v0.9.4）\n\n- 应用内升级改用无终端的 VBScript 计划任务助手，不再弹出 PowerShell 终端窗口。\n- 升级时显示标准 Windows 安装向导，按步骤完成安装后可重新打开星阅；取消安装会恢复旧版本。\n- 云母材质、开机自启动与统一编辑工作台等能力保持不变。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.9.4。\n- 更新完成后应用会自动重新打开星阅。\n',
+      currentVersion: '0.8.1', latestVersion: '0.10.0', hasUpdate: true, status: 'available',
+      title: '星阅 AstroRead v0.10.0（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
+      notes: '## 更新公告\n\n### 新增 11 个行业文件格式（v0.10.0）\n\n- 金融：OFX / QFX / QIF / MT940 / MT942 对账单，账户信息、收支统计与可筛选交易明细。\n- 医疗：HL7 v2 检验消息、DICOM 医学影像窗宽窗位预览、NIfTI（含 .nii.gz）轴位切片。\n- 科研：FITS 天文图像与头卡、SDF / MOL 分子、PDB 蛋白质三维球棍模型。\n- 制造与电子：G-code 三维路径、Gerber RS-274X 多层 PCB、Excellon 钻孔。\n- 建筑与机械：IFC4 楼层 / 构件 / 属性集、STEP AP 实体与包围盒。\n- 网络与供应链：pcap / pcapng 抓包分析、X12 与 EDIFACT 商务报文。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.10.0。\n- 更新完成后应用会自动重新打开星阅。\n',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }, platform: 'win32', canInstall: false
     });
     await wait(650);
@@ -758,7 +1034,7 @@
     await wait(300);
     // 模拟安装助手未启动的错误态：保留已下载状态并显示「运行安装程序」兜底
     const restoreInstallError = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.1', latestVersion: '0.9.4', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
+      currentVersion: '0.8.1', latestVersion: '0.10.0', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
       error: '后台安装任务没有启动，已取消本次安装；请重试或点击「运行安装程序」。',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }
     });

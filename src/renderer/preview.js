@@ -177,6 +177,14 @@
           break;
         case 'cad': case 'geodata': case 'pointcloud': case 'survey':
           await window.GeoPreview.render(entry, body, token, opts, geoApi); break;
+        case 'finance': case 'hl7': case 'dicom': case 'nifti': case 'fits': case 'molecule':
+        case 'gcode': case 'pcb': case 'step': case 'pcap': case 'edi':
+          if (window.AstroIndustry && window.AstroIndustry.render) {
+            await window.AstroIndustry.render(entry, body, token, opts, formatsApi);
+          } else {
+            await renderBinary(entry, body, token, opts);
+          }
+          break;
         default: await renderBinary(entry, body, token, opts); break;
       }
     } catch (err) {

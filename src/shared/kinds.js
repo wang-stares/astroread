@@ -53,6 +53,18 @@
   add('geodata', 'shp shx dbf prj qpj wkt cpg kml kmz gpx geojson gml');
   add('pointcloud', 'las laz pts xyz');
   add('survey', 'dat');
+  /* 行业专用格式：金融 / 医疗 / 科研 / 化学与生物 / 制造 / 建筑 / 网络 / 供应链 */
+  add('finance', 'ofx qfx qif mt940 mt942');
+  add('hl7', 'hl7');
+  add('dicom', 'dcm dicom');
+  add('nifti', 'nii');
+  add('fits', 'fits fit fts');
+  add('molecule', 'pdb ent mol sdf sd');
+  add('gcode', 'gcode nc ngc gco tap');
+  add('pcb', 'gbr ger gbx gtl gbl gts gbs gto gbo gtp gbp gko gm1 drl xln excellon');
+  add('step', 'ifc step stp');
+  add('pcap', 'pcap pcapng cap');
+  add('edi', 'edi x12 edifact');
   add('binary', '');
 
   const META = {
@@ -102,6 +114,17 @@
     geodata:  { label: '地理信息数据',        grad: ['#0f766e', '#34d399'], mark: 'GIS' },
     pointcloud: { label: '点云 / 坐标点',     grad: ['#4c1d95', '#a78bfa'], mark: 'XYZ' },
     survey:   { label: '测绘观测数据',        grad: ['#9a3412', '#fb923c'], mark: 'SUR' },
+    finance:  { label: '金融对账单',          grad: ['#15803d', '#86efac'], mark: 'FIN' },
+    hl7:      { label: 'HL7 医疗消息',        grad: ['#0e7490', '#67e8f9'], mark: 'HL7' },
+    dicom:    { label: 'DICOM 医学影像',      grad: ['#0f766e', '#5eead4'], mark: 'DCM' },
+    nifti:    { label: 'NIfTI 脑影像',        grad: ['#1d4ed8', '#93c5fd'], mark: 'NII' },
+    fits:     { label: 'FITS 科学数据',       grad: ['#4c1d95', '#c4b5fd'], mark: 'FITS' },
+    molecule: { label: '分子与蛋白结构',      grad: ['#be185d', '#f9a8d4'], mark: 'MOL' },
+    gcode:    { label: 'G-code 加工路径',     grad: ['#b45309', '#fcd34d'], mark: 'G' },
+    pcb:      { label: 'PCB 制造文件',        grad: ['#047857', '#6ee7b7'], mark: 'PCB' },
+    step:     { label: 'BIM / STEP 模型',     grad: ['#1e40af', '#60a5fa'], mark: 'BIM' },
+    pcap:     { label: '网络抓包',            grad: ['#7c3aed', '#c4b5fd'], mark: 'NET' },
+    edi:      { label: 'EDI 业务报文',        grad: ['#9a3412', '#fdba74'], mark: 'EDI' },
     binary:   { label: '文件',                grad: ['#334155', '#64748b'], mark: '?' }
   };
 
@@ -116,6 +139,7 @@
     if (!name) return 'binary';
     const low = String(name).toLowerCase();
     if (SPECIAL[low]) return low === 'json' ? 'code' : 'code';
+    if (/\.nii\.gz$/.test(low)) return 'nifti';
     const i = low.lastIndexOf('.');
     let ext = '';
     if (i > 0) ext = low.slice(i + 1);
@@ -126,6 +150,7 @@
 
   function extOf(name) {
     const low = String(name || '').toLowerCase();
+    if (/\.nii\.gz$/.test(low)) return 'nii.gz';
     const i = low.lastIndexOf('.');
     if (i > 0) return low.slice(i + 1);
     if (i === 0) return low.slice(1);
@@ -196,6 +221,18 @@
       eml: 'message/rfc822', mht: 'multipart/related', mhtml: 'multipart/related',
       wps: 'application/vnd.ms-works', et: 'application/vnd.ms-excel', dps: 'application/vnd.ms-powerpoint',
       pages: 'application/vnd.apple.pages', numbers: 'application/vnd.apple.numbers', key: 'application/vnd.apple.keynote',
+      ofx: 'application/x-ofx', qfx: 'application/x-ofx', qif: 'application/x-qif', mt940: 'text/plain', mt942: 'text/plain',
+      hl7: 'application/hl7-v2', dcm: 'application/dicom', dicom: 'application/dicom',
+      nii: 'application/x-nifti', 'nii.gz': 'application/x-nifti', fits: 'image/fits', fit: 'image/fits', fts: 'image/fits',
+      pdb: 'chemical/x-pdb', ent: 'chemical/x-pdb', mol: 'chemical/x-mdl-molfile', sdf: 'chemical/x-mdl-sdfile', sd: 'chemical/x-mdl-sdfile',
+      gcode: 'text/x-gcode', nc: 'text/x-gcode', ngc: 'text/x-gcode', gco: 'text/x-gcode', tap: 'text/x-gcode',
+      gbr: 'application/vnd.gerber', ger: 'application/vnd.gerber', gbx: 'application/vnd.gerber',
+      gtl: 'application/vnd.gerber', gbl: 'application/vnd.gerber', gts: 'application/vnd.gerber', gbs: 'application/vnd.gerber',
+      gto: 'application/vnd.gerber', gbo: 'application/vnd.gerber', gtp: 'application/vnd.gerber', gbp: 'application/vnd.gerber',
+      gko: 'application/vnd.gerber', gm1: 'application/vnd.gerber', drl: 'text/x-excellon', xln: 'text/x-excellon', excellon: 'text/x-excellon',
+      ifc: 'application/x-step', step: 'model/step', stp: 'model/step',
+      pcap: 'application/vnd.tcpdump.pcap', pcapng: 'application/x-pcapng', cap: 'application/vnd.tcpdump.pcap',
+      edi: 'application/edi', x12: 'application/edi-x12', edifact: 'application/edifact',
       '7z': 'application/x-7z-compressed', tar: 'application/x-tar', gz: 'application/gzip', xz: 'application/x-xz', bz2: 'application/x-bzip2'
     };
     return m[ext] || 'application/octet-stream';

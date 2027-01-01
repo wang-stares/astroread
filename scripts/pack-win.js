@@ -79,6 +79,25 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
         · CAD 图纸：DWG（R12–2018+）、DXF、DWFx、SXF、Jw_cad，支持图层开关、多图纸切换与缩放平移
         · 地理信息：Shapefile（SHP/DBF/SHX/PRJ/CPG，可单独打开 DBF / PRJ）、KML、KMZ、GPX、GeoJSON、GML
         · 点云与测绘：LAS 点云（高程 / 分类着色）、CASS 坐标数据 .dat、XYZ、PTS 坐标点；LAZ 提示转 LAS
+· 行业专业格式（v0.10.0 新增）：
+        · 金融对账单：OFX / QFX / QIF / MT940 / MT942，账户概览、收支统计、交易筛选与搜索
+        · 医疗健康：HL7 v2 检验 / 就诊消息（患者信息、检验结果与异常标记、全部段）；DICOM Part 10 医学影像
+          （未压缩 8 / 16 / 32 位灰度与 8 位 RGB、窗宽窗位、软组织窗 / 肺窗 / 骨窗等预设）；NIfTI-1 神经影像
+          （.nii 与 .nii.gz，轴位切片、窗宽窗位、自动窗）
+        · 科研数据：FITS 天文与科学图像（主 HDU 二维图像、BITPIX 8–64 与浮点、BSCALE/BZERO、星云伪彩 / 灰度、完整头卡）；
+          SDF / MOL V2000 多记录分子（分子式、相对分子质量、属性字段、三维球棍 / 空间填充）；PDB 蛋白质结构
+          （1CRN 等真实结构，ATOM / HETATM、残基与链、自动成键、三维旋转 / 缩放 / 自动旋转）
+        · 制造与电子：G-code（G0/G1/G2/G3、G20/G21、G90/G91、G92、F/E，按 Z 分层三维路径、层数滑杆、空程显隐）；
+          Gerber RS-274X（C/R/O/P 孔径、G01/G02/G03 圆弧、G36/G37 区域）自动叠加同目录同主文件名多层光绘（GTL / GBL /
+          GTS / GBS / GTO / GBO / GTP / GBP / GKO / GM1 / GBR 等）与 Excellon 钻孔（DRL / XLN），可逐层开关与缩放
+        · 建筑与机械：IFC4 项目 / 场地 / 楼层标高、空间、构件分类、属性集与实体类型分布；STEP AP 文件头、产品列表、
+          实体类型计数、几何拓扑统计与 CARTESIAN_POINT 包围盒
+        · 网络与供应链：pcap（经典）与 pcapng 抓包解码（Ethernet / SLL / Loopback / Raw IP、IPv4/IPv6、TCP/UDP/ICMP/ARP、
+          DNS / HTTP / TLS 摘要、协议分布、主要会话、数据包详情与十六进制）；X12（850 / 810 / 856 等）与 EDIFACT
+          （ORDERS / INVOIC 等）单据头、往来方、行项目与全部段表
+        · 边界：行业格式均为只读离线预览；DICOM 压缩传输语法（JPEG 等）与封装像素、NIfTI 仅展示第 1 时相轴位切片、
+          FITS 仅解析主 HDU 二维图像、SDF 仅 V2000（V3000 提示边界）、PDB 超过 2200 个原子不做距离成键推断、
+          IFC / STEP 不重建 B-Rep 曲面与装配变换、抓包最多解析 5000 个包且每筛选仅展示前 500 行、EDI 不校验业务规则
 
 【操作方式】
 · 打开文件 / 文件夹：首页点「打开文件」多选文件或「打开文件夹」；浏览文件夹时，文件列表顶部始终有「打开」下拉菜单

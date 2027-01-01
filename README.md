@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.9.4 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.0 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.9.4 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.0 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.9.4) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.0) 下载：
 
-- **`AstroRead-0.9.4-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.9.4-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.9.4-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.0-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.0-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.0-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -78,7 +78,32 @@
 | Shapefile 矢量与属性表 | LAS 点云（按分类着色） |
 | ![Shapefile](docs/screenshots/geo-shapefile.png) | ![LAS](docs/screenshots/geo-las.png) |
 
+行业专业格式（v0.10.0）——金融对账单、医疗与科研影像、分子与蛋白质、数控加工、PCB 光绘、BIM / STEP、抓包分析与 EDI 商务报文：
+
+| 金融对账单（OFX / QIF / MT940） | HL7 v2 检验报告 |
+| --- | --- |
+| ![金融对账单](docs/screenshots/industry-fin-ofx.png) | ![HL7 检验报告](docs/screenshots/industry-hl7.png) |
+| DICOM 医学影像（窗宽窗位 / 预设窗） | NIfTI 神经影像（轴位切片 / 自动窗） |
+| ![DICOM 医学影像](docs/screenshots/industry-dicom.png) | ![NIfTI 神经影像](docs/screenshots/industry-nifti.png) |
+| FITS 天文图像与头卡（伪彩 / 灰度） | SDF / MOL 多记录分子（球棍 / 空间填充） |
+| ![FITS 天文图像](docs/screenshots/industry-fits.png) | ![SDF 分子模型](docs/screenshots/industry-sdf.png) |
+| PDB 蛋白质三维结构（1CRN） | G-code 分层三维加工路径 |
+| ![PDB 蛋白质结构](docs/screenshots/industry-pdb.png) | ![G-code 加工路径](docs/screenshots/industry-gcode.png) |
+| Gerber / Excellon 多层 PCB 光绘 | IFC4 BIM 楼层 / 构件 / 属性集 |
+| ![Gerber PCB](docs/screenshots/industry-pcb.png) | ![IFC BIM 模型](docs/screenshots/industry-ifc.png) |
+| pcap / pcapng 抓包协议分析 | X12 / EDIFACT 商务报文 |
+| ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
+
 ## 功能一览
+
+- **行业专业格式：金融 / 医疗 / 科研 / 制造 / 建筑 / 网络 / 供应链（v0.10.0 新增）**：
+  - **金融对账单**：OFX / QFX、QIF、MT940 / MT942；解析账户、币种、账单周期与起止余额，展示收入 / 支出 / 净变动概览、分类占比与可搜索 / 按收支筛选的交易明细；支持 OFX 2.0 XML 与 SGML 1.x 常见写法、QIF 多账户与拆分行、MT940 的 `:60F: / :61: / :86: / :62F:` 字段
+  - **医疗健康**：HL7 v2 管道分隔消息（MSH / PID / PV1 / OBR / OBX 等）展示患者卡片、就诊信息、检验项目结果与异常标记（H / L）及全部段；DICOM Part 10 医学影像支持未压缩 8 / 16 / 32 位灰度与 8 位 RGB，画布实时调窗宽窗位、自动窗与软组织窗 / 肺窗 / 骨窗预设，附完整标签表；NIfTI-1（`.nii` 与 `.nii.gz`，内置 pako 解压）轴位切片、切片滑杆、窗宽窗位与自动窗
+  - **科研数据**：FITS 天文与科学图像读取主 HDU 二维图像（BITPIX 8 / 16 / 32 / 64 / -32 / -64，BSCALE / BZERO 缩放），提供星云伪彩与灰度、拉伸范围、自动拉伸与完整头卡表；SDF / MOL V2000 多记录分子列表（名称、分子式、相对分子质量、CAS、类别等属性），三维球棍 / 空间填充模型、元素着色与图例；PDB 蛋白质结构（读取 ATOM / HETATM、链、残基，CONECT 或距离推断成键，三维旋转 / 缩放 / 自动旋转与元素图例）
+  - **制造与电子**：G-code 解析 G0 / G1 / G2 / G3、G20 / G21、G90 / G91、G92 与 F / E，按 Z 高度自动分层并生成分层三维路径，层数滑杆、空程虚线显隐、自动旋转与复位视角、分层列表；Gerber RS-274X 解析 C / R / O / P 孔径、G01 / G02 / G03 圆弧与 G36 / G37 区域，自动叠加同目录同主文件名最多 10 个兄弟层（GTL / GBL / GTS / GBS / GTO / GBO / GTP / GBP / GKO / GM1 / GBR 等）与 Excellon 钻孔，逐层开关、缩放平移与孔径 / 钻孔统计
+  - **建筑与机械**：IFC4 解析项目 / 场地 / 楼层标高 / 空间层级，构件按类别汇总并列出全部实体（墙、楼板、门窗、家具、MEP 等），读取并展示属性集；STEP（AP203 / AP214 / AP242）读取文件头（Schema / 文件名 / 描述 / 作者）、产品列表、实体类型计数与几何拓扑统计、CARTESIAN_POINT 包围盒
+  - **网络与供应链**：pcap（经典，微秒 / 纳秒）与 pcapng（SHB / IDB / EPB，支持 if_tsresol）解码 Ethernet / SLL / Loopback / Raw IP、IPv4 / IPv6、TCP / UDP / ICMP / ARP，识别 DNS 查询 / 响应、HTTP 请求行 / 状态行与头部、TLS ClientHello SNI；协议分布、主要会话、数据包列表、分层详情与十六进制；X12（850 / 810 / 856 等，ISA / GS / ST / SE / GE / IEA 信封）与 EDIFACT（UNA / UNB / UNH / BGM / DTM / NAD / LIN / QTY / PRI / MOA / UNT / UNZ）展示单据头、往来方、行项目、金额合计与全部段表
+  - **诚实边界**：行业格式均为离线只读预览；DICOM 压缩传输语法（JPEG / JPEG2000 / RLE）与封装像素只展示元数据与提示；NIfTI 仅 NIfTI-1 与轴位第 1 时相；FITS 仅主 HDU 二维图像，不解析 BINTABLE 与 WCS；SDF 仅 V2000，V3000 给边界提示；PDB 超过 2200 原子不做距离成键推断；IFC / STEP 不重建 B-Rep、不三角化、不解析单位与装配矩阵；抓包最多解析 5000 包、每筛选仅展示前 500 行、hex 仅前 320 字节；EDI 不校验业务规则；金融仅做结构解析与统计，不做记账 / 税务 / 投资分析
 
 - **安装更新修复：显示正常安装向导，不再弹出终端（v0.9.4 修复）**：
   - **问题根因**：v0.7.10–v0.9.3 的应用内更新由计划任务启动隐藏的 PowerShell 助手，再以 `/S /D=…` 静默运行 NSIS 安装程序；计划任务宿主与隐藏参数会让 PowerShell 控制台窗口被看到，同时静默参数跳过了安装向导，表现为“点升级出现终端而不是安装程序”
@@ -200,6 +225,8 @@ src/renderer/material.css  云母材质界面层（半透明面板、磨砂首�
 src/renderer/preview.js 各格式渲染器
 src/renderer/editor.js + editor.css  统一编辑工作台（表格 / 文稿 / 演示 / SVG / 图片 / PDF / RTF）
 src/renderer/geo.js    CAD 图纸与地理测绘格式渲染（DWG/DXF、Shapefile/KML/GPX/GeoJSON/GML、LAS/测绘点）
+src/renderer/industry*.js  行业专业格式渲染（金融对账单、HL7/DICOM/NIfTI/FITS、SDF/PDB、G-code、Gerber/Excellon、IFC/STEP、pcap、X12/EDIFACT）
+scripts/make_industry_samples.py 生成行业格式测试样本（OFX/QIF/MT940、HL7、DICOM、NIfTI、FITS、SDF、PDB、G-code、Gerber、IFC、STEP、pcap、EDI）
 src/renderer/formats.js + formats.css  漫画 / Kindle / 设计稿 / QOI·HDR / 3D 模型渲染器（v0.9.3）
 src/renderer/app.js     应用状态、列表、主题、灯箱、快捷键
 src/renderer/test.js    仅 OMNI_TEST=1 时运行的自动化验收脚本
@@ -262,6 +289,7 @@ Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3）�
 - CAD：使用 MIT 许可的 `ezpzfile-cad` 解析二维图纸；旧版经典 DWF、加密图纸、需要密码的图纸、三维模型与 MicroStation DGN 只显示说明卡；图纸超过 120 MB 不解析；不还原 CAD 的线宽样式表（按屏幕可读性统一最小线宽）；SXF / JWW 等格式由同一 CAD 引擎按支持范围解析。
 - 地理信息：SHP 自动关联同目录同名 .dbf / .prj / .cpg，属性表最多展示前 300 条、要素最多 20,000 个 / 节点 60 万个，超出会提示截断；KML 的样式 / 图标与三维模型不渲染；DEM / 栅格（GeoTIFF 等）不作为 GIS 图层绘制；GML 解析常见要素与点 / 线 / 面几何。
 - 点云 / 测绘：LAS 支持未压缩的点格式 0–3、6–7，超过 30 万点自动等间隔抽样，未读取颜色 / 法线等附加字段；LAZ 暂不解压，会提示先转 .las；CASS `.dat` 按常见「点号,编码,Y(东),X(北),高程」五列解析，其他列顺序作为通用 XYZ 尝试，无法解析时可作为文本打开。
+- 行业专业格式：金融 OFX / QFX / QIF / MT940 / MT942 仅做结构解析与收支统计，不做记账、税务或投资分析；HL7 仅管道分隔 v2 基础消息段；DICOM 仅未压缩 8 / 16 / 32 位灰度与 8 位 RGB，压缩传输语法或封装像素只显示元数据与边界提示；NIfTI 仅 NIfTI-1 轴位切片与第 1 时相，不做配准、分割或三维重建；FITS 仅主 HDU 二维图像与头卡，不解析多 HDU、BINTABLE 与 WCS；SDF / MOL 仅 V2000，V3000 跳过并给边界说明；PDB 超过 2200 原子不做距离成键推断；G-code 仅 G0 / G1 / G2 / G3 与常用模态，不做碰撞、支撑或固件专有指令；Gerber 自动加载同目录同 stem 最多 10 个兄弟层，不完整支持 AM 宏与 SR 步进；IFC / STEP 只读结构与统计，不重建 B-Rep、不三角化、不解析单位与装配变换；pcap / pcapng 最多解析 5000 包、每类筛选前 500 行、hex 仅前 320 字节，协议解读止于 DNS / HTTP / TLS 摘要；X12 / EDIFACT 仅解析基础分段，不校验收发方业务规则。
 - 电子书与漫画：EPUB / FB2 完整排版；MOBI / AZW / PRC 支持 PalmDOC 正文、封面、EXTH 元数据与插图；纯 KF8（AZW3）与 DJVU 目前只显示封面 / 文件信息与边界说明，HUFF 压缩 MOBI 与 DRM 加密电子书不还原正文；CBZ / CBR / CB7 / CBT 支持 JPG / PNG / WebP / GIF / BMP / AVIF 页面，加密压缩包不支持。
 - 设计稿：AI 仅渲染含 PDF 兼容层的第 1 页；EPS 仅显示 DOS EPS 内嵌 TIFF；Sketch / FIG / XD 读取内嵌预览图与可提取的画板 / 文本 / 容器结构，不还原完整设计效果、符号实例或交互原型。
 - 3D 模型：OBJ / STL / PLY / 3MF / glTF / GLB 只解析三角网格并读取顶点色 / 材质底色与节点变换，不加载贴图、骨骼动画与相机；glTF 仅绘制 mode=4 三角面，3MF 不应用 build item 变换；超过 16 万三角面只解析前 16 万、绘制前 3.2 万面，超大模型会提示抽样；HDR 预览为自动曝光 + Reinhard 色调映射。
