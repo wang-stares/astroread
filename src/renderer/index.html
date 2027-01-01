@@ -376,7 +376,7 @@
                 <div id="updNotes" class="rich upd-notes"></div>
                 <div class="upd-actions">
                   <button id="updDownloadBtn" class="btn primary sm hidden"><svg class="ic"><use href="#i-download"/></svg>立即下载</button>
-                  <button id="updInstallBtn" class="btn primary sm hidden"><svg class="ic"><use href="#i-check"/></svg>立即安装并重启</button>
+                  <button id="updInstallBtn" class="btn primary sm hidden"><svg class="ic"><use href="#i-check"/></svg>启动安装程序</button>
                   <button id="updInstallerBtn" class="btn ghost sm hidden">运行安装程序</button>
                   <button id="updBrowserBtn" class="btn ghost sm hidden"><svg class="ic"><use href="#i-download"/></svg>浏览器下载安装包</button>
                   <button id="updReleaseBtn" class="btn ghost sm"><svg class="ic"><use href="#i-external"/></svg>打开发布页面</button>
@@ -395,8 +395,8 @@
                 <button class="upd-switch" role="switch" aria-checked="true" data-upd-setting="autoDownload" aria-label="自动下载更新"><i></i></button>
               </div>
               <div class="upd-setting-row">
-                <div class="upd-setting-text"><b>自动安装更新</b><span>下载并校验完成后自动安装并重启；有未保存文件时会暂缓</span></div>
-                <button class="upd-switch" role="switch" aria-checked="true" data-upd-setting="autoInstall" aria-label="自动安装更新"><i></i></button>
+                <div class="upd-setting-text"><b>自动启动安装程序</b><span>下载并校验完成后自动退出星阅并显示安装向导；有未保存文件时会暂缓</span></div>
+                <button class="upd-switch" role="switch" aria-checked="true" data-upd-setting="autoInstall" aria-label="自动启动安装程序"><i></i></button>
               </div>
               <div class="upd-note"><svg class="ic"><use href="#i-shield"/></svg><span>安装包按 2 MB 分块下载并保留断点，网络中断或线路过慢时自动换源续传；所有来源下载的安装包都必须通过文件大小、PE 头与 SHA-256 校验才会被安装。</span></div>
             </section>

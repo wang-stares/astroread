@@ -734,9 +734,9 @@
     await shot('u10-settings-update');
     // 模拟长更新公告，验证弹窗撑到上限后内容区可滚动、更新页红点可见
     const restoreUpdate = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.1', latestVersion: '0.9.3', hasUpdate: true, status: 'available',
-      title: '星阅 AstroRead v0.9.3（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
-      notes: '## 更新公告\n\n### 新增格式（v0.9.3）\n\n- 设置 → 系统与托盘新增「开机自动启动」，默认开启；登录 Windows 后自动打开星阅。\n- 关闭后不随系统启动；如果启动项被 Windows 任务管理器关闭，设置页会明确提示。\n- 云母材质与统一编辑工作台等能力保持不变。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.9.3。\n- 更新完成后应用会自动重新打开星阅。\n',
+      currentVersion: '0.8.1', latestVersion: '0.9.4', hasUpdate: true, status: 'available',
+      title: '星阅 AstroRead v0.9.4（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
+      notes: '## 更新公告\n\n### 修复升级显示终端而不是安装程序（v0.9.4）\n\n- 应用内升级改用无终端的 VBScript 计划任务助手，不再弹出 PowerShell 终端窗口。\n- 升级时显示标准 Windows 安装向导，按步骤完成安装后可重新打开星阅；取消安装会恢复旧版本。\n- 云母材质、开机自启动与统一编辑工作台等能力保持不变。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.9.4。\n- 更新完成后应用会自动重新打开星阅。\n',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }, platform: 'win32', canInstall: false
     });
     await wait(650);
@@ -758,7 +758,7 @@
     await wait(300);
     // 模拟安装助手未启动的错误态：保留已下载状态并显示「运行安装程序」兜底
     const restoreInstallError = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.1', latestVersion: '0.9.3', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
+      currentVersion: '0.8.1', latestVersion: '0.9.4', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
       error: '后台安装任务没有启动，已取消本次安装；请重试或点击「运行安装程序」。',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }
     });

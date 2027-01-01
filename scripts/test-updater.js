@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
-const { createUpdater, DEFAULT_MIRRORS, CHUNK_BYTES, INSTALL_HELPER_SCRIPT, buildInstallTaskCommand } = require('../src/main/updater.js');
+const { createUpdater, DEFAULT_MIRRORS, CHUNK_BYTES, buildInstallHelperScript, buildInstallTaskCommand } = require('../src/main/updater.js');
 
 const VERSION = '0.7.1';
 const ASSET_NAME = `AstroRead-${VERSION}-Windows-x64-Setup.exe`;
@@ -458,13 +458,24 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed');
     return st;
   }
 
-  await run('17. 自动安装改由计划任务助手启动，确认助手就绪后才退出应用', async () => {
-    assert(INSTALL_HELPER_SCRIPT.indexOf('Get-Process -Id $procId') >= 0, '助手应等待旧进程退出');
-    assert(INSTALL_HELPER_SCRIPT.indexOf('go flag missing') >= 0, '助手应校验安装确认标记');
-    assert(INSTALL_HELPER_SCRIPT.indexOf('installer exit code') >= 0, '助手应记录安装程序退出码');
-    assert(INSTALL_HELPER_SCRIPT.indexOf('Start-Process -FilePath $exePath') >= 0, '助手应重新启动星阅');
-    const cmd = buildInstallTaskCommand('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'C:\\Users\\a b\\星阅\\updates\\install-helper.ps1');
-    assert(cmd.indexOf('-WindowStyle Hidden') > 0 && cmd.indexOf('-File "') > 0, '任务命令应隐藏窗口并传脚本路径: ' + cmd);
+  await run('17. 自动安装改由无终端计划任务助手启动可见安装向导，确认助手就绪后才退出应用', async () => {
+    const sample = buildInstallHelperScript({
+      pid: process.pid, setup: String.raw`C:\Users\a b\Setup.exe`, exe: String.raw`C:\Users\a b\星阅.exe`, exeName: '星阅.exe',
+      installDir: String.raw`C:\Users\a b`, log: String.raw`C:\Users\a b\install.log`, beacon: String.raw`C:\Users\a b\b`, cancel: String.raw`C:\Users\a b\c`,
+      go: String.raw`C:\Users\a b\g`, taskName: 'AstroReadUpdate-test'
+    });
+    assert(sample.indexOf('ProcessAlive(APP_PID)') >= 0, '助手应等待旧进程退出');
+    assert(sample.indexOf('go flag missing') >= 0, '助手应校验安装确认标记');
+    assert(sample.indexOf('installer exit code') >= 0, '助手应记录安装程序退出码');
+    assert(sample.indexOf('Chr(34) & SETUP_PATH & Chr(34) & " /D=" & INSTALL_DIR') >= 0 && sample.indexOf('sh.Run(cmd, 1, True)') >= 0, '助手应以可见安装向导启动安装程序并沿用原安装目录');
+    assert(sample.indexOf('/S') < 0, '不再静默安装');
+    assert(sample.indexOf('RunApp') >= 0 && sample.indexOf('sh.Run Chr(34) & CurrentExePath() & Chr(34), 1, False') >= 0, '助手应重新启动星阅');
+    assert(sample.indexOf('HKCU\\Software\\AstroRead\\InstallDir') >= 0, '助手应从注册表读取安装后的程序目录');
+    assert(sample.indexOf('WScript.Shell') >= 0 && sample.indexOf('powershell') < 0, '助手应为 VBS，不经过 PowerShell 终端');
+    assert(sample.indexOf(String.raw`winmgmts:\\.\root\cimv2`) >= 0, '助手应使用 WMI 检查旧进程');
+    const cmd = buildInstallTaskCommand('C:\\Windows\\System32\\wscript.exe', 'C:\\Users\\a b\\星阅\\updates\\install-helper.vbs');
+    assert(cmd.indexOf('wscript.exe') > 0 && cmd.indexOf('//B //Nologo') > 0 && cmd.indexOf('install-helper.vbs') > 0, '任务命令应经 wscript 无终端启动: ' + cmd);
+    assert(cmd.indexOf('powershell') < 0 && cmd.indexOf('cmd.exe') < 0, '任务命令不应出现控制台宿主');
     const h = winInstallHarness();
     await downloadReady(h);
     const r = await h.handlers['update:install']();
@@ -474,14 +485,14 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed');
     const create = h.calls.find(function (c) { return c.cmd === 'schtasks.exe' && c.args[0] === '/Create'; });
     assert(create, '应创建计划任务');
     const trIdx = create.args.indexOf('/TR');
-    assert(trIdx > 0 && create.args[trIdx + 1].indexOf('install-helper.ps1') > 0, '任务命令应指向安装助手: ' + JSON.stringify(create.args));
+    assert(trIdx > 0 && create.args[trIdx + 1].indexOf('wscript.exe') > 0 && create.args[trIdx + 1].indexOf('install-helper.vbs') > 0, '任务命令应经 wscript 指向 VBS 助手: ' + JSON.stringify(create.args));
     assert(create.args.indexOf('/RL') > 0 && create.args.indexOf('LIMITED') > 0, '任务应以普通权限运行');
     assert(h.calls.some(function (c) { return c.cmd === 'schtasks.exe' && c.args[0] === '/Run'; }), '应运行计划任务');
-    const helper = fs.readFileSync(path.join(h.dir, 'updates', 'install-helper.ps1'), 'utf8');
-    assert(helper.charCodeAt(0) === 0xFEFF && helper.indexOf('install-job.json') > 0, '助手脚本应是带 BOM 的 UTF-8');
+    const helper = fs.readFileSync(path.join(h.dir, 'updates', 'install-helper.vbs'), 'utf16le');
+    assert(helper.charCodeAt(0) === 0xFEFF && helper.indexOf('SETUP_PATH') > 0 && helper.indexOf(h.dir) > 0, 'VBS 助手应是带 BOM 的 UTF-16LE 并内嵌路径');
     const job = JSON.parse(fs.readFileSync(path.join(h.dir, 'updates', 'install-job.json'), 'utf8'));
     assert(job.pid === process.pid && job.taskName && job.go && job.cancel && job.beacon, 'job 配置完整');
-    assert(job.setupArgs.indexOf('/S /D=') === 0 && job.setupArgs.indexOf(h.dir) >= 0, '静默安装参数应指定安装目录: ' + job.setupArgs);
+    assert(job.mode === 'gui' && job.setupArgs === '' && job.installDir === h.dir, '安装模式应为可见 GUI 向导，不再传 /S: ' + JSON.stringify(job));
     assert(fs.existsSync(job.go), '就绪后应写 go 标记');
     const log = fs.readFileSync(path.join(h.dir, 'updates', 'install.log'), 'utf8');
     assert(log.indexOf('launching update task') > 0 && log.indexOf('helper started') > 0, 'install.log 应记录启动过程');

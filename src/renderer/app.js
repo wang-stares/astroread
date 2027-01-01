@@ -1260,9 +1260,9 @@
       case 'paused':
         return { text: '已暂停下载新版本 ' + v + (st.resume && st.resume.done > 0 ? '，已保存 ' + Math.round(st.resume.percent) + '% 进度' : ''), cls: 'warn' };
       case 'downloaded':
-        if (st.autoInstallPending) return { text: '新版本 ' + v + ' 已下载并校验通过，即将自动安装并重启…', cls: 'busy' };
-        if (st.autoInstallDeferred) return { text: '新版本 ' + v + ' 已下载并校验通过；当前有未保存文件，已暂缓自动安装', cls: 'ok' };
-        return { text: '新版本 ' + v + ' 已下载并校验通过' + (st.canInstall ? '，点击「立即安装并重启」完成更新' : (st.platform === 'win32' ? '，请运行下载的安装程序' : '，可前往发布页面下载')), cls: 'ok' };
+        if (st.autoInstallPending) return { text: '新版本 ' + v + ' 已下载并校验通过，即将启动安装程序…', cls: 'busy' };
+        if (st.autoInstallDeferred) return { text: '新版本 ' + v + ' 已下载并校验通过；当前有未保存文件，已暂缓启动安装程序', cls: 'ok' };
+        return { text: '新版本 ' + v + ' 已下载并校验通过' + (st.canInstall ? '，点击「启动安装程序」完成更新' : (st.platform === 'win32' ? '，请运行下载的安装程序' : '，可前往发布页面下载')), cls: 'ok' };
       case 'installing': return { text: '正在安装新版本并重启…', cls: 'busy' };
       case 'error': return { text: st.error || '更新失败，请稍后重试', cls: 'err' };
       default:
@@ -1344,14 +1344,14 @@
       showProg = true; pct = 100;
       if (st.autoInstallPending) {
         title = '新版本 ' + label + ' 已下载';
-        text = '安装包已下载并校验通过，即将自动安装并重启星阅。';
+        text = '安装包已下载并校验通过，即将启动安装程序并退出星阅。';
         tone = 'ok';
       } else if (st.canInstall) {
         title = '新版本 ' + label + ' 已准备好';
         text = st.autoInstallDeferred
-          ? '安装包已校验通过；当前有未保存文件，已暂缓自动安装。保存后点击「立即安装并重启」完成更新。'
-          : '安装包已下载并校验通过，点击「立即安装并重启」完成更新。';
-        primary = '立即安装并重启';
+          ? '安装包已校验通过；当前有未保存文件，已暂缓启动安装程序。保存后点击「启动安装程序」完成更新。'
+          : '安装包已下载并校验通过，点击「启动安装程序」完成更新。';
+        primary = '启动安装程序';
         action = 'install';
         tone = 'ok';
       } else if (st.platform === 'win32') {
@@ -1477,11 +1477,11 @@
       const hint = $('#updHint');
       let hintText = '';
       if (st.status === 'downloaded') {
-        if (st.autoInstallPending) hintText = '安装包已校验，正在等待自动安装并重启应用…';
-        else if (st.autoInstallDeferred) hintText = '检测到当前文件有未保存修改，已暂缓自动安装；保存后点击「立即安装并重启」完成更新。';
+        if (st.autoInstallPending) hintText = '安装包已校验，正在等待启动安装程序…';
+        else if (st.autoInstallDeferred) hintText = '检测到当前文件有未保存修改，已暂缓启动安装程序；保存后点击「启动安装程序」完成更新。';
         else if (st.canInstall && st.error) hintText = st.error;
-        else if (st.canInstall) hintText = '安装包已下载并校验通过，安装完成后会自动重新打开星阅。';
-        else if (st.platform === 'win32') hintText = '当前是绿色版或未通过安装程序安装，无法静默覆盖；点击「运行安装程序」手动完成更新。';
+        else if (st.canInstall) hintText = '安装包已下载并校验通过，启动安装程序后会先退出星阅，在安装向导中完成升级。';
+        else if (st.platform === 'win32') hintText = '当前是绿色版或未通过安装程序安装，无法自动覆盖；点击「运行安装程序」手动完成更新。';
         else hintText = '当前系统不支持自动安装更新，请在 Windows 安装版中使用，或前往发布页面下载。';
       } else if (st.status === 'paused') {
         hintText = canResume ? '已保留下载进度（' + Math.round(rs.percent) + '%），点击「继续下载」会从断点继续。' : '已暂停下载，点击「继续下载」重新开始。';

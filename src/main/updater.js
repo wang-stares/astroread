@@ -39,98 +39,157 @@ const MAX_FAILURES_PER_SOURCE = 2;
 const AUTO_INSTALL_DELAY_MS = 2600;
 const INSTALL_LAUNCH_TIMEOUT_MS = 12000;
 /*
- * Windows 安装助手：由“任务计划程序”以当前用户启动，脱离 Electron 的 Windows Job Object。
- * 旧实现用 spawn('powershell.exe', { detached: true }) + app.quit()，Windows 上 Electron 主进程退出时
- * 会把同一 Job 内的 PowerShell 一起结束，导致应用消失但安装程序从未启动。
- * 助手先写 beacon 通知应用可以退出，再等待旧进程结束、运行 NSIS 静默安装，最后重新打开星阅。
+ * Windows 安装助手（VBScript，经 wscript.exe 启动）：
+ * - 由“任务计划程序”以当前用户启动，脱离 Electron 的 Windows Job Object；旧实现用 spawn('powershell.exe')
+ *   会在主进程退出时被同一 Job 一起结束，导致应用消失但安装程序没有启动。
+ * - 改用 GUI 子系统的 wscript.exe 承载助手，不再使用 PowerShell / cmd 控制台宿主，也不会闪出终端窗口。
+ * - 助手先写 beacon 通知应用可以退出，再等待旧进程结束，然后以正常窗口启动 NSIS 安装向导（不再静默安装），
+ *   安装完成后重新打开星阅；用户取消安装时恢复旧版本。
  */
-const INSTALL_HELPER_SCRIPT = `$ErrorActionPreference = 'Continue'
-$jobFile = Join-Path $PSScriptRoot 'install-job.json'
-$job = $null
-try {
-  $job = Get-Content -LiteralPath $jobFile -Raw -Encoding UTF8 | ConvertFrom-Json
-} catch {
-  exit 1
+function vbsString(value) {
+  return '"' + String(value == null ? '' : value).replace(/"/g, '""').replace(/[\r\n]+/g, ' ') + '"';
 }
-if (-not $job) { exit 1 }
-$logFile = [string]$job.log
-$beaconFile = [string]$job.beacon
-$cancelFile = [string]$job.cancel
-$goFile = [string]$job.go
-$taskName = [string]$job.taskName
-function Write-InstLog($m) {
-  try {
-    Add-Content -LiteralPath $logFile -Value ((Get-Date -Format o) + ' ' + $m) -Encoding UTF8 -ErrorAction SilentlyContinue
-  } catch {}
+function buildInstallHelperScript(job) {
+  const lines = [
+    'Option Explicit',
+    'On Error Resume Next',
+    'Const APP_PID = ' + Math.max(0, parseInt(job.pid, 10) || 0),
+    'Const SETUP_PATH = ' + vbsString(job.setup),
+    'Const EXE_PATH = ' + vbsString(job.exe),
+    'Const LOG_PATH = ' + vbsString(job.log),
+    'Const BEACON_PATH = ' + vbsString(job.beacon),
+    'Const CANCEL_PATH = ' + vbsString(job.cancel),
+    'Const GO_PATH = ' + vbsString(job.go),
+    'Const TASK_NAME = ' + vbsString(job.taskName),
+    'Const EXE_NAME = ' + vbsString(job.exeName),
+    'Const INSTALL_DIR = ' + vbsString(job.installDir),
+    'Dim sh',
+    'Set sh = CreateObject("WScript.Shell")',
+    '',
+    'Sub WriteLog(msg)',
+    '  Dim fs, f',
+    '  On Error Resume Next',
+    '  Set fs = CreateObject("Scripting.FileSystemObject")',
+    '  Set f = fs.OpenTextFile(LOG_PATH, 8, True)',
+    '  f.WriteLine Now & " [helper] " & msg',
+    '  f.Close',
+    'End Sub',
+    '',
+    'Sub WriteFlag(path, text)',
+    '  Dim fs, f',
+    '  On Error Resume Next',
+    '  Set fs = CreateObject("Scripting.FileSystemObject")',
+    '  Set f = fs.CreateTextFile(path, True)',
+    '  f.Write text',
+    '  f.Close',
+    'End Sub',
+    '',
+    'Function PathExists(p)',
+    '  Dim fs',
+    '  PathExists = False',
+    '  On Error Resume Next',
+    '  Set fs = CreateObject("Scripting.FileSystemObject")',
+    '  If Err.Number = 0 Then',
+    '    If fs.FileExists(p) Then PathExists = True',
+    '  End If',
+    '  Err.Clear',
+    'End Function',
+    '',
+    'Function ProcessAlive(pid)',
+    '  Dim wmi, procs',
+    '  ProcessAlive = False',
+    '  On Error Resume Next',
+    '  Set wmi = GetObject("winmgmts:\\\\.\\root\\cimv2")',
+    '  If Err.Number <> 0 Then',
+    '    Err.Clear',
+    '    ProcessAlive = True',
+    '    Exit Function',
+    '  End If',
+    '  Set procs = wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE ProcessId = " & pid)',
+    '  If Err.Number <> 0 Then',
+    '    Err.Clear',
+    '    ProcessAlive = True',
+    '    Exit Function',
+    '  End If',
+    '  If procs.Count > 0 Then ProcessAlive = True',
+    'End Function',
+    '',
+    'Sub DeleteTask()',
+    '  Dim sysRoot, schtasks, cmd',
+    '  On Error Resume Next',
+    '  sysRoot = sh.ExpandEnvironmentStrings("%SystemRoot%")',
+    '  schtasks = sysRoot & "\\System32\\schtasks.exe"',
+    '  cmd = Chr(34) & schtasks & Chr(34) & " /Delete /TN " & Chr(34) & TASK_NAME & Chr(34) & " /F"',
+    '  sh.Run cmd, 0, True',
+    'End Sub',
+    '',
+    'Function CurrentExePath()',
+    '  Dim base',
+    '  CurrentExePath = EXE_PATH',
+    '  On Error Resume Next',
+    '  base = sh.RegRead("HKCU\\Software\\AstroRead\\InstallDir")',
+    '  If Err.Number = 0 And Len(base) > 0 Then CurrentExePath = base & "\\" & EXE_NAME',
+    '  Err.Clear',
+    'End Function',
+    '',
+    'Sub RunApp()',
+    '  On Error Resume Next',
+    '  If PathExists(CurrentExePath()) Then sh.Run Chr(34) & CurrentExePath() & Chr(34), 1, False',
+    'End Sub',
+    '',
+    'WriteLog "helper started (vbs scheduled task)"',
+    'WriteFlag BEACON_PATH, CStr(Now)',
+    'DeleteTask',
+    'WriteLog "waiting for app exit (pid=" & APP_PID & ")"',
+    'Dim deadline, exitCode, cmd',
+    'deadline = DateAdd("s", 75, Now)',
+    'Do While ProcessAlive(APP_PID)',
+    '  If PathExists(CANCEL_PATH) Then',
+    '    WriteLog "cancelled while waiting for app exit"',
+    '    WScript.Quit 3',
+    '  End If',
+    '  If Now > deadline Then',
+    '    WriteLog "timed out waiting for app exit"',
+    '    WScript.Quit 2',
+    '  End If',
+    '  WScript.Sleep 200',
+    'Loop',
+    'WScript.Sleep 700',
+    'If PathExists(CANCEL_PATH) Then',
+    '  WriteLog "cancelled before install"',
+    '  WScript.Quit 3',
+    'End If',
+    'If Not PathExists(GO_PATH) Then',
+    '  WriteLog "go flag missing, aborting install"',
+    '  WScript.Quit 4',
+    'End If',
+    'If Not PathExists(SETUP_PATH) Then',
+    '  WriteLog "installer missing: " & SETUP_PATH',
+    '  RunApp',
+    '  WScript.Quit 5',
+    'End If',
+    'WriteLog "starting installer (visible setup wizard)"',
+    'cmd = Chr(34) & SETUP_PATH & Chr(34) & " /D=" & INSTALL_DIR',
+    'Err.Clear',
+    'exitCode = sh.Run(cmd, 1, True)',
+    'If Err.Number <> 0 Then',
+    '  WriteLog ("install exception: " & Err.Description)',
+    '  Err.Clear',
+    '  RunApp',
+    '  WScript.Quit 6',
+    'End If',
+    'WriteLog "installer exit code " & CStr(exitCode)',
+    'If exitCode = 0 Then',
+    '  WriteLog "installer finished, reopening app"',
+    '  WScript.Sleep 500',
+    '  RunApp',
+    'Else',
+    '  WriteLog "installer cancelled or failed, reopening previous version"',
+    '  RunApp',
+    'End If'
+  ];
+  return lines.join('\r\n') + '\r\n';
 }
-try {
-  Set-Content -LiteralPath $beaconFile -Value ((Get-Date -Format o) + ' helper-started') -Encoding ASCII -ErrorAction SilentlyContinue
-} catch {}
-Write-InstLog 'helper started (scheduled task)'
-if ($taskName) {
-  try {
-    $schtasks = Join-Path $env:SystemRoot 'System32\\schtasks.exe'
-    & $schtasks /Delete /TN $taskName /F 2>$null | Out-Null
-  } catch {}
-}
-$procId = [int]$job.pid
-Write-InstLog ('waiting for app exit (pid=' + $procId + ')')
-$deadline = (Get-Date).AddSeconds(75)
-while (Get-Process -Id $procId -ErrorAction SilentlyContinue) {
-  if (Test-Path -LiteralPath $cancelFile) {
-    Write-InstLog 'cancelled while waiting for app exit'
-    exit 3
-  }
-  if ((Get-Date) -gt $deadline) {
-    Write-InstLog 'timed out waiting for app exit'
-    exit 2
-  }
-  Start-Sleep -Milliseconds 200
-}
-Start-Sleep -Milliseconds 700
-if (Test-Path -LiteralPath $cancelFile) {
-  Write-InstLog 'cancelled before install'
-  exit 3
-}
-if (-not (Test-Path -LiteralPath $goFile)) {
-  Write-InstLog 'go flag missing, aborting install'
-  exit 4
-}
-$setupPath = [string]$job.setup
-$exePath = [string]$job.exe
-Write-InstLog 'starting installer'
-try {
-  $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = $setupPath
-  $psi.Arguments = [string]$job.setupArgs
-  $psi.UseShellExecute = $false
-  $psi.WorkingDirectory = Split-Path -Parent $setupPath
-  $p = [System.Diagnostics.Process]::Start($psi)
-  $p.WaitForExit()
-  $code = $p.ExitCode
-  Write-InstLog ('installer exit code ' + $code)
-  if ($code -eq 0) {
-    Start-Sleep -Milliseconds 500
-    if (Test-Path -LiteralPath $exePath) {
-      Start-Process -FilePath $exePath -WorkingDirectory (Split-Path -Parent $exePath) | Out-Null
-    }
-    Start-Sleep -Milliseconds 900
-    try { Remove-Item -LiteralPath $setupPath -Force -ErrorAction SilentlyContinue } catch {}
-  } else {
-    Write-InstLog 'installer failed, restarting previous version'
-    if (Test-Path -LiteralPath $exePath) {
-      Start-Process -FilePath $exePath -WorkingDirectory (Split-Path -Parent $exePath) | Out-Null
-    }
-  }
-} catch {
-  Write-InstLog ('install exception: ' + $_.Exception.Message)
-  try {
-    if (Test-Path -LiteralPath $exePath) {
-      Start-Process -FilePath $exePath -WorkingDirectory (Split-Path -Parent $exePath) | Out-Null
-    }
-  } catch {}
-}
-`;
 
 function parseVersion(v) {
   const m = String(v || '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)/);
@@ -180,12 +239,13 @@ function errText(e) {
   return m.length > 180 ? m.slice(0, 180) + '…' : m;
 }
 
-function windowsPowerShellPath() {
+function windowsWScriptPath() {
   const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
-  return path.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return path.win32.join(root, 'System32', 'wscript.exe');
 }
-function buildInstallTaskCommand(powershellPath, helperPath) {
-  return '"' + powershellPath + '" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + helperPath + '"';
+function buildInstallTaskCommand(wscriptPath, helperPath) {
+  // wscript.exe 是 Windows GUI 子系统宿主，不会创建控制台窗口；安装向导自身以普通窗口显示
+  return '"' + wscriptPath + '" //B //Nologo "' + helperPath + '"';
 }
 
 function createUpdater(opts) {
@@ -1348,7 +1408,7 @@ function createUpdater(opts) {
     state.error = null;
     broadcast();
     const dir = updatesDir();
-    const helperPath = path.join(dir, 'install-helper.ps1');
+    const helperPath = path.join(dir, 'install-helper.vbs');
     const jobPath = path.join(dir, 'install-job.json');
     const beaconFile = path.join(dir, 'install-launched.flag');
     const cancelFile = path.join(dir, 'install-cancelled.flag');
@@ -1366,22 +1426,26 @@ function createUpdater(opts) {
       const installDir = path.dirname(exe);
       const job = {
         pid: process.pid,
+        mode: 'gui',
         setup: setup,
-        setupArgs: '/S /D=' + installDir,
+        setupArgs: '',
+        installDir: installDir,
         exe: exe,
+        exeName: path.basename(exe),
         log: logFile,
         beacon: beaconFile,
         cancel: cancelFile,
         go: goFile,
         taskName: taskName
       };
-      fs.writeFileSync(helperPath, '\ufeff' + INSTALL_HELPER_SCRIPT.replace(/\r?\n/g, '\r\n'), 'utf8');
+      // WSH 需要带 BOM 的 UTF-16LE 才能正确处理中文用户名 / 路径
+      fs.writeFileSync(helperPath, '\ufeff' + buildInstallHelperScript(job), 'utf16le');
       fs.writeFileSync(jobPath, JSON.stringify(job, null, 2), 'utf8');
       appendInstallLog('launching update task ' + taskName + ' setup=' + setup);
-      const psExe = windowsPowerShellPath();
-      let taskCommand = buildInstallTaskCommand(psExe, helperPath);
+      const wscriptExe = windowsWScriptPath();
+      let taskCommand = buildInstallTaskCommand(wscriptExe, helperPath);
       if (taskCommand.length > 260) {
-        taskCommand = '"' + psExe + '" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + helperPath + '"';
+        taskCommand = '"' + wscriptExe + '" "' + helperPath + '"';
       }
       installDeps.execFileSync('schtasks.exe', ['/Create', '/TN', taskName, '/TR', taskCommand, '/SC', 'ONCE', '/ST', '23:59', '/F', '/RL', 'LIMITED'], {
         windowsHide: true, timeout: 15000, stdio: 'ignore'
@@ -1582,4 +1646,4 @@ function createUpdater(opts) {
   };
 }
 
-module.exports = { createUpdater, DEFAULT_MIRRORS, CHUNK_BYTES, INSTALL_HELPER_SCRIPT, buildInstallTaskCommand };
+module.exports = { createUpdater, DEFAULT_MIRRORS, CHUNK_BYTES, buildInstallHelperScript, buildInstallTaskCommand, windowsWScriptPath };
