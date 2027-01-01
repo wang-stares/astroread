@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.0 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.1 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.0 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.1 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.0) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.1) 下载：
 
-- **`AstroRead-0.10.0-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.0-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.0-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.1-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.1-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.1-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -95,6 +95,12 @@
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
 ## 功能一览
+
+- **启动速度优化（v0.10.1 新增）**：
+  - **解析库按需加载**：首屏不再同步解析 50 个脚本、约 6.4MB 代码；只常驻轻量的 Markdown / 净化 / JSZip 基础库，PDF、xlsx、PPTX、HEIC、PSD、TIFF、Word、代码高亮等大库改为打开对应格式时再加载，加载时显示「正在解析…」并不阻塞界面
+  - **正式启动不再加载测试脚本**：约 100KB 的自动化测试脚本仅在 `?test=1` 时注入
+  - **主进程减负**：文本编码检测、文件类型识别、.doc 解析改为首次使用时才 require；Windows 透明效果改为异步探测并缓存，不再在创建窗口前同步查询注册表；窗口图标改用小体积 ico；托盘图标延迟到首帧显示后创建；启动时的压缩包缓存清理改为异步
+  - **实测（Linux xvfb，同机同环境）**：首屏 DOMContentLoaded 从约 682ms 降到 252ms，首次内容绘制从约 472ms 降到 280ms，首屏脚本从 50 个 / 6.4MB 降到 19 个 / 约 1.0MB
 
 - **行业专业格式：金融 / 医疗 / 科研 / 制造 / 建筑 / 网络 / 供应链（v0.10.0 新增）**：
   - **金融对账单**：OFX / QFX、QIF、MT940 / MT942；解析账户、币种、账单周期与起止余额，展示收入 / 支出 / 净变动概览、分类占比与可搜索 / 按收支筛选的交易明细；支持 OFX 2.0 XML 与 SGML 1.x 常见写法、QIF 多账户与拆分行、MT940 的 `:60F: / :61: / :86: / :62F:` 字段

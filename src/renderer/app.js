@@ -1934,8 +1934,7 @@
         syncMaterialSeg();
       }
     });
-    await refreshMaterialInfo();
-    await refreshLaunchInfo();
+    await Promise.all([refreshMaterialInfo(), refreshLaunchInfo()]);
     A.view = A.store.view === 'list' ? 'list' : 'grid';
     A.sort = (A.store.sort && A.store.sort.key) ? A.store.sort : { key: 'name', dir: 'asc' };
     A.textSize = A.store.textSize || 14;

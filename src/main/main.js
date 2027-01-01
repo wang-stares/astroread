@@ -5,16 +5,30 @@ const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
 const { pathToFileURL, fileURLToPath } = require('url');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const Kinds = require('../shared/kinds.js');
 const { createUpdater } = require('./updater.js');
 
-let iconv = null, jschardet = null, FileType = null, WordExtractor = null;
-try { iconv = require('iconv-lite'); } catch (e) { console.warn('iconv-lite missing', e.message); }
-try { jschardet = require('jschardet'); } catch (e) { console.warn('jschardet missing', e.message); }
-try { FileType = require('file-type'); } catch (e) { console.warn('file-type missing', e.message); }
-try { WordExtractor = require('word-extractor'); } catch (e) { console.warn('word-extractor missing', e.message); }
+/* 文本编码 / 文件类型 / .doc 解析这几个依赖在启动阶段用不到，改为首次使用时才 require，
+ * 避免主进程启动时同步解析大量模块拖慢首屏。 */
+let _iconv = undefined, _jschardet = undefined, _FileType = undefined, _WordExtractor = undefined;
+function getIconv() {
+  if (_iconv === undefined) { try { _iconv = require('iconv-lite'); } catch (e) { _iconv = null; console.warn('iconv-lite missing', e.message); } }
+  return _iconv;
+}
+function getJschardet() {
+  if (_jschardet === undefined) { try { _jschardet = require('jschardet'); } catch (e) { _jschardet = null; console.warn('jschardet missing', e.message); } }
+  return _jschardet;
+}
+function getFileType() {
+  if (_FileType === undefined) { try { _FileType = require('file-type'); } catch (e) { _FileType = null; console.warn('file-type missing', e.message); } }
+  return _FileType;
+}
+function getWordExtractor() {
+  if (_WordExtractor === undefined) { try { _WordExtractor = require('word-extractor'); } catch (e) { _WordExtractor = null; console.warn('word-extractor missing', e.message); } }
+  return _WordExtractor;
+}
 
 const IS_TEST = !!process.env.OMNI_TEST;
 const SHOT_DIR = process.env.OMNI_SHOT_DIR || path.join(os.tmpdir(), 'omni-shots');
@@ -73,15 +87,43 @@ function windowsBuildNumber() {
     return m ? parseInt(m[3], 10) || 0 : 0;
   } catch (e) { return 0; }
 }
+/* Windows 透明效果用异步注册表探测并缓存，不在主线程 / 窗口创建路径上同步阻塞；
+ * 首次结果未回来时先按开启处理，探测完成后若状态不同会自动切换窗口材质并通知渲染进程。 */
+let transparencyCache = null;
+let transparencyProbePending = false;
+let transparencyProbeAt = 0;
+function parseTransparencyOut(out) {
+  const m = String(out || '').match(/EnableTransparency\s+REG_DWORD\s+0x([0-9a-f]+)/i);
+  return m ? parseInt(m[1], 16) !== 0 : true;
+}
+function probeTransparencyAsync(force) {
+  if (!IS_WIN || transparencyProbePending) return;
+  if (!force && transparencyCache !== null && (Date.now() - transparencyProbeAt) < 15000) return;
+  transparencyProbePending = true;
+  try {
+    execFile('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'EnableTransparency'], {
+      encoding: 'utf8', windowsHide: true, timeout: 1500
+    }, function (err, out) {
+      transparencyProbePending = false;
+      transparencyProbeAt = Date.now();
+      if (err) { if (transparencyCache === null) transparencyCache = true; return; }
+      const next = parseTransparencyOut(out);
+      const prev = transparencyCache;
+      transparencyCache = next;
+      if (prev !== next && store && store.windowMaterial === 'mica' && win && !win.isDestroyed()) {
+        const info = currentMaterialInfo();
+        if (info.active !== windowMaterialApplied) {
+          applyWindowMaterial(info);
+          try { if (win.webContents) win.webContents.send('app:materialChanged', info); } catch (e) {}
+        }
+      }
+    });
+  } catch (e) { transparencyProbePending = false; if (transparencyCache === null) transparencyCache = true; }
+}
 function windowsTransparencyEnabled() {
   if (!IS_WIN) return true;
-  try {
-    const out = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', '/v', 'EnableTransparency'], {
-      encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 1500
-    });
-    const m = String(out || '').match(/EnableTransparency\s+REG_DWORD\s+0x([0-9a-f]+)/i);
-    return m ? parseInt(m[1], 16) !== 0 : true;
-  } catch (e) { return true; }
+  if (transparencyCache === null) probeTransparencyAsync(false);
+  return transparencyCache === null ? true : transparencyCache;
 }
 function getMaterialCapability() {
   if (!IS_WIN) return { supported: false, platform: process.platform, build: 0, transparency: true, reason: 'platform' };
@@ -133,6 +175,7 @@ function applyWindowMaterial(info) {
 }
 function refreshMaterialFromSystem(notify) {
   if (!IS_WIN || !store || !win || win.isDestroyed() || store.windowMaterial !== 'mica') return;
+  probeTransparencyAsync(false);
   const info = currentMaterialInfo();
   if (info.active !== windowMaterialApplied) {
     applyWindowMaterial(info);
@@ -211,8 +254,12 @@ function currentLaunchInfo() {
   const enabled = desiredLaunchAtLogin();
   let actual = null, willLaunch = null;
   if (IS_WIN && app.isPackaged && !IS_TEST) {
-    const cur = inspectLaunchItem();
-    if (cur) { actual = cur.present; willLaunch = cur.present ? cur.enabled : false; }
+    const cached = (launchAtLoginState && launchAtLoginState.enabled === enabled && 'actual' in launchAtLoginState) ? launchAtLoginState : null;
+    if (cached) { actual = cached.actual; willLaunch = cached.willLaunch; }
+    else {
+      const cur = inspectLaunchItem();
+      if (cur) { actual = cur.present; willLaunch = cur.present ? cur.enabled : false; }
+    }
   }
   const st = (launchAtLoginState && launchAtLoginState.enabled === enabled) ? launchAtLoginState : null;
   return {
@@ -376,6 +423,7 @@ async function statFile(filePath) {
       const head = Buffer.alloc(Math.min(4100, st.size));
       if (head.length) await fh.read(head, 0, head.length, 0);
       await fh.close();
+      const FileType = getFileType();
       if (FileType && head.length >= 12) {
         const ft = await FileType.fromBuffer(head).catch(() => null);
         if (ft) {
@@ -450,6 +498,8 @@ async function readBuffer(filePath, opts) {
 function decodeBuffer(buf) {
   const TD = TextDecoder;
   if (!buf || !buf.length) return { text: '', encoding: 'UTF-8' };
+  const iconv = getIconv();
+  const jschardet = getJschardet();
   // BOM
   if (buf.length >= 3 && buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) {
     return { text: new TD('utf-8').decode(buf.subarray(3)), encoding: 'UTF-8 (BOM)' };
@@ -524,6 +574,7 @@ async function readText(filePath, opts) {
 function encodeTextForWrite(text, enc) {
   enc = String(enc || 'UTF-8');
   if (enc === 'UTF-8 (BOM)') return Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from(text, 'utf8')]);
+  const iconv = getIconv();
   if (iconv) {
     if (enc === 'UTF-16 LE') return Buffer.concat([Buffer.from([0xFF, 0xFE]), iconv.encode(text, 'utf16le')]);
     if (enc === 'UTF-16 BE') return Buffer.concat([Buffer.from([0xFE, 0xFF]), iconv.encode(text, 'utf16be')]);
@@ -568,6 +619,7 @@ async function writeBinaryFile(filePath, data) {
 }
 
 async function extractDoc(filePath) {
+  const WordExtractor = getWordExtractor();
   if (!WordExtractor) throw new Error('缺少 .doc 解析组件');
   const ex = new WordExtractor();
   const doc = await ex.extract(filePath);
@@ -781,7 +833,7 @@ async function listArchive7z(filePath) {
 
 const ARCHIVE_CACHE_DIR = path.join(os.tmpdir(), 'astroread-archive-cache');
 function cleanupArchiveCache() {
-  try { fs.rmSync(ARCHIVE_CACHE_DIR, { recursive: true, force: true }); } catch (e) {}
+  try { fsp.rm(ARCHIVE_CACHE_DIR, { recursive: true, force: true }).catch(() => {}); } catch (e) {}
 }
 
 function extract7zEntryToFile(bin, archivePath, entryName, outPath, maxBytes) {
@@ -1106,7 +1158,7 @@ function createWindow() {
     backgroundColor: startMica ? '#00000000' : solidWindowBackground(),
     ...(IS_WIN ? { backgroundMaterial: startMica ? 'mica' : 'none' } : {}),
     title: '星阅 AstroRead',
-    icon: path.join(__dirname, '../../assets/icon.png'),
+    icon: path.join(__dirname, IS_WIN ? '../../assets/icon.ico' : '../../assets/icon-256.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -1131,6 +1183,8 @@ function createWindow() {
 
   win.once('ready-to-show', () => {
     win.show();
+    // 托盘图标稍后创建，不挡窗口首帧显示
+    if (!IS_TEST && !tray) setTimeout(createTray, 120);
   });
   win.on('maximize', () => { if (win && win.webContents) win.webContents.send('win:maximized', true); });
   win.on('unmaximize', () => { if (win && win.webContents) win.webContents.send('win:maximized', false); });
@@ -1353,8 +1407,9 @@ app.whenReady().then(() => {
     const launchPaths = extractOpenPaths(process.argv, process.cwd());
     if (launchPaths.length) deliverOpenPaths(launchPaths);
   }
+  // 启动时先异步探测一次 Windows 透明效果，结果将在窗口创建前尽量就绪
+  probeTransparencyAsync(false);
   createWindow();
-  createTray();
   updateTrayMenu();
   try { nativeTheme.on('updated', () => { if (store && store.theme === 'system') applyWindowMaterial(); }); } catch (e) {}
   app.on('activate', () => {

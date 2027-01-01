@@ -117,6 +117,11 @@
     if (entry.isDir) { renderFolder(entry, body, token, opts); return; }
     body.innerHTML = '<div class="veil"><div class="spinner"></div><span>正在解析…</span></div>';
     try {
+      // 大体积解析库按文件类别按需加载（PDF / Office / HEIC / PSD 等），加载完再派发渲染
+      if (window.OmniLibs && window.OmniLibs.ensureForPreview) {
+        await window.OmniLibs.ensureForPreview(entry.kind, entry.ext);
+        check(token);
+      }
       switch (entry.kind) {
         case 'markdown': await renderText(entry, body, token, opts, true); break;
         case 'text': case 'code': await renderText(entry, body, token, opts, false); break;

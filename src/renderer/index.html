@@ -496,43 +496,13 @@
     <div id="toast" class="hidden"></div>
   </div>
 
-  <!-- 第三方解析库（本地离线） -->
+  <!-- 基础第三方库（体积小、首屏常驻） -->
   <script src="../../node_modules/marked/marked.min.js"></script>
   <script src="../../node_modules/dompurify/dist/purify.min.js"></script>
   <script src="../../node_modules/turndown/dist/turndown.js"></script>
   <script src="../../node_modules/turndown-plugin-gfm/dist/turndown-plugin-gfm.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/highlight.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/powershell.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/dockerfile.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/dart.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/protobuf.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/nix.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/elixir.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/haskell.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/scala.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/groovy.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/x86asm.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/latex.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/properties.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/dos.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/ocaml.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/fsharp.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/clojure.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/erlang.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/lisp.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/delphi.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/fortran.min.js"></script>
-  <script src="../../node_modules/@highlightjs/cdn-assets/languages/nim.min.js"></script>
-  <script src="../../node_modules/pdfjs-dist/build/pdf.min.js"></script>
   <script src="../../node_modules/jszip/dist/jszip.min.js"></script>
-  <script src="../../node_modules/docx-preview/dist/docx-preview.min.js"></script>
-  <script src="../../node_modules/pptx-preview/dist/pptx-preview.umd.js"></script>
-  <script src="../../node_modules/xlsx/dist/xlsx.full.min.js"></script>
-  <script src="../../node_modules/pdf-lib/dist/pdf-lib.min.js"></script>
-  <script src="../../node_modules/heic2any/dist/heic2any.min.js"></script>
-  <script src="../../node_modules/utif/UTIF.js"></script>
-  <script src="../../node_modules/ag-psd/dist/bundle.js"></script>
-  <script src="../../node_modules/pako/dist/pako.min.js"></script>
+  <script src="libs.js"></script>
   <script src="../shared/kinds.js"></script>
   <script src="geo.js"></script>
   <script src="editor.js"></script>
@@ -546,6 +516,13 @@
   <script src="industry-pcb.js"></script>
   <script src="preview.js"></script>
   <script src="app.js"></script>
-  <script src="test.js"></script>
+  <script>
+    (function () {
+      // 自动化测试脚本只在 ?test=1 时加载，正式启动不再同步解析约 100KB 的测试代码
+      if (/(?:^|[?&])test=1(?:&|$)/.test(location.search)) {
+        document.write('<script src="test.js"><\/script>');
+      }
+    })();
+  </script>
 </body>
 </html>
