@@ -324,6 +324,13 @@
             <div class="set-group-label"><span>系统与托盘</span><small>更改后自动保存</small></div>
             <section class="set-card">
               <div class="set-row">
+                <div class="set-row-text"><b>开机自动启动</b><span>登录 Windows 后自动打开星阅；关闭后不随系统启动，仍可随时从桌面或开始菜单打开。</span></div>
+                <button class="upd-switch" role="switch" aria-checked="true" data-launch-setting="launchAtLogin" aria-label="开机自动启动"><i></i></button>
+              </div>
+              <div class="upd-note set-material-note hidden" id="launchNote">
+                <svg class="ic"><use href="#i-info"/></svg><span id="launchNoteText"></span>
+              </div>
+              <div class="set-row">
                 <div class="set-row-text"><b>关闭窗口时最小化到系统托盘</b><span>关闭后星阅继续在后台运行，有新版时会从托盘提示；右键托盘图标可检查更新或彻底退出。</span></div>
                 <button class="upd-switch" role="switch" aria-checked="true" data-tray-setting="closeToTray" aria-label="关闭窗口时最小化到系统托盘"><i></i></button>
               </div>

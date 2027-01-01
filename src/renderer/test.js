@@ -468,11 +468,63 @@
       visible: !document.querySelector('[data-set-page="system"]').classList.contains('hidden'),
       activeTab: (document.querySelector('.set-tab.active') || {}).dataset,
       traySwitches: document.querySelectorAll('[data-tray-setting]').length,
+      launchSwitches: document.querySelectorAll('[data-launch-setting]').length,
+      launchChecked: (document.querySelector('[data-launch-setting]') || {}).getAttribute ? document.querySelector('[data-launch-setting]').getAttribute('aria-checked') : null,
       dataPath: (document.querySelector('#setDataPath') || {}).textContent,
       footVersion: (document.querySelector('#setFootVersion') || {}).textContent,
       hasOpenDataDir: !!document.querySelector('#setOpenDataDir')
     }));
-    await shot('u10-settings-system');
+    // 开机自启动：默认开启；测试环境（Linux）不支持系统启动项时仍保存偏好并提示，再模拟 Windows 支持核对开关与提示
+    {
+      const lb = document.querySelector('[data-launch-setting]');
+      const ln = document.querySelector('#launchNote');
+      const st0 = window.OmniUI.launchState();
+      log('LAUNCH_DEFAULT ' + JSON.stringify({
+        count: document.querySelectorAll('[data-launch-setting]').length,
+        aria: lb && lb.getAttribute('aria-checked'),
+        pref: st0.pref,
+        enabled: st0.enabled,
+        supported: st0.supported,
+        store: (window.OmniUI.state.store || {}).launchAtLogin,
+        noteVisible: !!ln && !ln.classList.contains('hidden'),
+        noteText: ((document.querySelector('#launchNoteText') || {}).textContent || '').slice(0, 46)
+      }));
+      lb.click();
+      await wait(360);
+      const st1 = window.OmniUI.launchState();
+      log('LAUNCH_TOGGLE_OFF ' + JSON.stringify({
+        aria: lb.getAttribute('aria-checked'), pref: st1.pref, enabled: st1.enabled,
+        store: (window.OmniUI.state.store || {}).launchAtLogin, noteVisible: !ln.classList.contains('hidden')
+      }));
+      lb.click();
+      await wait(360);
+      const st2 = window.OmniUI.launchState();
+      log('LAUNCH_TOGGLE_ON ' + JSON.stringify({
+        aria: lb.getAttribute('aria-checked'), pref: st2.pref, enabled: st2.enabled,
+        store: (window.OmniUI.state.store || {}).launchAtLogin
+      }));
+      const simOn = window.OmniUI.previewLaunchSupport(true, true, true);
+      log('LAUNCH_SIM_ON ' + JSON.stringify({
+        supported: simOn.supported, pref: simOn.pref, aria: lb.getAttribute('aria-checked'),
+        noteVisible: !ln.classList.contains('hidden')
+      }));
+      await wait(2450);
+      await shot('u10-settings-system');
+      const simBlocked = window.OmniUI.previewLaunchSupport(true, true, false);
+      log('LAUNCH_BLOCKED ' + JSON.stringify({
+        noteVisible: !ln.classList.contains('hidden'),
+        noteText: ((document.querySelector('#launchNoteText') || {}).textContent || '').slice(0, 48)
+      }));
+      const simOff = window.OmniUI.previewLaunchSupport(true, true, true);
+      await window.OmniUI.refreshLaunchInfo();
+      await wait(260);
+      log('LAUNCH_RESET ' + JSON.stringify({
+        supported: window.OmniUI.launchState().supported,
+        pref: window.OmniUI.launchState().pref,
+        store: (window.OmniUI.state.store || {}).launchAtLogin,
+        aria: lb.getAttribute('aria-checked')
+      }));
+    }
     document.querySelector('[data-set-tab="update"]').click();
     await wait(280);
     log('SETTINGS_UPDATE ' + JSON.stringify({
@@ -485,9 +537,9 @@
     await shot('u10-settings-update');
     // 模拟长更新公告，验证弹窗撑到上限后内容区可滚动、更新页红点可见
     const restoreUpdate = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.1', latestVersion: '0.9.1', hasUpdate: true, status: 'available',
-      title: '星阅 AstroRead v0.9.1（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
-      notes: '## 更新公告\n\n### 云母材质（v0.9.1）\n\n- 设置 → 外观新增「窗口材质」：纯色 / 云母（Mica），Windows 11 22H2 及以上默认启用原生云母底纹，浅色 / 深色主题分别适配。\n- 关闭 Windows「透明效果」时自动回退纯色并提示，重新开启后自动恢复云母。\n- 统一编辑工作台与 300+ 格式预览能力保持不变。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.9.1。\n- 更新完成后应用会自动重新打开星阅。\n',
+      currentVersion: '0.8.1', latestVersion: '0.9.2', hasUpdate: true, status: 'available',
+      title: '星阅 AstroRead v0.9.2（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
+      notes: '## 更新公告\n\n### 开机自启动（v0.9.2）\n\n- 设置 → 系统与托盘新增「开机自动启动」，默认开启；登录 Windows 后自动打开星阅。\n- 关闭后不随系统启动；如果启动项被 Windows 任务管理器关闭，设置页会明确提示。\n- 云母材质与统一编辑工作台等能力保持不变。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.9.2。\n- 更新完成后应用会自动重新打开星阅。\n',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }, platform: 'win32', canInstall: false
     });
     await wait(650);
@@ -509,7 +561,7 @@
     await wait(300);
     // 模拟安装助手未启动的错误态：保留已下载状态并显示「运行安装程序」兜底
     const restoreInstallError = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.1', latestVersion: '0.9.1', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
+      currentVersion: '0.8.1', latestVersion: '0.9.2', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
       error: '后台安装任务没有启动，已取消本次安装；请重试或点击「运行安装程序」。',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }
     });

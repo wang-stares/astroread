@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "version": "0.9.1",
-  "tag": "v0.9.1",
-  "title": "星阅 AstroRead v0.9.1（预览版）",
-  "publishedAt": "2026-12-31T20:46:21Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.9.1",
-  "notes": "星阅 AstroRead v0.9.1 预览版 — 云母材质（Windows 11 Mica）：把桌面壁纸的柔和色调融入窗口底纹，浅色 / 深色主题各自适配；v0.9.0 的统一编辑工作台与 300+ 格式预览全部保留。\n\n## 更新公告\n\n### 云母材质（v0.9.1 新增）\n- **设置入口**：「设置 → 外观」新增「窗口材质」行，可选「纯色 / 云母」，选择后立即生效并保存。\n- **Windows 11 原生云母**：主进程通过 Electron 45 原生 `backgroundMaterial: 'mica'` 接入 DWM 云母底纹（不是网页贴图或假透明）；窗口底色使用透明画布，由 Windows 绘制真实云母。需要 Windows 11 22H2（build 22621）及以上。\n- **默认策略**：Windows 11 22H2 及以上首次启动默认启用云母（旧版存档没有窗口材质字段时也按系统能力补默认）；Windows 10、低于 22H2 的旧版 Windows 11 以及非 Windows 系统默认纯色。\n- **浅深主题配套**：`material.css` 为浅色 / 深色分别配置半透明导航轨、文件列表、预览区、磨砂弹窗与薄高光；首页使用磨砂覆盖层遮住下方界面，不会透出重叠文字；正文、表格、设置卡片与编辑工作台保持原有排版和对比度。\n- **主题与系统透明效果联动**：切换浅色 / 深色 / 跟随系统时同步 `nativeTheme.themeSource`，云母色调随主题变化；若 Windows 关闭了「透明效果」，自动回退纯色并在设置页提示，可点「打开 Windows 设置」前往个性化颜色页，回到星阅后自动恢复云母；不支持的系统会保存云母偏好但保持纯色，升级到支持的系统后自动生效。\n- **保留与边界**：v0.9.0 的统一编辑工作台、CAD / 测绘等格式预览与更新链路保持不变；Linux 测试环境无法验证 Windows DWM 原生云母观感，已在测试环境模拟支持状态核对透明层、面板透明度与设置页交互，真实底纹效果请在 Windows 11 实机查看。\n\n### 验证结果\n- 全量界面回归：64 条预览结果（62 个格式样本 + 实况 / 动态照片），`FAILED_LIST []`、`LAYOUT_FAILED []`、`EDIT_FAILED []`，编辑保存回归 13 / 13 通过。\n- 云母专项：`MATERIAL_UNSUPPORTED`（不支持系统保存偏好 + 保持纯色 + 提示）、`MATERIAL_NO_TRANSPARENCY`（关闭透明效果回退 + 设置链接）、`MATERIAL_SIMULATED`（模拟支持后 `data-material=\"mica\"`、body / #app 透明、面板 `rgba(24,24,29,0.66)`）、`MATERIAL_RESTORE`（恢复纯色）全部通过，并生成深浅两套云母界面与设置页截图。\n- 更新器集成测试 `node scripts/test-updater.js` **19 / 19 通过**。\n- 打包验证：`app.asar` 已包含 `src/renderer/material.css`，`index.html` 引用正确；关于页显示 **v0.9.1**；exe 文件版本信息 0.9.1；安装包与绿色版、使用说明均已按 v0.9.1 生成并校验一致。\n\n## 下载\n\n- `AstroRead-0.9.1-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111250209 字节，106.1 MB）\n- `AstroRead-0.9.1-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159364659 字节，152.0 MB）\n- `AstroRead-update.json`：应用内自动更新清单。\n- `AstroRead-0.9.1-User-Guide.txt`：云母材质、统一编辑工作台、快捷键与已知边界。（21116 字节）\n\n### 安装包校验\n\nAstroRead-0.9.1-Windows-x64-Setup.exe — SHA-256：\n`fa2f31059a466fcfbc7c72345ccdd7b6a65fc06414aba55edc5b89ed3f4fe91c`\n\nAstroRead-0.9.1-Windows-x64.zip — SHA-256：\n`90a1a711eb98ba402d3da3806f1113af3acb32f773e873f429ad6bdb26d4e944`\n\n## 升级说明\n\n- 已安装 v0.7.10 及以上版本的用户：打开「设置 → 更新 → 检查更新」即可看到 v0.9.1，并按原有自动更新链路由你自己完成「发现新版本 → 下载 → 校验 → 安装」测试；本版没有代为安装或升级你电脑上的版本。\n- 升级后打开「设置 → 外观」即可看到「窗口材质」：Windows 11 22H2 及以上默认选中「云母」，可随时切换「纯色 / 云母」。\n",
+  "version": "0.9.2",
+  "tag": "v0.9.2",
+  "title": "星阅 AstroRead v0.9.2（预览版）",
+  "publishedAt": "2027-01-01T01:57:44Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.9.2",
+  "notes": "星阅 AstroRead v0.9.2 预览版 — 开机自启动：设置 → 系统与托盘新增「开机自动启动」开关，默认开启；登录 Windows 后自动打开星阅。v0.9.1 的云母材质与 v0.9.0 的统一编辑工作台全部保留。\n\n## 更新公告\n\n### 开机自启动（v0.9.2 新增）\n- **入口与默认值**：「设置 → 系统与托盘」新增「开机自动启动」开关，**默认开启**；登录 Windows 后自动打开星阅，无需每次手动启动。\n- **即时生效**：通过 Electron 原生 `app.setLoginItemSettings` 写入当前用户启动项（名称「星阅 AstroRead」，路径为当前 `星阅.exe`）；关闭开关立即移除 `Run` 与 `StartupApproved` 中的启动项，仍可随时从桌面或开始菜单打开。\n- **绿色版可用**：开启时写入当前程序路径；绿色版移动目录后，下次启动会自动把启动项更新到新路径。\n- **尊重 Windows 启动管理**：启动时若发现启动项已被「任务管理器 → 启动应用」手动禁用，会保留禁用状态并在设置页提示去重新启用，不会擅自改回；只有重新打开开关或启动项缺失时才写入。\n- **失败有提示**：写入或移除启动项失败会在设置页显示具体原因，不会静默失败；安装版卸载时会同步清理「星阅 AstroRead」启动项（NSIS 卸载段已加入清理）。\n- **测试与调试保护**：自动化测试与未打包的 `electron .` 调试态不会写入系统注册表，避免误把 `electron.exe` 设为开机启动项；仅正式打包的 Windows 版本写入启动项。\n- **非 Windows**：只保存偏好、不写启动项，设置页会提示仅在 Windows 上生效。\n\n### 验证结果\n- 全量界面回归：64 条预览结果（62 个格式样本 + 实况 / 动态照片），`FAILED_LIST []`、`LAYOUT_FAILED []`、`EDIT_FAILED []`，编辑保存回归 **13 / 13** 通过。\n- 开机自启动专项：`LAUNCH_DEFAULT`（默认开启、开关 `aria-checked=true`、store 为 true）、`LAUNCH_TOGGLE_OFF` / `ON`（关闭与重新开启后 store 与选中态同步）、`LAUNCH_SIM_ON`（模拟 Windows 支持后不显示提示）、`LAUNCH_BLOCKED`（模拟任务管理器禁用启动项时显示提示）、`LAUNCH_RESET`（恢复真实环境）全部通过。\n- 更新器集成测试 `node scripts/test-updater.js` **19 / 19 通过**。\n- 打包验证：`app.asar` 内 `src/main/main.js` 已确认包含 `setLaunchAtLogin` / `applyLaunchAtLogin` / `LOGIN_ITEM_NAME`，`material.css` 仍在包内；关于页显示 **v0.9.2**；exe 文件版本信息 0.9.2；安装包、绿色版与使用说明均已按 v0.9.2 生成并校验一致。\n- **诚实边界**：自动化测试环境为 Linux，无法实际重启 Windows 验证登录自启；已在测试环境核对开关、持久化、回退提示与模拟状态，Windows 注册表写入遵循 Electron 45 `setLoginItemSettings` / `launchItems` 实现。请在 Windows 实机重启（或注销后重新登录）确认自启效果。\n\n## 下载\n\n- `AstroRead-0.9.2-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111267107 字节，106.1 MB）\n- `AstroRead-0.9.2-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159366514 字节，152.0 MB）\n- `AstroRead-update.json`：应用内自动更新清单。\n- `AstroRead-0.9.2-User-Guide.txt`：开机自启动、云母材质、统一编辑工作台、快捷键与已知边界。（21953 字节）\n\n### 安装包校验\n\nAstroRead-0.9.2-Windows-x64-Setup.exe — SHA-256：\n`8e94d3bc4f42038e6f344b44abc2d6de83e51ee2b47cedf64cb7845e16165fbb`\n\nAstroRead-0.9.2-Windows-x64.zip — SHA-256：\n`ae8ffbfdd765724f06a027939ef99450170281bb431ecdf51479313652fe430a`\n\nAstroRead-0.9.2-User-Guide.txt — SHA-256：\n`5ee03b2270a823b42332b6d4642693ecc429930cf402ce6da503cb714825a00b`\n\n## 升级说明\n\n- 已安装 v0.7.10 及以上版本的用户：打开「设置 → 更新 → 检查更新」即可看到 v0.9.2，并按原有自动更新链路由你自己完成「发现新版本 → 下载 → 校验 → 安装」测试；本版没有代为安装或升级你电脑上的版本。\n- 升级后打开「设置 → 系统与托盘」即可看到「开机自动启动」开关，默认开启；如果不想随系统启动，关闭即可立即移除启动项。\n",
   "mirrors": [
     "https://gh-proxy.org/",
     "https://gh-proxy.com/",
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.9.1-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.9.1/AstroRead-0.9.1-Windows-x64-Setup.exe",
-    "size": 111250209,
-    "sha256": "fa2f31059a466fcfbc7c72345ccdd7b6a65fc06414aba55edc5b89ed3f4fe91c"
+    "name": "AstroRead-0.9.2-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.9.2/AstroRead-0.9.2-Windows-x64-Setup.exe",
+    "size": 111267107,
+    "sha256": "8e94d3bc4f42038e6f344b44abc2d6de83e51ee2b47cedf64cb7845e16165fbb"
   }
 }

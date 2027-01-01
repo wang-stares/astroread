@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('omni', {
   },
   paths: () => invoke('app:paths'),
   materialInfo: () => invoke('app:materialInfo'),
+  launchInfo: () => invoke('app:launchInfo'),
+  setLaunchAtLogin: (enabled) => invoke('app:setLaunchAtLogin', !!enabled),
   onMaterialChanged: (cb) => {
     const listener = (_e, info) => { try { cb(info || null); } catch (err) {} };
     ipcRenderer.on('app:materialChanged', listener);

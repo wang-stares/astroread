@@ -1,6 +1,6 @@
 ; 星阅 AstroRead Windows 安装程序（NSIS 3，Unicode）
 ; 由 scripts/pack-installer.js 调用：
-;   makensis -DPRODUCT_VERSION=0.9.1 -DSOURCE_DIR=... -DOUTFILE=... -DICON_FILE=... scripts/installer.nsi
+;   makensis -DPRODUCT_VERSION=0.9.2 -DSOURCE_DIR=... -DOUTFILE=... -DICON_FILE=... scripts/installer.nsi
 
 Unicode true
 !include "MUI2.nsh"
@@ -8,7 +8,7 @@ Unicode true
 !include "FileFunc.nsh"
 
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.9.1"
+  !define PRODUCT_VERSION "0.9.2"
 !endif
 !ifndef SOURCE_DIR
   !error "SOURCE_DIR 未定义"
@@ -108,6 +108,9 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
+  ; 清理开机自启动项（与主进程 LOGIN_ITEM_NAME 保持一致）
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_NAME}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_NAME}"
   Delete "$DESKTOP\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\卸载 ${APP_NAME}.lnk"

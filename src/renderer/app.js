@@ -9,6 +9,7 @@
   const A = {
     store: null, paths: null, theme: 'dark', view: 'grid',
     material: { supported: false, platform: '', build: 0, transparency: true, reason: 'platform', selected: 'solid', active: false },
+    launch: { supported: false, enabled: true, simulated: true, actual: null, willLaunch: null, error: '' },
     sort: { key: 'name', dir: 'asc' }, textSize: 14,
     location: null, entries: [], filtered: [], selectedPath: null, selectedEntry: null,
     hist: [], hi: -1, search: '', seq: 0, metaBase: '', archiveOrigin: null
@@ -511,6 +512,63 @@
     persist({ windowMaterial: pref });
     applyMaterial();
     syncMaterialSeg();
+  }
+
+  /* ------------------------- 开机自启动（Windows 登录项） ------------------------- */
+  function launchPref() {
+    return !(A.store && A.store.launchAtLogin === false);
+  }
+  function syncLaunchSetting() {
+    const btn = $('[data-launch-setting]');
+    if (btn) btn.setAttribute('aria-checked', launchPref() ? 'true' : 'false');
+    updateLaunchNote();
+  }
+  function updateLaunchNote() {
+    const note = $('#launchNote'); const text = $('#launchNoteText');
+    if (!note || !text) return;
+    const info = A.launch || {};
+    const enabled = launchPref();
+    let msg = '';
+    if (info.error) {
+      msg = '写入系统启动项失败：' + info.error + '；可稍后重试。';
+    } else if (!info.supported) {
+      msg = '当前系统不支持开机自动启动（仅支持 Windows）；偏好已保存，在 Windows 上会自动生效。';
+    } else if (enabled && info.actual === true && info.willLaunch === false) {
+      msg = 'Windows 已在任务管理器中关闭了星阅的启动项，请到「任务管理器 → 启动应用」中重新启用。';
+    } else {
+      note.classList.add('hidden');
+      return;
+    }
+    text.textContent = msg;
+    note.classList.remove('hidden');
+  }
+  async function refreshLaunchInfo() {
+    let info = null;
+    if (omni.launchInfo) {
+      try { info = await omni.launchInfo(); } catch (e) { info = null; }
+    }
+    A.launch = Object.assign({
+      supported: false, enabled: launchPref(), simulated: true, actual: null, willLaunch: null, error: ''
+    }, info || {});
+    syncLaunchSetting();
+  }
+  async function setLaunchPref(next) {
+    const val = !!next;
+    if (A.store) A.store.launchAtLogin = val;
+    let info = null;
+    try {
+      if (omni.setLaunchAtLogin) info = await omni.setLaunchAtLogin(val);
+      else persist({ launchAtLogin: val });
+    } catch (e) {
+      A.launch = Object.assign({}, A.launch, { error: (e && e.message) || String(e) });
+    }
+    if (info && typeof info === 'object') {
+      A.launch = Object.assign({}, A.launch, info);
+    } else if (omni.launchInfo) {
+      try { const fresh = await omni.launchInfo(); if (fresh) A.launch = Object.assign({}, A.launch, fresh); } catch (e) {}
+    }
+    syncLaunchSetting();
+    toastApp(val ? '已开启开机自动启动' : '已关闭开机自动启动');
   }
   function sidebarItem(opts) {
     const b = document.createElement('button');
@@ -1482,6 +1540,7 @@
   }
   function syncSettingsPane() {
     syncTraySetting();
+    syncLaunchSetting();
     syncThemeSeg();
     syncMaterialSeg();
     updateMicaNote();
@@ -1521,6 +1580,7 @@
     $('#btnUpdates').classList.add('active');
     setSettingsTab(tab || UPD.tab || 'appearance');
     if (omni.materialInfo) refreshMaterialInfo().then(function () { syncSettingsPane(); }).catch(function () {});
+    if (omni.launchInfo) refreshLaunchInfo().catch(function () {});
     if (UPD.state) renderUpdateState(UPD.state);
     if (omni.update) omni.update.getState().then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
   }
@@ -1554,6 +1614,8 @@
     $$('#materialSeg [data-material-choice]').forEach(function (btn) {
       btn.addEventListener('click', function () { setMaterialPref(btn.dataset.materialChoice); });
     });
+    const launchBtn = $('[data-launch-setting]');
+    if (launchBtn) launchBtn.addEventListener('click', function () { setLaunchPref(!launchPref()); });
     const micaLink = $('#micaOpenSettings');
     if (micaLink) micaLink.addEventListener('click', function () {
       try { omni.openExternal('ms-settings:personalization-colors'); } catch (e) {}
@@ -1873,6 +1935,7 @@
       }
     });
     await refreshMaterialInfo();
+    await refreshLaunchInfo();
     A.view = A.store.view === 'list' ? 'list' : 'grid';
     A.sort = (A.store.sort && A.store.sort.key) ? A.store.sort : { key: 'name', dir: 'asc' };
     A.textSize = A.store.textSize || 14;
@@ -1913,6 +1976,7 @@
     }
     window.addEventListener('resize', scheduleLayoutSync);
     syncTraySetting();
+    syncLaunchSetting();
     syncMaterialSeg();
     syncSettingsPane();
     if (omni.onShowUpdatePanel) omni.onShowUpdatePanel(function () { openSettingsModal('update'); });
@@ -1947,6 +2011,19 @@
     setSort: function (key, dir) { A.sort = { key: key, dir: dir }; syncControls(); applyFilter(); },
     setTheme: function (t) { applyTheme(t); },
     materialState: function () { return Object.assign({}, A.material, { pref: materialPref(), active: micaActive() }); },
+    launchState: function () { return Object.assign({}, A.launch, { pref: launchPref() }); },
+    refreshLaunchInfo: function () { return refreshLaunchInfo(); },
+    previewLaunchSupport: function (supported, actual, willLaunch) {
+      A.launch = Object.assign({}, A.launch, {
+        supported: !!supported,
+        simulated: true,
+        actual: supported ? (actual !== false) : null,
+        willLaunch: supported ? (willLaunch !== false) : null,
+        error: ''
+      });
+      syncLaunchSetting();
+      return Object.assign({}, A.launch, { pref: launchPref() });
+    },
     previewMaterialSupport: function (supported, transparency) {
       A.material = Object.assign({}, A.material, {
         supported: !!supported,

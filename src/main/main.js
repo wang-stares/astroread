@@ -42,6 +42,8 @@ let store = null;
 let storePath = null;
 let windowMaterialApplied = false;
 let lastMaterialCheck = 0;
+const LOGIN_ITEM_NAME = '星阅 AstroRead';
+let launchAtLoginState = { enabled: null, applied: false, error: '' };
 let saveTimer = null;
 
 const DEFAULT_STORE = {
@@ -54,6 +56,7 @@ const DEFAULT_STORE = {
   sort: { key: 'name', dir: 'asc' },
   textSize: 14,
   update: { autoCheck: true, autoDownload: true, autoInstall: true },
+  launchAtLogin: true,
   closeToTray: true,
   minimizeToTray: true,
   trayHintShown: false,
@@ -137,6 +140,90 @@ function refreshMaterialFromSystem(notify) {
       try { if (win && !win.isDestroyed() && win.webContents) win.webContents.send('app:materialChanged', info); } catch (e) {}
     }
   }
+}
+
+/* ------------------------------ 开机自启动（Windows 登录项） ------------------------------ */
+function launchSupported() {
+  return IS_WIN;
+}
+function desiredLaunchAtLogin() {
+  return !(store && store.launchAtLogin === false);
+}
+function inspectLaunchItem() {
+  if (!IS_WIN) return null;
+  try {
+    const cur = app.getLoginItemSettings({ path: process.execPath, args: [] });
+    const items = Array.isArray(cur.launchItems) ? cur.launchItems : [];
+    // Electron 的 getLoginItemSettings().openAtLogin 只会读取默认 AppUserModelId 名称；
+    // 这里使用自定义名称「星阅 AstroRead」，因此从 launchItems 中按名称核对注册表项。
+    const mine = items.find(function (it) {
+      return it && it.scope === 'user' && String(it.name || '').toLowerCase() === LOGIN_ITEM_NAME.toLowerCase();
+    });
+    return { present: !!mine, enabled: !!(mine && mine.enabled) };
+  } catch (e) { return null; }
+}
+function applyLaunchAtLogin(fromStartup) {
+  const enabled = desiredLaunchAtLogin();
+  const base = { supported: IS_WIN, enabled: enabled, applied: false, simulated: IS_TEST || !app.isPackaged, error: '' };
+  if (!IS_WIN) {
+    launchAtLoginState = Object.assign({}, base);
+    return Object.assign({}, launchAtLoginState);
+  }
+  // 测试环境或未打包的 electron 调试态不写入系统注册表，避免误把 electron.exe 设为启动项
+  if (IS_TEST || !app.isPackaged) {
+    launchAtLoginState = Object.assign(base, { applied: true });
+    return Object.assign({}, launchAtLoginState);
+  }
+  try {
+    const before = inspectLaunchItem();
+    // 启动时如果启动项已经存在，不覆盖 Windows「任务管理器 → 启动应用」里用户手动关闭的状态
+    if (fromStartup && enabled && before && before.present) {
+      launchAtLoginState = Object.assign(base, { applied: true, actual: true, willLaunch: !!before.enabled });
+      return Object.assign({}, launchAtLoginState);
+    }
+    if (fromStartup && !enabled && (!before || !before.present)) {
+      launchAtLoginState = Object.assign(base, { applied: true, actual: false, willLaunch: false });
+      return Object.assign({}, launchAtLoginState);
+    }
+    app.setLoginItemSettings({
+      openAtLogin: enabled,
+      path: process.execPath,
+      args: [],
+      name: LOGIN_ITEM_NAME
+    });
+    const cur = inspectLaunchItem();
+    const actual = !!(cur && cur.present);
+    const willLaunch = !!(cur && cur.present && cur.enabled);
+    if (enabled && !actual) {
+      launchAtLoginState = Object.assign(base, { applied: false, actual: actual, willLaunch: willLaunch, error: 'Windows 未记录该启动项' });
+    } else if (!enabled && actual) {
+      launchAtLoginState = Object.assign(base, { applied: false, actual: actual, willLaunch: willLaunch, error: 'Windows 未移除该启动项' });
+    } else {
+      launchAtLoginState = Object.assign(base, { applied: true, actual: actual, willLaunch: willLaunch });
+    }
+  } catch (e) {
+    launchAtLoginState = Object.assign(base, { applied: false, error: (e && e.message) || String(e) });
+    console.warn('[login] 设置开机自启动失败:', launchAtLoginState.error);
+  }
+  return Object.assign({}, launchAtLoginState);
+}
+function currentLaunchInfo() {
+  const enabled = desiredLaunchAtLogin();
+  let actual = null, willLaunch = null;
+  if (IS_WIN && app.isPackaged && !IS_TEST) {
+    const cur = inspectLaunchItem();
+    if (cur) { actual = cur.present; willLaunch = cur.present ? cur.enabled : false; }
+  }
+  const st = (launchAtLoginState && launchAtLoginState.enabled === enabled) ? launchAtLoginState : null;
+  return {
+    supported: IS_WIN,
+    enabled: enabled,
+    applied: !!(st ? st.applied : (!IS_WIN || IS_TEST || !app.isPackaged)),
+    simulated: IS_TEST || !app.isPackaged,
+    actual: actual,
+    willLaunch: willLaunch,
+    error: st ? (st.error || '') : ''
+  };
 }
 
 /* ------------------------------ 存档 ------------------------------ */
@@ -1179,14 +1266,16 @@ function registerIpc() {
   ipcMain.handle('store:get', () => store);
   ipcMain.handle('store:set', (e, patch) => {
     if (patch && typeof patch === 'object') {
-      let needMaterial = false, needTheme = false;
+      let needMaterial = false, needTheme = false, needLaunch = false;
       const next = Object.assign({}, patch);
       if ('windowMaterial' in next && next.windowMaterial !== 'mica' && next.windowMaterial !== 'solid') next.windowMaterial = store.windowMaterial;
+      if ('launchAtLogin' in next) next.launchAtLogin = next.launchAtLogin !== false;
       for (const k of Object.keys(DEFAULT_STORE)) {
         if (k in next) {
           if (store[k] !== next[k]) {
             if (k === 'windowMaterial') needMaterial = true;
             if (k === 'theme') { needTheme = true; needMaterial = true; }
+            if (k === 'launchAtLogin') needLaunch = true;
           }
           store[k] = next[k];
         }
@@ -1194,6 +1283,7 @@ function registerIpc() {
       scheduleSave();
       if (needTheme) applyNativeThemeSource();
       if (needMaterial) applyWindowMaterial();
+      if (needLaunch) applyLaunchAtLogin();
     }
     return true;
   });
@@ -1201,6 +1291,13 @@ function registerIpc() {
     const info = currentMaterialInfo();
     applyWindowMaterial(info);
     return info;
+  });
+  ipcMain.handle('app:launchInfo', () => currentLaunchInfo());
+  ipcMain.handle('app:setLaunchAtLogin', (e, enabled) => {
+    store.launchAtLogin = !!enabled;
+    scheduleSave();
+    applyLaunchAtLogin();
+    return currentLaunchInfo();
   });
 
   updater = createUpdater({
@@ -1250,6 +1347,7 @@ app.whenReady().then(() => {
   cleanupArchiveCache();
   loadStore();
   applyNativeThemeSource();
+  applyLaunchAtLogin(true);
   registerIpc();
   if (!IS_TEST) {
     const launchPaths = extractOpenPaths(process.argv, process.cwd());
