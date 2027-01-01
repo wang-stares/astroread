@@ -166,7 +166,15 @@
         case 'iwork': await renderProprietary(entry, body, token, opts, 'iwork'); break;
         case 'ebook': await renderProprietary(entry, body, token, opts, 'ebook'); break;
         case 'disk': await renderProprietary(entry, body, token, opts, 'disk'); break;
-        case 'design': await renderProprietary(entry, body, token, opts, 'design'); break;
+        case 'mobi': case 'comic': case 'qoi': case 'hdr': case 'model': case 'design':
+          if (window.AstroFormats && window.AstroFormats.render) {
+            await window.AstroFormats.render(entry, body, token, opts, formatsApi);
+          } else if (entry.kind === 'design' || entry.kind === 'mobi') {
+            await renderProprietary(entry, body, token, opts, entry.kind === 'design' ? 'design' : 'ebook');
+          } else {
+            await renderBinary(entry, body, token, opts);
+          }
+          break;
         case 'cad': case 'geodata': case 'pointcloud': case 'survey':
           await window.GeoPreview.render(entry, body, token, opts, geoApi); break;
         default: await renderBinary(entry, body, token, opts); break;
@@ -243,6 +251,27 @@
       try { await renderText(entry, body, token, opts, false); }
       catch (e) { if (alive(token)) renderErrorCard(entry, body, token, opts, e); }
     }
+  };
+
+  /* 扩展格式预览器（formats.js：漫画 / Kindle / 设计稿 / QOI / HDR / 3D 模型） */
+  const formatsApi = {
+    omni: omni,
+    esc: esc,
+    escAttr: escAttr,
+    fmtSize: fmtSize,
+    u8: u8,
+    toAB: toAB,
+    alive: alive,
+    check: check,
+    toast: toast,
+    addBlob: addBlob,
+    onCleanup: onCleanup,
+    cardHtml: cardHtml,
+    bindCardActions: bindCardActions,
+    BTN_OPEN_EXT: BTN_OPEN_EXT,
+    BTN_LOCATE: BTN_LOCATE,
+    kindLabel: kindLabel,
+    openImageStage: function (host, opts2, cfg) { return openImageStage(host, opts2, cfg); }
   };
 
   /* ------------------------- 文件夹 ------------------------- */
@@ -2905,9 +2934,9 @@
 
   const PROP_MSG = {
     iwork: 'Pages / Numbers / Keynote 使用 Apple 的私有文档格式，内置引擎无法还原版式。你可以查看下面提取出的可读文本片段；完整阅读建议在 iWork 中导出为 PDF 或 Office 格式。',
-    ebook: 'MOBI / AZW / FB2 / DJVU 等电子书格式暂不支持完整排版渲染（内置支持 EPUB）。下面展示的是文件信息与可提取的文本片段。',
+    ebook: 'DJVU 是扫描版电子书常用的专有格式，暂不支持完整排版渲染。下面展示的是文件信息与可提取的文本片段；MOBI / AZW / AZW3 / PRC 已由 Kindle 阅读引擎单独支持。',
     disk: '磁盘映像（DMG / ISO / VHD 等）不是可直接阅读的文档。可以用系统工具挂载后查看其中的文件。',
-    design: 'AI / EPS / Sketch / XD 等设计源文件暂不支持渲染预览。建议导出为图片或 PDF 后再查看。'
+    design: '设计源文件需要由设计预览引擎读取。如果此提示出现，说明当前版本未加载设计预览组件；建议导出为图片或 PDF 后再查看。'
   };
 
   async function renderProprietary(entry, body, token, opts, type) {

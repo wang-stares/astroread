@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.9.2 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.9.3 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.9.2 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.9.3 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.9.2) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.9.3) 下载：
 
-- **`AstroRead-0.9.2-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.9.2-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.9.2-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.9.3-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.9.3-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.9.3-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -35,6 +35,20 @@
 | 云母材质 · 深色 | 云母材质 · 浅色 |
 | --- | --- |
 | ![云母材质深色](docs/screenshots/mica-dark.png) | ![云母材质浅色](docs/screenshots/mica-light.png) |
+
+新增格式（v0.9.3）——漫画阅读、Kindle 电子书、设计稿与进阶图像：
+
+| 漫画阅读（CBZ / CBR / CB7 / CBT） | Kindle 电子书（MOBI / AZW / PRC） |
+| --- | --- |
+| ![漫画阅读](docs/screenshots/formats-comic.png) | ![Kindle 电子书](docs/screenshots/formats-mobi.png) |
+| Sketch 设计稿预览 | 3D 模型（STL，立体光照 / 线框 / 旋转） |
+| ![Sketch 设计稿](docs/screenshots/formats-sketch.png) | ![3D 模型 STL](docs/screenshots/formats-model-stl.png) |
+| QOI 无损图像 | Radiance HDR 高动态范围图像 |
+| ![QOI 图像](docs/screenshots/formats-qoi.png) | ![Radiance HDR](docs/screenshots/formats-hdr.png) |
+
+3D 模型支持 OBJ / STL / PLY / 3MF / glTF / GLB——拖动旋转、滚轮缩放、双击复位、线框与自动旋转：
+
+![3D 模型 GLB](docs/screenshots/formats-model-glb.png)
 
 从桌面 / 资源管理器 / 拖放等外部入口打开文件时，左侧导航与文件列表默认收起，预览区铺满窗口（v0.8.1）：
 
@@ -66,6 +80,13 @@
 
 ## 功能一览
 
+- **更多格式：漫画、Kindle、设计稿、HDR 与 3D 模型（v0.9.3 新增）**：
+  - **漫画阅读器**：CBZ / CBR / CB7 / CBT；按文件名自然排序，单页阅读、上一页 / 下一页、页码输入跳转、缩放 / 旋转 / 拖动、键盘快捷键与页面缩略图抽屉；ZIP 漫画由 JSZip 读取，其它压缩格式由内置 7za 取图
+  - **Kindle 电子书**：MOBI / AZW / PRC 读取 PalmDOC 正文、EXTH 作者 / 出版社 / 日期 / 简介、封面与 recindex 插图，按纸面排版显示；纯 KF8 的 AZW3 当前展示封面与元数据并明确提示边界，DRM 加密书给出说明
+  - **设计稿**：AI（PDF 兼容层渲染第 1 页）、EPS（DOS EPS 内嵌 TIFF 兼容预览）、Sketch（内嵌预览 + 画板 / 文本图层 / 文档信息）、FIG（内嵌缩略图 + 容器结构）、XD（内嵌渲染图 + 画板 / 文本提取）
+  - **进阶图像**：QOI 无损图像手写解码；Radiance HDR / PIC 手写 RGBE + RLE 解码，自动曝光与 Reinhard 色调映射
+  - **3D 模型**：OBJ、STL（ASCII / 二进制）、PLY（ASCII / 二进制）、3MF、glTF / GLB（内嵌或外部缓冲、节点平移 / 旋转 / 缩放）；Canvas 透视渲染，真实三维法线光照与双面着色，支持拖动旋转、滚轮缩放、双击复位、线框叠加与自动旋转；Z 轴向上的 OBJ / STL / PLY / 3MF 自动转为 Y 轴向上
+  - **诚实边界**：AZW3 纯 KF8 正文、HUFF 压缩 MOBI 与 DRM 电子书暂不还原；AI 只渲染 PDF 兼容页第 1 页，旧版 PostScript AI 只给信息卡；EPS 仅在含 DOS EPS 内嵌 TIFF 时显示预览；Sketch / FIG / XD 读取内嵌预览与可提取结构，不是完整设计编辑器；3D 只绘制三角面并读取顶点色 / 材质底色，不加载贴图与动画，超过 16 万面只解析前 16 万、绘制前 3.2 万面，3MF 不应用 build item 变换
 - **开机自启动（v0.9.2 新增）**：
   - **默认开启**：设置 → 系统与托盘新增「开机自动启动」开关，默认开启；Windows 登录后自动打开星阅，无需每次手动启动
   - **开关即时生效**：关闭后立即从系统启动项移除（当前用户 `Run` 与 `StartupApproved`），仍可随时从桌面或开始菜单打开；开启时写入当前程序路径（`星阅.exe`），绿色版移动目录后下次启动会自动更新启动项路径
@@ -118,13 +139,14 @@
 - **首页重做（v0.7.4 新增）**：
   - **只留有用途的入口**：首页只保留「打开文件 / 打开文件夹」、最近打开（最多 8 个，显示打开时间与所在文件夹）和常用位置（主文件夹、桌面、文档、下载、图片、音乐、视频与各磁盘），点一下就能继续阅读或进入文件夹
   - **宣传与统计收进二级**：首页原来的大标题、格式列表、300+ / 100% / 0 统计数字与页脚全部移除，统一收进「设置 → 关于」；拖放提示压缩为一行，也可点击直接打开文件
-- **文档**：DOCX / DOCM / DOTX（完整渲染）、DOC / DOT / WPS（提取文字）、RTF、ODT / OTT、PDF、EPUB（章节与插图）、FB2 电子书、OFD 版式文档（文字与图片）、Markdown、纯文本（自动编码识别）、vCard / EML / MHT、各语言代码语法高亮
+- **文档**：DOCX / DOCM / DOTX（完整渲染）、DOC / DOT / WPS（提取文字）、RTF、ODT / OTT、PDF、EPUB（章节与插图）、FB2 电子书、Kindle（MOBI / AZW / PRC 正文、封面与插图；AZW3 封面与元数据）、漫画（CBZ / CBR / CB7 / CBT）、OFD 版式文档（文字与图片）、Markdown、纯文本（自动编码识别）、vCard / EML / MHT、各语言代码语法高亮
 - **表格**：XLSX / XLSM / XLSB / XLS / XLT / ET、ODS、CSV / TSV（多工作表、合并单元格）
 - **演示**：PPTX / PPTM / PPSX（HTML 幻灯片渲染）、PPT / PPS / DPS（文字提取）、ODP
-- **图片**：JPG / PNG / GIF / WebP / BMP / SVG / ICO / AVIF、HEIC / HEIF（内置 heic2any 解码）、TIFF 多页、PSD / PSB 合成图、相机 RAW（CR2 / CR3 / NEF / ARW / DNG / ORF 等）、TGA、Netpbm（PPM / PGM / PBM / PNM）、Apple ICNS 图标
+- **图片**：JPG / PNG / GIF / WebP / BMP / SVG / ICO / AVIF、HEIC / HEIF（内置 heic2any 解码）、TIFF 多页、PSD / PSB 合成图、相机 RAW（CR2 / CR3 / NEF / ARW / DNG / ORF 等）、TGA、Netpbm（PPM / PGM / PBM / PNM）、Apple ICNS 图标、QOI、Radiance HDR / PIC
 - **实况 / 动态照片**：iPhone 实况照片（同名 HEIC 或 JPG + MOV，可直接播放）；Android 动态照片（JPEG 末尾内嵌 MP4，自动识别并播放动态部分）
 - **影音**：MP4 / MOV / WebM / MKV 等视频；MP3 / WAV / FLAC / M4A 等音频（读取 ID3 封面与标签）
 - **压缩包**：ZIP / APK（JSZip 列表 + APK 图标）；RAR / 7Z / TAR / GZ / BZ2 / XZ / ZSTD / CAB / ISO 等由内置 `7za` 列出目录，`.tar.gz` / `.tar.bz2` / `.tar.xz` 自动展开列出内部文件
+- **设计稿与 3D**：AI / EPS / Sketch / FIG / XD 预览与结构信息；OBJ / STL / PLY / 3MF / glTF / GLB 三维预览
 - **其他**：字体预览（TTF / OTF / TTC / WOFF / WOFF2）、PE 文件头、iWork（Pages / Numbers / Keynote）信息与文字提取、未知二进制十六进制查看
 - **扩展名智能识别**：`.ts / .mts / .cts` 按文件头区分 TypeScript 代码与 MPEG-TS 视频；非 ZIP 压缩包不再是「解析失败」
 - **操作流程统一（v0.6.0 新增）**：
@@ -173,10 +195,12 @@ src/renderer/material.css  云母材质界面层（半透明面板、磨砂首�
 src/renderer/preview.js 各格式渲染器
 src/renderer/editor.js + editor.css  统一编辑工作台（表格 / 文稿 / 演示 / SVG / 图片 / PDF / RTF）
 src/renderer/geo.js    CAD 图纸与地理测绘格式渲染（DWG/DXF、Shapefile/KML/GPX/GeoJSON/GML、LAS/测绘点）
+src/renderer/formats.js + formats.css  漫画 / Kindle / 设计稿 / QOI·HDR / 3D 模型渲染器（v0.9.3）
 src/renderer/app.js     应用状态、列表、主题、灯箱、快捷键
 src/renderer/test.js    仅 OMNI_TEST=1 时运行的自动化验收脚本
 scripts/make_samples.py 生成多格式测试样本（test-files/）
 scripts/make_geo_samples.py 生成 CAD 与地理测绘测试样本（DXF/DWG、GIS、LAS、CASS DAT 等）
+scripts/make_formats_samples.py 生成漫画 / Kindle / 设计稿 / QOI·HDR / 3D 模型测试样本（17 个真实文件）
 scripts/make_psd.js     用 ag-psd 生成 PSD 样本
 scripts/pack-win.js     打包 Windows 64 位绿色版（@electron/packager + resedit + zip + 内置 7za）
 scripts/installer.nsi   NSIS 安装程序脚本（按用户安装、快捷方式、卸载项）
@@ -195,6 +219,7 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electr
 # 生成测试样本（需 python3 + python-docx/pptx/openpyxl/reportlab/PIL/pymupdf 等；可选 ffmpeg 生成 MPEG-TS 样本）
 python3 scripts/make_samples.py
 python3 scripts/make_geo_samples.py   # 需 ezdxf、pyshp；DWG 样本取自 LibreDWG test-data
+python3 scripts/make_formats_samples.py  # 需 Pillow、reportlab、PyMuPDF 与项目内 7za
 node scripts/make_psd.js test-files/设计稿.psd
 # 旧版 .doc/.ppt/.xls 样本用 LibreOffice 转换：soffice --headless --convert-to doc ...
 
@@ -232,11 +257,13 @@ Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3）�
 - CAD：使用 MIT 许可的 `ezpzfile-cad` 解析二维图纸；旧版经典 DWF、加密图纸、需要密码的图纸、三维模型与 MicroStation DGN 只显示说明卡；图纸超过 120 MB 不解析；不还原 CAD 的线宽样式表（按屏幕可读性统一最小线宽）；SXF / JWW 等格式由同一 CAD 引擎按支持范围解析。
 - 地理信息：SHP 自动关联同目录同名 .dbf / .prj / .cpg，属性表最多展示前 300 条、要素最多 20,000 个 / 节点 60 万个，超出会提示截断；KML 的样式 / 图标与三维模型不渲染；DEM / 栅格（GeoTIFF 等）不作为 GIS 图层绘制；GML 解析常见要素与点 / 线 / 面几何。
 - 点云 / 测绘：LAS 支持未压缩的点格式 0–3、6–7，超过 30 万点自动等间隔抽样，未读取颜色 / 法线等附加字段；LAZ 暂不解压，会提示先转 .las；CASS `.dat` 按常见「点号,编码,Y(东),X(北),高程」五列解析，其他列顺序作为通用 XYZ 尝试，无法解析时可作为文本打开。
-- 电子书：EPUB / FB2 完整排版；MOBI / AZW3 / DJVU / CBZ / CBR 目前展示文件信息与可提取文字。
+- 电子书与漫画：EPUB / FB2 完整排版；MOBI / AZW / PRC 支持 PalmDOC 正文、封面、EXTH 元数据与插图；纯 KF8（AZW3）与 DJVU 目前只显示封面 / 文件信息与边界说明，HUFF 压缩 MOBI 与 DRM 加密电子书不还原正文；CBZ / CBR / CB7 / CBT 支持 JPG / PNG / WebP / GIF / BMP / AVIF 页面，加密压缩包不支持。
+- 设计稿：AI 仅渲染含 PDF 兼容层的第 1 页；EPS 仅显示 DOS EPS 内嵌 TIFF；Sketch / FIG / XD 读取内嵌预览图与可提取的画板 / 文本 / 容器结构，不还原完整设计效果、符号实例或交互原型。
+- 3D 模型：OBJ / STL / PLY / 3MF / glTF / GLB 只解析三角网格并读取顶点色 / 材质底色与节点变换，不加载贴图、骨骼动画与相机；glTF 仅绘制 mode=4 三角面，3MF 不应用 build item 变换；超过 16 万三角面只解析前 16 万、绘制前 3.2 万面，超大模型会提示抽样；HDR 预览为自动曝光 + Reinhard 色调映射。
 - 压缩包：加密压缩包只提示加密，无法直接预览；`7za` 会将点击的单个条目提取到系统临时目录用于只读预览（应用启动时清空临时缓存），不修改原压缩包；解压后大于 512MB 的 `.tar.gz` 不会展开内部列表；个别嵌套压缩格式（如部分 TAR.GZ 条目）若无法单条提取会提示错误。
 - 交互编辑：仅支持直接保存 TXT / 代码 / Markdown / HTML / PPTX，压缩包内文件、超过 8MB 或被截断的文本文件为只读；PPTX 仅支持文字编辑，不提供版式 / 图片 / 动画编辑；旧版二进制 `.ppt` 只读；Markdown 从所见即所得切回源码或保存时会进行规范化（列表空格、空行等可能略作整理）；HTML 预览在沙箱 iframe 中运行，不能访问应用本身与本地文件系统。
 - 影音：视频 / 音频是否可播放取决于 Electron 内置 Chromium 与系统解码器。MP4 / H.264 / WebM 等可直接播放；MOV / HEVC 依赖系统解码；AVI / WMV / FLV / RMVB / MPEG-TS 等无法解码时提示「用系统播放器打开」。WMA / APE / AMR / MIDI 等音频编码无法解码时同样给提示卡。
-- 其他：AI / EPS / Sketch / XD / DMG / VHD 等设计、磁盘映像目前仅展示文件信息卡；iWork 仅文件信息与启发式文字提取。
+- 其他：DMG / VHD 等磁盘映像目前仅展示文件信息卡；iWork 仅文件信息与启发式文字提取。
 - 窗口材质（云母 Mica）：依赖 Windows 11 22H2（build 22621）及以上与系统「透明效果」；Windows 10、旧版 Windows 11 或关闭透明效果时自动保持纯色并在设置页提示，偏好仍会保存，在支持的系统或开启透明效果后生效；非 Windows 系统始终为纯色。
 - 开机自启动：仅 Windows 支持，通过 `app.setLoginItemSettings` 写入当前用户启动项（名称「星阅 AstroRead」）；非 Windows 系统只保存偏好、不写启动项。若在 Windows「任务管理器 → 启动应用」或「设置 → 应用 → 启动」中禁用星阅，启动时不会强行改回，设置页会提示手动重新启用；卸载安装版会清理启动项；绿色版请先关闭开关再删除目录，或手动清理残留启动项。
 - 安装包未做代码签名，首次运行可能触发 SmartScreen 提示。

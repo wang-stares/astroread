@@ -59,7 +59,8 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
 · 表格：Excel（.xlsx / .xlsm / .xlsb / .xls / .et）、OpenDocument 表格（.ods）、CSV / TSV
 · 演示：PowerPoint（.pptx / .pptm / .ppsx）、旧版 PowerPoint（.ppt / .dps，提取文字）、OpenDocument 演示（.odp）
 · 图片：JPG、PNG、GIF、WebP、BMP、SVG、ICO、AVIF、TGA、Netpbm（PPM / PGM / PBM / PNM）、Apple ICNS 图标、
-        苹果 HEIC / HEIF 照片（内置解码）、TIFF 多页、Photoshop PSD / PSB、
+        苹果 HEIC / HEIF 照片（内置解码）、TIFF 多页、Photoshop PSD / PSB、QOI 无损图像、
+        Radiance HDR / PIC 高动态范围图像（自动曝光 + Reinhard 色调映射）、
         相机 RAW（CR2 / CR3 / NEF / ARW / DNG / ORF 等，提取内嵌预览图）
 · 实况 / 动态照片：
         · iPhone 实况照片 Live Photo（同名 .HEIC / .JPG + .MOV），图片左上角出现「实况照片」按钮，可直接播放
@@ -69,6 +70,11 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
         由内置 7za 组件列出压缩包内容；.tar.gz / .tar.bz2 / .tar.xz 会自动展开列出内部文件
 · 其他：字体（TTF / OTF / TTC / WOFF / WOFF2，直接预览字形）、Windows 程序（PE 头信息）、
         iOS / macOS Pages · Numbers · Keynote（提取可读文字与文件信息）、未知二进制十六进制查看
+· 漫画、Kindle、设计稿与 3D（v0.9.3 新增）：
+        · 漫画：CBZ / CBR / CB7 / CBT，自然排序，翻页 / 页码跳转 / 缩放 / 旋转 / 拖动 / 缩略图目录 / 键盘快捷键
+        · Kindle：MOBI / AZW / PRC 正文、封面、EXTH 作者与简介、插图；纯 KF8（AZW3）当前显示封面与书籍信息并提示边界
+        · 设计稿：AI（PDF 兼容层第 1 页）、EPS（DOS EPS 内嵌 TIFF 预览）、Sketch、FIG、XD 的内嵌预览与图层 / 文本 / 文档信息
+        · 3D 模型：OBJ / STL / PLY / 3MF / glTF / GLB，透视渲染、真实三维光照，拖动旋转 / 滚轮缩放 / 双击复位 / 线框 / 自动旋转
 · CAD 与地理测绘（v0.8.0 新增）：
         · CAD 图纸：DWG（R12–2018+）、DXF、DWFx、SXF、Jw_cad，支持图层开关、多图纸切换与缩放平移
         · 地理信息：Shapefile（SHP/DBF/SHX/PRJ/CPG，可单独打开 DBF / PRJ）、KML、KMZ、GPX、GeoJSON、GML
@@ -85,6 +91,8 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
 · 切换文件：↑ / ↓ 方向键；Shift + ← / → 上一个 / 下一个文件；Alt + ← / → 后退 / 前进；
   Backspace 返回上一级；F5 刷新；Ctrl + F 搜索筛选；Enter 进入文件夹或全屏查看图片。
 · 看图：滚轮缩放、按住拖动、双击放大 / 还原，工具栏可旋转 90°、1:1 原始尺寸、全屏灯箱（空格键）。
+· 漫画与 3D 模型：漫画阅读器支持 ← / → / PageUp / PageDown / 空格翻页，双击画面适应窗口，点「目录」展开页面缩略图；
+  3D 模型可拖动旋转、滚轮缩放、双击复位，右上角可切换线框叠加与自动旋转。
 · 右上角可切换深色 / 浅色主题，列表区可切换网格 / 列表视图与排序方式。
 · 右键文件可「打开文件位置」「用系统默认程序打开」。
 · 预览区右上角的按钮：上一个 / 下一个、在资源管理器中显示、「外部打开」（用系统默认程序打开，不改变当前预览）。
@@ -134,8 +142,8 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
 · 压缩包内文件仍为只读预览，不修改原压缩包；打开后点列表里的文件即可预览，顶部「返回压缩包」返回列表。
 · 未保存保护：有未保存修改时，切换文件 / 文件夹、返回首页、历史前进后退都会弹出「保存并继续 / 不保存 / 取消」确认框；
   关闭窗口时也会提示未保存修改。超过 8MB 或被截断的文本、压缩包内文件以及只读格式保持只读。
-· 编辑能力边界：旧版二进制 .doc / .ppt、OFD、EPUB / FB2 电子书，以及 GIF / HEIC / TIFF / PSD / RAW / ICNS / TGA / Netpbm
-  图片、音视频、字体、压缩包、安装包与 CAD / GIS / 点云等专业格式目前为只读查看。
+· 编辑能力边界：旧版二进制 .doc / .ppt、OFD、EPUB / FB2 / MOBI 电子书，GIF / HEIC / TIFF / PSD / RAW / ICNS / TGA / Netpbm / QOI / HDR
+  图片、漫画、设计稿、3D 模型，以及音视频、字体、压缩包、安装包与 CAD / GIS / 点云等专业格式目前为只读查看。
 
 【安装更新修复（v0.7.10 修复，v0.7.11 验证版）】
 · 修复点击「立即安装并重启」后应用消失、安装程序却没有启动的问题：旧版用后台 PowerShell 等待应用退出，
@@ -226,6 +234,9 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
   若电脑缺少 HEVC 解码器，会保留静态画面并提示，可用系统播放器打开视频部分。
 · 旧版二进制 .doc / .ppt 的版式非常复杂，星阅会提取全部文字供快速阅读；需要完整版式请用 Office / WPS 打开。
 · OFD 会渲染页面中的文字与图片；复杂矢量路径（如部分电子发票的表格线）暂不绘制。
+· 漫画、设计稿与 3D 边界：AI 只渲染 PDF 兼容层第 1 页，EPS 仅显示内嵌 TIFF；Sketch / FIG / XD 显示文件内嵌预览与可提取结构；
+  AZW3（纯 KF8）、HUFF 压缩 MOBI 与 DRM 电子书暂不还原正文；3D 只读取三角面与顶点色 / 材质底色，不加载贴图与动画，
+  超过 16 万面只解析前 16 万、绘制前 3.2 万面；3MF 不应用 build item 变换。
 · 遇到内置内核无法解码的视频 / 音频编码（如部分 AVI、WMV、RMVB、HEVC），会给出「用系统播放器打开」的入口；
   加密的 ZIP / RAR / 7Z 压缩包只提示加密，不会尝试破解。
 · Markdown 从所见即所得保存时会规范化列表空格、空行等；图片与本地链接保持原始相对路径。

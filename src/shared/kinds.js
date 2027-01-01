@@ -26,8 +26,12 @@
   add('pdf', 'pdf');
   add('epub', 'epub');
   add('fb2', 'fb2');
-  add('ebook', 'mobi azw azw3 prc djvu cbz cbr');
+  add('ebook', 'djvu');
+  add('mobi', 'mobi azw azw3 prc');
+  add('comic', 'cbz cbr cb7 cbt');
   add('image', 'jpg jpeg jfif pjpeg pjp png apng gif webp bmp dib svg ico cur avif');
+  add('qoi', 'qoi');
+  add('hdr', 'hdr pic');
   add('tga', 'tga icb vda vst');
   add('netpbm', 'ppm pgm pbm pnm');
   add('icns', 'icns');
@@ -44,6 +48,7 @@
   add('iwork', 'pages numbers key');
   add('disk', 'dmg img vhd vhdx vmdk');
   add('design', 'ai eps sketch fig xd');
+  add('model', 'obj stl ply 3mf gltf glb');
   add('cad', 'dwg dxf dwf dwfx dws dwt sfc p21 sfz p2z jww jwc dgn');
   add('geodata', 'shp shx dbf prj qpj wkt cpg kml kmz gpx geojson gml');
   add('pointcloud', 'las laz pts xyz');
@@ -71,7 +76,11 @@
     epub:     { label: 'EPUB 电子书',         grad: ['#6d28d9', '#c084fc'], mark: 'EPUB' },
     fb2:      { label: 'FB2 电子书',          grad: ['#6d28d9', '#c084fc'], mark: 'FB2' },
     ebook:    { label: '电子书',              grad: ['#6d28d9', '#c084fc'], mark: 'BOOK' },
+    mobi:     { label: 'Kindle 电子书',       grad: ['#6d28d9', '#c084fc'], mark: 'MOBI' },
+    comic:    { label: '漫画压缩包',          grad: ['#b45309', '#fb923c'], mark: 'CBR' },
     image:    { label: '图片',                grad: ['#0e7490', '#22d3ee'], mark: 'IMG' },
+    qoi:      { label: 'QOI 图片',            grad: ['#0e7490', '#22d3ee'], mark: 'QOI' },
+    hdr:      { label: 'HDR 高动态图片',      grad: ['#0f766e', '#2dd4bf'], mark: 'HDR' },
     tga:      { label: 'TGA 图片',            grad: ['#0e7490', '#22d3ee'], mark: 'TGA' },
     netpbm:   { label: 'Netpbm 图片',         grad: ['#0e7490', '#22d3ee'], mark: 'PPM' },
     icns:     { label: 'Apple 图标',          grad: ['#0e7490', '#67e8f9'], mark: 'ICNS' },
@@ -88,6 +97,7 @@
     iwork:    { label: 'iWork 文档',          grad: ['#1e40af', '#93c5fd'], mark: 'iWork' },
     disk:     { label: '磁盘映像',            grad: ['#334155', '#64748b'], mark: 'IMG' },
     design:   { label: '设计文件',            grad: ['#9d174d', '#f472b6'], mark: 'AI' },
+    model:    { label: '3D 模型',             grad: ['#4338ca', '#818cf8'], mark: '3D' },
     cad:      { label: 'CAD 图纸',            grad: ['#b45309', '#fbbf24'], mark: 'CAD' },
     geodata:  { label: '地理信息数据',        grad: ['#0f766e', '#34d399'], mark: 'GIS' },
     pointcloud: { label: '点云 / 坐标点',     grad: ['#4c1d95', '#a78bfa'], mark: 'XYZ' },
@@ -178,6 +188,11 @@
       prj: 'text/plain', wkt: 'text/plain', las: 'application/vnd.las', laz: 'application/vnd.laszip',
       dat: 'text/plain', xyz: 'text/plain', pts: 'text/plain',
       tga: 'image/x-tga', ppm: 'image/x-portable-pixmap', pgm: 'image/x-portable-graymap', pbm: 'image/x-portable-bitmap',
+      qoi: 'image/qoi', hdr: 'image/vnd.radiance', pic: 'image/vnd.radiance',
+      mobi: 'application/x-mobipocket-ebook', azw: 'application/x-mobipocket-ebook', azw3: 'application/x-mobipocket-ebook', prc: 'application/x-mobipocket-ebook',
+      cbz: 'application/vnd.comicbook+zip', cbr: 'application/vnd.comicbook-rar', cb7: 'application/x-cb7', cbt: 'application/x-cbt',
+      sketch: 'application/x-sketch', fig: 'application/figma', xd: 'application/vnd.adobe.xd', ai: 'application/postscript', eps: 'application/postscript',
+      obj: 'model/obj', stl: 'model/stl', ply: 'model/ply', '3mf': 'model/3mf', gltf: 'model/gltf+json', glb: 'model/gltf-binary',
       eml: 'message/rfc822', mht: 'multipart/related', mhtml: 'multipart/related',
       wps: 'application/vnd.ms-works', et: 'application/vnd.ms-excel', dps: 'application/vnd.ms-powerpoint',
       pages: 'application/vnd.apple.pages', numbers: 'application/vnd.apple.numbers', key: 'application/vnd.apple.keynote',

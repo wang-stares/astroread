@@ -71,8 +71,39 @@
     ['点云坐标.xyz', 1200],
     ['扫描点云.pts', 1200],
     ['点云样例.las', 1900],
-    ['压缩点云.laz', 1000]
+    ['压缩点云.laz', 1000],
+    ['漫画示例.cbz', 1600],
+    ['漫画示例.cb7', 1800],
+    ['山居秋暝.mobi', 1600],
+    ['星海漫游.azw3', 1200],
+    ['设计稿示例.sketch', 1600],
+    ['产品界面.fig', 1400],
+    ['移动端原型.xd', 1600],
+    ['矢量插画.ai', 2600],
+    ['山峦插画.eps', 1600],
+    ['星云渐变.qoi', 1200],
+    ['落日山峦.hdr', 1500],
+    ['地标模型.obj', 1700],
+    ['机械零件.stl', 1900],
+    ['地形网格.ply', 1900],
+    ['徽章模型.3mf', 1800],
+    ['宝石模型.gltf', 1800],
+    ['星环卫星.glb', 1800]
   ];
+
+  function imgStats(sel) {
+    const c = document.querySelector(sel);
+    if (!c) return null;
+    let ink = -1;
+    try {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      ink = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] > 10 && (d[i] < 242 || d[i + 1] < 242 || d[i + 2] < 242)) ink++;
+      }
+    } catch (e) { ink = String(e); }
+    return { w: c.width, h: c.height, ink: ink };
+  }
 
   async function inspect(name, idx) {
     const body = $('#pvBody');
@@ -374,6 +405,172 @@
       text: ((document.querySelector('#pvBody') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 80)
     }));
 
+    // 3e. 扩展格式：漫画 / Kindle / 设计稿 / QOI / HDR / 3D 模型
+    await OmniUI.openFileInFolder(dir + '/漫画示例.cbz');
+    await wait(1300);
+    {
+      const im = document.querySelector('#pvBody .comic-page');
+      const firstOk = !!(im && !im.hidden && im.naturalWidth > 0);
+      const nb = document.querySelector('#pvBody [data-comic="next"]');
+      if (nb) nb.click();
+      await wait(900);
+      const pageAfter = (document.querySelector('#pvBody .comic-page-input') || {}).value;
+      const tb = document.querySelector('#pvBody .comic-hud.tr [data-comic="thumbs"]');
+      if (tb) tb.click();
+      await wait(700);
+      log('COMIC_CBZ_CHECK ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .comic-shell'),
+        firstOk: firstOk, pageAfter: pageAfter,
+        thumbs: document.querySelectorAll('#pvBody .comic-thumb').length,
+        drawer: !!(document.querySelector('#pvBody .comic-thumbs') || {}).classList && document.querySelector('#pvBody .comic-thumbs').classList.contains('open'),
+        img: document.querySelector('#pvBody .comic-page') ? { w: document.querySelector('#pvBody .comic-page').naturalWidth, h: document.querySelector('#pvBody .comic-page').naturalHeight } : null,
+        extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+      }));
+      await shot('x40-comic-cbz');
+    }
+    await OmniUI.openFileInFolder(dir + '/漫画示例.cb7');
+    await wait(1600);
+    {
+      const im = document.querySelector('#pvBody .comic-page');
+      log('COMIC_CB7_CHECK ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .comic-shell'),
+        img: im ? { hidden: im.hidden, w: im.naturalWidth, h: im.naturalHeight } : null,
+        total: (document.querySelector('#pvBody .comic-pagetotal') || {}).textContent || '',
+        extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+      }));
+      await shot('x41-comic-cb7');
+    }
+    await OmniUI.openFileInFolder(dir + '/山居秋暝.mobi');
+    await wait(1700);
+    {
+      const ci = document.querySelector('#pvBody .mobi-cover img');
+      const bi = document.querySelector('#pvBody .mobi-body img');
+      log('MOBI_CHECK ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .mobi-shell'),
+        title: (document.querySelector('#pvBody .mobi-title') || {}).textContent || '',
+        author: (document.querySelector('#pvBody .mobi-author') || {}).textContent || '',
+        cover: ci ? { w: ci.naturalWidth, h: ci.naturalHeight } : null,
+        bodyImg: bi ? { w: bi.naturalWidth, h: bi.naturalHeight, src: (bi.getAttribute('src') || '').slice(0, 5) } : null,
+        bodyChars: ((document.querySelector('#pvBody .mobi-body') || {}).innerText || '').length,
+        breakHr: document.querySelectorAll('#pvBody .mobi-break').length,
+        paragraphs: document.querySelectorAll('#pvBody .mobi-body p').length,
+        extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+      }));
+      await shot('x42-mobi');
+    }
+    await OmniUI.openFileInFolder(dir + '/星海漫游.azw3');
+    await wait(1200);
+    log('AZW3_CHECK ' + JSON.stringify({
+      notice: !!document.querySelector('#pvBody .mobi-notice'),
+      cover: (function () { const c = document.querySelector('#pvBody .mobi-cover img'); return c ? { w: c.naturalWidth, h: c.naturalHeight } : null; })(),
+      text: ((document.querySelector('#pvBody .mobi-notice') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 100)
+    }));
+    await shot('x43-azw3');
+
+    await OmniUI.openFileInFolder(dir + '/设计稿示例.sketch');
+    await wait(1500);
+    {
+      const pv = document.querySelector('#pvBody .design-canvas img');
+      log('SKETCH_CHECK ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .design-shell'),
+        preview: pv ? { w: pv.naturalWidth, h: pv.naturalHeight } : null,
+        boards: document.querySelectorAll('#pvBody .design-list-row').length,
+        texts: document.querySelectorAll('#pvBody .design-textitem').length,
+        sideText: ((document.querySelector('#pvBody .design-side') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 160)
+      }));
+      await shot('x44-sketch');
+    }
+    await OmniUI.openFileInFolder(dir + '/产品界面.fig');
+    await wait(1300);
+    {
+      const pv = document.querySelector('#pvBody .design-canvas img');
+      log('FIG_CHECK ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .design-shell'),
+        preview: pv ? { w: pv.naturalWidth, h: pv.naturalHeight } : null,
+        sideText: ((document.querySelector('#pvBody .design-side') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 130)
+      }));
+      await shot('x45-fig');
+    }
+    await OmniUI.openFileInFolder(dir + '/移动端原型.xd');
+    await wait(1500);
+    {
+      const pv = document.querySelector('#pvBody .design-canvas img');
+      log('XD_CHECK ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .design-shell'),
+        preview: pv ? { w: pv.naturalWidth, h: pv.naturalHeight } : null,
+        boards: document.querySelectorAll('#pvBody .design-list-row').length,
+        texts: document.querySelectorAll('#pvBody .design-textitem').length,
+        sideText: ((document.querySelector('#pvBody .design-side') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 150)
+      }));
+      await shot('x46-xd');
+    }
+    await OmniUI.openFileInFolder(dir + '/矢量插画.ai');
+    await wait(2400);
+    {
+      log('AI_CHECK ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .design-shell'),
+        canvas: imgStats('#pvBody .design-canvas canvas'),
+        sideText: ((document.querySelector('#pvBody .design-side') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 150)
+      }));
+      await shot('x47-ai');
+    }
+    await OmniUI.openFileInFolder(dir + '/山峦插画.eps');
+    await wait(1500);
+    {
+      log('EPS_CHECK ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .design-shell'),
+        canvas: imgStats('#pvBody .design-canvas canvas'),
+        sideText: ((document.querySelector('#pvBody .design-side') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 150)
+      }));
+      await shot('x48-eps');
+    }
+    await OmniUI.openFileInFolder(dir + '/星云渐变.qoi');
+    await wait(1100);
+    log('QOI_CHECK ' + JSON.stringify({
+      shell: !!document.querySelector('#pvBody .img-stage'),
+      canvas: imgStats('#pvBody .img-canvas canvas'),
+      chip: ((document.querySelector('#pvBody .img-top-left') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await shot('x49-qoi');
+    await OmniUI.openFileInFolder(dir + '/落日山峦.hdr');
+    await wait(1400);
+    log('HDR_CHECK ' + JSON.stringify({
+      shell: !!document.querySelector('#pvBody .img-stage'),
+      canvas: imgStats('#pvBody .img-canvas canvas'),
+      chips: ((document.querySelector('#pvBody .img-top-left') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+      extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+    }));
+    await shot('x50-hdr');
+
+    async function modelCheck(name, shotName) {
+      await OmniUI.openFileInFolder(dir + '/' + name);
+      await wait(1600);
+      const c = document.querySelector('#pvBody .model-canvas');
+      log('MODEL_CHECK ' + name + ' ' + JSON.stringify({
+        shell: !!document.querySelector('#pvBody .model-shell'),
+        canvas: imgStats('#pvBody .model-canvas'),
+        chips: ((document.querySelector('#pvBody .model-hud.tl') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+        hint: ((document.querySelector('#pvBody .model-hint') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+        extra: (document.querySelector('#pvExtra') || {}).textContent || ''
+      }));
+      await shot(shotName);
+      return c;
+    }
+    const mcObj = await modelCheck('地标模型.obj', 'x51-model-obj');
+    if (mcObj) {
+      const wire = document.querySelector('#pvBody [data-m="wire"]');
+      if (wire) { wire.click(); await wait(500); log('MODEL_WIRE ' + JSON.stringify({ active: wire.classList.contains('active'), canvas: imgStats('#pvBody .model-canvas') })); }
+      await shot('x51b-model-obj-wire');
+      const spin = document.querySelector('#pvBody [data-m="spin"]');
+      if (spin) { spin.click(); await wait(550); const on = spin.classList.contains('active'); spin.click(); await wait(200); log('MODEL_SPIN ' + JSON.stringify({ spun: on, stopped: !spin.classList.contains('active') })); }
+    }
+    await modelCheck('机械零件.stl', 'x52-model-stl');
+    await modelCheck('地形网格.ply', 'x53-model-ply');
+    await modelCheck('徽章模型.3mf', 'x54-model-3mf');
+    await modelCheck('宝石模型.gltf', 'x55-model-gltf');
+    await modelCheck('星环卫星.glb', 'x56-model-glb');
+
     // 4. 全屏灯箱
     const st = OmniUI.state;
     const pe = (st.filtered || []).find(function (e) { return e.name === 'photo.jpg'; });
@@ -537,9 +734,9 @@
     await shot('u10-settings-update');
     // 模拟长更新公告，验证弹窗撑到上限后内容区可滚动、更新页红点可见
     const restoreUpdate = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.1', latestVersion: '0.9.2', hasUpdate: true, status: 'available',
-      title: '星阅 AstroRead v0.9.2（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
-      notes: '## 更新公告\n\n### 开机自启动（v0.9.2）\n\n- 设置 → 系统与托盘新增「开机自动启动」，默认开启；登录 Windows 后自动打开星阅。\n- 关闭后不随系统启动；如果启动项被 Windows 任务管理器关闭，设置页会明确提示。\n- 云母材质与统一编辑工作台等能力保持不变。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.9.2。\n- 更新完成后应用会自动重新打开星阅。\n',
+      currentVersion: '0.8.1', latestVersion: '0.9.3', hasUpdate: true, status: 'available',
+      title: '星阅 AstroRead v0.9.3（预览版）', publishedAt: '2027-01-01T16:00:00.000Z',
+      notes: '## 更新公告\n\n### 新增格式（v0.9.3）\n\n- 设置 → 系统与托盘新增「开机自动启动」，默认开启；登录 Windows 后自动打开星阅。\n- 关闭后不随系统启动；如果启动项被 Windows 任务管理器关闭，设置页会明确提示。\n- 云母材质与统一编辑工作台等能力保持不变。\n\n### 说明\n\n- 这是一段用于界面验证的模拟更新公告，目的只是让公告区域足够长，检查内容区滚动与按钮布局是否正常。\n- 当前版本 v0.8.1，新版 v0.9.3。\n- 更新完成后应用会自动重新打开星阅。\n',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }, platform: 'win32', canInstall: false
     });
     await wait(650);
@@ -561,7 +758,7 @@
     await wait(300);
     // 模拟安装助手未启动的错误态：保留已下载状态并显示「运行安装程序」兜底
     const restoreInstallError = window.OmniUI.previewUpdate({
-      currentVersion: '0.8.1', latestVersion: '0.9.2', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
+      currentVersion: '0.8.1', latestVersion: '0.9.3', hasUpdate: true, status: 'downloaded', canInstall: true, platform: 'win32',
       error: '后台安装任务没有启动，已取消本次安装；请重试或点击「运行安装程序」。',
       settings: { autoCheck: true, autoDownload: true, autoInstall: true }
     });
