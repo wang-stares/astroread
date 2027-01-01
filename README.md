@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.1 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.2 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.1 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.2 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.1) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.2) 下载：
 
-- **`AstroRead-0.10.1-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.1-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.1-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.2-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.2-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.2-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -95,6 +95,12 @@
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
 ## 功能一览
+
+- **进一步启动提速与首开修复（v0.10.2 新增）**：
+  - **业务模块也按需加载**：编辑工作台（表格 / 文稿 / 演示 / PDF 整理 / 图片编辑）、设计稿与漫画解析、CAD 与地理测绘、金融 / 医疗 / 科研 / 制造 / 电子 / 网络 / 供应链等行业模块，全部改为打开对应文件时才加载；首屏外部脚本进一步从 19 个 / 约 1.0MB 降到 9 个 / 约 0.47MB（较 v0.10.0 的 50 个 / 6.4MB 缩小约 13 倍）
+  - **按具体行业只加载所需子模块**：如打开 pcap 只加载行业核心 + 网络模块，打开 NIfTI 只加载行业核心 + 医学科研模块，不再一次性解析全部行业解析器
+  - **修复首次单独打开 `.nii.gz` 可能提示缺少解压组件的问题**：NIfTI 现在与 DICOM 一样会按需加载 pako，正常模式冷启动直接打开 `.nii.gz` 已验证可解压并渲染轴位切片
+  - **实测（Linux xvfb，同机探针）**：首屏外部脚本 9 个 / 约 0.48MB，DOMContentLoaded 约 225ms，首次内容绘制约 240ms；启动后 `AstroEdit / AstroFormats / GeoPreview / AstroIndustry` 均未加载，首次打开对应格式时按需加载
 
 - **启动速度优化（v0.10.1 新增）**：
   - **解析库按需加载**：首屏不再同步解析 50 个脚本、约 6.4MB 代码；只常驻轻量的 Markdown / 净化 / JSZip 基础库，PDF、xlsx、PPTX、HEIC、PSD、TIFF、Word、代码高亮等大库改为打开对应格式时再加载，加载时显示「正在解析…」并不阻塞界面

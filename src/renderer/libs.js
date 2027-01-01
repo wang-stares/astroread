@@ -32,7 +32,19 @@
     heic2any: { files: ['../../node_modules/heic2any/dist/heic2any.min.js'] },
     utif: { files: ['../../node_modules/utif/UTIF.js'] },
     agpsd: { files: ['../../node_modules/ag-psd/dist/bundle.js'] },
-    pako: { files: ['../../node_modules/pako/dist/pako.min.js'] }
+    pako: { files: ['../../node_modules/pako/dist/pako.min.js'] },
+
+    /* 应用自身的业务模块也改为按需加载：首屏只留预览调度（preview.js）与界面框架（app.js） */
+    editor: { files: ['editor.js'] },
+    formats: { files: ['formats.js'] },
+    geo: { files: ['geo.js'] },
+    'industry-core': { files: ['industry.js'] },
+    'industry-data': { files: ['industry-data.js'], deps: ['industry-core'] },
+    'industry-med': { files: ['industry-med.js'], deps: ['industry-core'] },
+    'industry-mol': { files: ['industry-mol.js'], deps: ['industry-core'] },
+    'industry-gcode': { files: ['industry-gcode.js'], deps: ['industry-core'] },
+    'industry-net': { files: ['industry-net.js'], deps: ['industry-core'] },
+    'industry-pcb': { files: ['industry-pcb.js'], deps: ['industry-core'] }
   };
 
   var loaded = {};
@@ -54,14 +66,18 @@
     if (pending[name]) return pending[name];
     var g = GROUPS[name];
     if (!g) return Promise.resolve();
-    var p;
-    if (g.core) {
-      p = inject(g.core).then(function () {
-        return Promise.all(g.files.map(inject));
-      });
-    } else {
-      p = Promise.all(g.files.map(inject));
-    }
+    var deps = g.deps ? Promise.all(g.deps.map(load)) : Promise.resolve();
+    var p = deps.then(function () {
+      if (g.core) {
+        return inject(g.core).then(function () {
+          return Promise.all(g.files.map(inject));
+        });
+      }
+      // 按书写顺序依次注入，保证同一模块组内的脚本执行顺序（如行业核心 → 子模块）
+      return g.files.reduce(function (chain, src) {
+        return chain.then(function () { return inject(src); });
+      }, Promise.resolve());
+    });
     p = p.then(function () {
       loaded[name] = true;
       delete pending[name];
@@ -117,12 +133,47 @@
         add('agpsd');
         break;
       case 'dicom':
+      case 'nifti':
         add('pako');
         break;
       default:
         if (e === 'heic' || e === 'heif') add('heic2any');
         else if (e === 'tif' || e === 'tiff') add('utif');
         else if (e === 'psd') add('agpsd');
+        break;
+    }
+    /* 应用业务模块：打开对应类型时才加载，减少启动解析量 */
+    switch (kind) {
+      case 'docx': case 'rtf': case 'odt': case 'odp':
+      case 'xlsx': case 'xls': case 'ods': case 'csv':
+      case 'pdf': case 'image':
+        add('editor');
+        break;
+      case 'mobi': case 'comic': case 'qoi': case 'hdr': case 'model': case 'design':
+        add('formats');
+        break;
+      case 'cad': case 'geodata': case 'pointcloud': case 'survey':
+        add('geo');
+        break;
+      case 'finance': case 'hl7': case 'edi':
+        add('industry-data');
+        break;
+      case 'dicom': case 'nifti': case 'fits':
+        add('industry-med');
+        break;
+      case 'molecule':
+        add('industry-mol');
+        break;
+      case 'gcode':
+        add('industry-gcode');
+        break;
+      case 'pcap': case 'step':
+        add('industry-net');
+        break;
+      case 'pcb':
+        add('industry-pcb');
+        break;
+      default:
         break;
     }
     return out;

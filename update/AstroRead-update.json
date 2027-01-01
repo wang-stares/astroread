@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "version": "0.10.1",
-  "tag": "v0.10.1",
-  "title": "星阅 AstroRead v0.10.1（预览版）",
-  "publishedAt": "2027-01-01T07:41:23Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.1",
-  "notes": "星阅 AstroRead v0.10.1 预览版 — 启动速度优化：首屏脚本从 50 个 / 6.4MB 缩减到 19 个 / 约 1.0MB。\n\n## 启动提速\n\n### 解析库按需加载\n- 首屏不再同步解析 50 个脚本、约 6.4MB 的第三方代码；只常驻体积很小的基础库（Markdown 渲染、HTML 净化、JSZip）。\n- 体量较大的解析库全部改为打开对应格式时再加载：\n  - PDF：PDF.js + PDF-lib（约 0.8MB）\n  - 表格：SheetJS xlsx（约 0.86MB）\n  - 演示文稿：pptx-preview（约 1.3MB）\n  - Word：docx-preview（约 73KB）\n  - 图片：heic2any（约 1.3MB）、UTIF TIFF（约 57KB）、ag-psd（约 0.7MB）\n  - 代码高亮：highlight.js 主程序 + 21 个语言包（约 1.2MB）\n  - DICOM：pako（约 46KB）\n- 加载期间预览区显示「正在解析…」，不会卡住界面；同一类库只加载一次，后续打开同格式直接复用。\n\n### 正式启动不再加载测试脚本\n- 约 100KB 的自动化测试脚本（test.js）只在 `?test=1` 测试模式注入，正式启动完全不解析、不执行。\n\n### 主进程启动减负\n- 文本编码检测（iconv-lite / jschardet）、文件类型识别（file-type）、`.doc` 解析（word-extractor）改为首次使用时才 `require`，不再在进程启动阶段同步加载。\n- Windows 窗口透明效果改为异步查询并缓存，不再在创建窗口前同步调用 `reg query` 阻塞主线程；窗口显示 / 聚焦时也不再同步查询注册表。\n- 主窗口图标改用小体积 `icon.ico`（约 121KB，原 1.14MB PNG）。\n- 系统托盘图标延迟到窗口首帧显示后创建，不挡首屏。\n- 启动时清理压缩包缓存改为异步执行。\n- 渲染进程初始化并行刷新材质与开机启动项状态。\n\n### 实测对比（Linux xvfb，同一台测试机）\n| 指标 | v0.10.0 | v0.10.1 |\n| --- | --- | --- |\n| 首屏外部脚本 | 50 个 / 约 6.4MB | 19 个 / 约 1.0MB（+1 段内联条件加载） |\n| DOMContentLoaded | 约 682ms | 约 252ms |\n| 首次内容绘制 FCP | 约 472ms | 约 280ms |\n| 启动后已加载的大解析库 | PDF / xlsx / PPTX / HEIC / PSD / Word / 高亮等全部载入 | 全部未加载，打开对应格式时才加载 |\n\n> 实测为 Linux xvfb 环境下的冷启动探针数据，Windows 实机绝对数值会不同；主进程懒加载与异步注册表查询在 Windows 上额外减少了启动阻塞。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb）：99 项 `RESULT` 全部通过，`INDUSTRY_FAILS []`、`EDIT_FAILED []`、`LAYOUT_FAILED []`、`FAILED_LIST []`。\n- 更新器集成测试 `node scripts/test-updater.js`：19 / 19 通过。\n- 正常模式启动探针确认：首屏只加载基础库，`pdfjsLib / XLSX / pptxPreview / heic2any / agPsd / PDFLib / docx / hljs / UTIF / pako` 启动时均未加载，`OmniTest` 未注入；打开对应格式时按需加载并全部通过回归。\n- 说明：自动化验收环境为 Linux（xvfb），未在真实 Windows 上操作界面；安装包与绿色版已确认包含新增的 `libs.js` 与全部按需加载库。\n\n## 下载与校验\n- `AstroRead-0.10.1-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111362022 字节，106.2 MB）\n  SHA-256：`d8519dfa8729a6db8b5052da0c4ce35d49c5a4bc468a693e325f738bea5e2fd5`\n- `AstroRead-0.10.1-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159495122 字节，152.1 MB）\n  SHA-256：`93fa79d78827adde442c2347d5e3c4a6117588e775eeafe61b0366d12846f30d`\n- `AstroRead-0.10.1-User-Guide.txt`：格式支持、启动优化说明、已知边界与升级说明。（26233 字节）\n  SHA-256：`a7534684c7679912b7ac91609d55ca3cf14e3fb840b938b332b4bfe9d474d8ff`\n- `AstroRead-update.json`：应用内自动更新清单。\n\n## 升级提示\n- v0.9.4 起应用内更新使用无终端助手并显示标准 Windows 安装向导；如仍在使用 v0.9.2 / v0.9.3，请先手动安装一次新版安装程序。\n- 绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
+  "version": "0.10.2",
+  "tag": "v0.10.2",
+  "title": "星阅 AstroRead v0.10.2（预览版）",
+  "publishedAt": "2027-01-01T07:59:40Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.2",
+  "notes": "星阅 AstroRead v0.10.2 预览版 — 继续深度启动提速：业务模块也改为按需加载，并修复首次单独打开 `.nii.gz` 的解压依赖问题。\n\n## 启动再提速\n\n### 业务模块全部按需加载\n- 首屏只保留轻量基础库（Markdown / 净化 / 转义 / JSZip）、按需加载器、文件类型表、预览调度与界面框架。\n- 以下业务模块改为打开对应类型文件时才加载：\n  - 编辑工作台（表格 / 文稿 / 演示 / PDF 页面整理 / 图片编辑 / Markdown 等编辑能力）：约 97KB\n  - 漫画 / Kindle / 设计稿 / HDR / 3D 模型解析：约 102KB\n  - CAD / 地理测绘 / 点云 / 测绘坐标：约 111KB\n  - 行业专业格式：按具体领域只加载所需子模块（行业核心 + 对应领域），不再一次性解析约 270KB 的全部行业代码\n    - 金融 / HL7 / EDI → 行业核心 + 数据模块\n    - DICOM / NIfTI / FITS → 行业核心 + 医学科研模块\n    - 分子 / G-code / PCB / pcap·STEP → 各自对应模块\n- 首屏外部脚本：**19 个 / 约 1.0MB → 9 个 / 约 0.48MB**；相比 v0.10.0 的 **50 个 / 约 6.4MB**，脚本数量减少约 82%，体积缩小约 13 倍。\n\n### 修复\n- 修复首次单独打开 `.nii.gz` 时可能提示「缺少 gzip 解压组件」的问题：NIfTI 现在和 DICOM 一样会按需加载 `pako`；已用正常模式冷启动直接打开 `脑部核磁.nii.gz` 实测，可正常解压并渲染 64×64×24 轴位切片与窗宽窗位。\n\n### 实测对比（Linux xvfb，同机探针）\n| 指标 | v0.10.0 | v0.10.1 | v0.10.2 |\n| --- | --- | --- | --- |\n| 首屏外部脚本 | 50 个 / 约 6.4MB | 19 个 / 约 1.0MB | 9 个 / 约 0.48MB |\n| DOMContentLoaded | 约 682ms | 约 252ms | 约 225ms |\n| 首次内容绘制 FCP | 约 472ms | 约 280ms | 约 240ms |\n| 启动后业务模块 | 全部同步加载 | 全部同步加载 | `AstroEdit / AstroFormats / GeoPreview / AstroIndustry` 均未加载 |\n\n> 实测为 Linux xvfb 环境下的正常模式启动探针，Windows 实机绝对数值会不同。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb）：99 项 `RESULT` 全部通过，`INDUSTRY_FAILS []`、`EDIT_FAILED []`、`LAYOUT_FAILED []`、`FAILED_LIST []`。\n- 更新器集成测试 `node scripts/test-updater.js`：19 / 19 通过。\n- 启动探针确认：首屏只加载 9 个外部脚本（含 5 个基础库、libs.js、kinds.js、preview.js、app.js）；启动时所有大解析库与业务模块均未加载；首次打开对应格式时按需加载并全部通过回归。\n- 冷启动直接打开 `.nii.gz` 实测通过（pako 按需加载，正常出图）。\n- 说明：自动化验收环境为 Linux（xvfb），未在真实 Windows 上操作界面；安装包与绿色版已确认包含新增的 `libs.js` 与全部按需加载模块。\n\n## 下载与校验\n- `AstroRead-0.10.2-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111364641 字节，106.2 MB）\n  SHA-256：`1de2b12d4ea75418cf69a630e719b361350353f6de65d8763f85517c6f04598b`\n- `AstroRead-0.10.2-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159494643 字节，152.1 MB）\n  SHA-256：`ecc14e64b5db00d0909b2aa6e56e41076082555a1f344f6b9f233719f21676ee`\n- `AstroRead-0.10.2-User-Guide.txt`：格式支持、启动优化说明、已知边界与升级说明。（26314 字节）\n  SHA-256：`0016e06c3f73fd499b6b5a200c9a4a4a247bffa758c058c002a748163833f8bd`\n- `AstroRead-update.json`：应用内自动更新清单。\n\n## 升级提示\n- v0.9.4 起应用内更新使用无终端助手并显示标准 Windows 安装向导；如仍在使用 v0.9.2 / v0.9.3，请先手动安装一次新版安装程序。\n- 绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
   "mirrors": [
     "https://gh-proxy.org/",
     "https://gh-proxy.com/",
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.10.1-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.1/AstroRead-0.10.1-Windows-x64-Setup.exe",
-    "size": 111362022,
-    "sha256": "d8519dfa8729a6db8b5052da0c4ce35d49c5a4bc468a693e325f738bea5e2fd5"
+    "name": "AstroRead-0.10.2-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.2/AstroRead-0.10.2-Windows-x64-Setup.exe",
+    "size": 111364641,
+    "sha256": "1de2b12d4ea75418cf69a630e719b361350353f6de65d8763f85517c6f04598b"
   }
 }
