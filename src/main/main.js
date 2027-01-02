@@ -9,6 +9,7 @@ const { spawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const Kinds = require('../shared/kinds.js');
 const LivePhoto = require('../shared/livephoto.js');
+const FileOps = require('./fileops.js');
 const { createUpdater } = require('./updater.js');
 
 /* 文本编码 / 文件类型 / .doc 解析这几个依赖在启动阶段用不到，改为首次使用时才 require，
@@ -1424,6 +1425,10 @@ function registerIpc() {
   ipcMain.handle('fs:writeNewBuffer', async (e, p, data) => writeNewBinaryFile(p, data));
   ipcMain.handle('fs:extractDoc', async (e, p) => extractDoc(p));
   ipcMain.handle('fs:uniqueSibling', async (e, p, ext, suffix) => uniqueSiblingPath(p, ext, suffix));
+  ipcMain.handle('fs:rename', async (e, p, newName) => FileOps.renameEntry(p, newName));
+  ipcMain.handle('fs:move', async (e, p, destDir) => FileOps.moveEntry(p, destDir));
+  ipcMain.handle('fs:trash', async (e, p) => FileOps.trashEntry(p, shell));
+  ipcMain.handle('fs:delete', async (e, p) => FileOps.deleteEntry(p));
   ipcMain.handle('archive:list', async (e, p) => listArchive7z(p));
   ipcMain.handle('archive:extract', async (e, archivePath, entryName) => extractArchiveEntry(archivePath, entryName));
   ipcMain.handle('fs:resolveUrl', async (e, base, rel) => resolveUrl(base, rel));
@@ -1443,6 +1448,25 @@ function registerIpc() {
   ipcMain.handle('dialog:openFolder', async () => {
     const r = await dialog.showOpenDialog(win, { title: '选择文件夹', properties: ['openDirectory'] });
     return r.canceled ? null : r.filePaths[0];
+  });
+  ipcMain.handle('dialog:pickMoveFolder', async (e, p) => {
+    try {
+      let base = '';
+      let defaultPath;
+      if (typeof p === 'string' && p) {
+        const abs = path.resolve(p);
+        base = path.basename(abs);
+        defaultPath = path.dirname(abs);
+      }
+      const opts = {
+        title: base ? '移动「' + base + '」到…' : '选择目标文件夹',
+        buttonLabel: '移动到此处',
+        properties: ['openDirectory', 'createDirectory']
+      };
+      if (defaultPath) opts.defaultPath = defaultPath;
+      const r = (win && !win.isDestroyed()) ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+      return r.canceled ? null : ((r.filePaths && r.filePaths[0]) || null);
+    } catch (err) { return null; }
   });
 
   ipcMain.handle('store:get', () => store);

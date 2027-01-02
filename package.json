@@ -1,7 +1,7 @@
 {
   "name": "astroread",
   "productName": "星阅",
-  "version": "0.10.13",
+  "version": "0.10.14",
   "description": "星阅 AstroRead — 万物皆可阅的万能文件阅读器",
   "main": "src/main/main.js",
   "author": {

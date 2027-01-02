@@ -2254,6 +2254,237 @@
       results.push({ name: '三栏布局专项', ok: layoutFails.length === 0 });
     }
 
+    // 8.9 文件操作专项：重命名 / 移动到 / 删除（独立夹具 test-files/_fileops）
+    try {
+      const fx = dir + '/_fileops';
+      let fxStat = null;
+      try { fxStat = await omni.stat(fx); } catch (e) {}
+      if (!fxStat) {
+        log('FILEOPS_SKIP 缺少夹具 ' + fx + '（先运行 scripts/make-fileops-fixture.sh）');
+      } else {
+        const fof = [];
+        const fcheck = function (name, cond, detail) {
+          if (!cond) fof.push(name);
+          log('FILEOPS_CHECK ' + name + ' ' + (cond ? 'ok' : 'FAIL') + (detail ? ' | ' + detail : ''));
+        };
+        const fexists = async function (p) { try { await omni.stat(p); return true; } catch (e) { return false; } };
+        const waitFor = async function (fn, ms) {
+          const limit = Date.now() + (ms || 2500);
+          while (Date.now() < limit) {
+            try { if (await fn()) return true; } catch (e) {}
+            await wait(70);
+          }
+          return false;
+        };
+        const selectByPath = async function (p) {
+          const e = OmniUI.state.entries.find(function (x) { return x.path === p; });
+          if (!e) return null;
+          await OmniUI.selectEntry(e);
+          await wait(180);
+          return e;
+        };
+        const nodeByPath = function (p) {
+          return Array.from(document.querySelectorAll('#fileList [data-path]')).find(function (el) { return el.dataset.path === p; });
+        };
+        const pvText = function () {
+          const ta = document.querySelector('#pvBody textarea');
+          return ta ? ta.value : (document.querySelector('#pvBody').innerText || '');
+        };
+        const runDeleteFlow = async function (shotPrefix) {
+          let settled = null;
+          const p = OmniUI.requestDeleteSelected().then(function (r) { settled = r; return r; });
+          await waitFor(function () { return !document.querySelector('#fileOpModal').classList.contains('hidden'); }, 1500);
+          document.querySelector('#foOk').click();
+          let fallbackShot = false;
+          const deadline = Date.now() + 8000;
+          while (!settled && Date.now() < deadline) {
+            await wait(120);
+            const modal = document.querySelector('#fileOpModal');
+            const title = document.querySelector('#foTitle').textContent;
+            if (!modal.classList.contains('hidden') && /无法移到回收站/.test(title)) {
+              if (!fallbackShot) {
+                fallbackShot = true;
+                log('FILEOPS_PERM_FALLBACK ' + JSON.stringify({ title: title, msg: document.querySelector('#foMsg').textContent }));
+                await shot(shotPrefix + '-fallback');
+              }
+              document.querySelector('#foOk').click();
+              await wait(220);
+            }
+          }
+          return settled || { ok: false, error: 'delete-flow-timeout' };
+        };
+
+        await OmniUI.navigate(fx); await wait(480);
+        OmniUI.setView('list'); await wait(220);
+        OmniUI.resetPanelWidth('browser'); await wait(220);
+
+        // 1) 选中可管理文件：工具按钮可用，右键菜单与「文件操作」菜单完整
+        const fRename = fx + '/rename-me.txt';
+        const eRename = await selectByPath(fRename);
+        fcheck('selected-manageable', !!eRename && OmniUI.canManageSelected() === true && !document.querySelector('#btnFileOps').disabled);
+        const row = nodeByPath(fRename);
+        fcheck('row-exists', !!row);
+        row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 250, clientY: 410 }));
+        await wait(180);
+        const ctx = document.querySelector('#ctxMenu');
+        const ctxLabels = Array.from(ctx.querySelectorAll('.ctx-item span')).map(function (x) { return x.textContent; });
+        const ctxKbd = Array.from(ctx.querySelectorAll('.ctx-item kbd')).map(function (x) { return x.textContent; });
+        log('FILEOPS_CTX ' + JSON.stringify({ visible: !ctx.classList.contains('hidden'), labels: ctxLabels, kbd: ctxKbd }));
+        fcheck('context-menu-actions', !ctx.classList.contains('hidden') && ctxLabels.indexOf('重命名') >= 0 && ctxLabels.indexOf('移动到…') >= 0 && ctxLabels.indexOf('删除') >= 0 && ctxLabels.indexOf('复制文件路径') >= 0);
+        fcheck('context-menu-kbd', ctxKbd.join(',') === 'F2,Delete');
+        await shot('fo01-context-menu');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(140);
+        fcheck('context-menu-escape', ctx.classList.contains('hidden'));
+
+        document.querySelector('#btnFileOps').click(); await wait(180);
+        const fom = document.querySelector('#fileOpsMenu');
+        const fomRect = fom.getBoundingClientRect();
+        const fops = Array.from(fom.querySelectorAll('.pop-item span')).map(function (x) { return x.textContent; });
+        log('FILEOPS_MENU ' + JSON.stringify({ hidden: fom.classList.contains('hidden'), left: Math.round(fomRect.left), right: Math.round(fomRect.right), top: Math.round(fomRect.top), bottom: Math.round(fomRect.bottom), vw: window.innerWidth, vh: window.innerHeight, items: fops }));
+        fcheck('fileops-menu-visible', !fom.classList.contains('hidden') && fomRect.left >= 7 && fomRect.right <= window.innerWidth - 7 && fomRect.top >= 7 && fomRect.bottom <= window.innerHeight - 7);
+        fcheck('fileops-menu-items', fops.join('|') === '重命名|移动到…|复制文件路径|删除');
+        fcheck('fileops-menu-expanded', document.querySelector('#btnFileOps').getAttribute('aria-expanded') === 'true');
+        await shot('fo01b-fileops-menu');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(150);
+        fcheck('fileops-menu-escape', fom.classList.contains('hidden') && document.querySelector('#btnFileOps').getAttribute('aria-expanded') === 'false');
+
+        // 2) 重命名：F2 打开、默认只选中主文件名、非法字符与同名冲突在弹窗内联提示、成功刷新并保留预览/最近记录
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true })); await wait(240);
+        const rm = document.querySelector('#renameModal');
+        const ri = document.querySelector('#renameInput');
+        fcheck('rename-f2-open', !rm.classList.contains('hidden') && ri.value === 'rename-me.txt');
+        fcheck('rename-preselect-basename', ri.selectionStart === 0 && ri.selectionEnd === 'rename-me'.length, JSON.stringify({ s: ri.selectionStart, e: ri.selectionEnd }));
+        await shot('fo02-rename-dialog');
+        ri.value = 'bad/name.txt';
+        document.querySelector('#renameOk').click(); await wait(200);
+        const re1 = document.querySelector('#renameError');
+        fcheck('rename-invalid-inline', !re1.classList.contains('hidden') && re1.textContent.length > 0 && !rm.classList.contains('hidden') && await fexists(fRename), JSON.stringify(re1.textContent));
+        ri.value = 'keep.txt';
+        document.querySelector('#renameOk').click();
+        await waitFor(function () { return !document.querySelector('#renameError').classList.contains('hidden') && /已存在/.test(document.querySelector('#renameError').textContent); }, 2000);
+        const re2 = document.querySelector('#renameError');
+        fcheck('rename-conflict-inline', !rm.classList.contains('hidden') && /已存在/.test(re2.textContent) && await fexists(fRename) && (await omni.readText(fx + '/keep.txt')).text.trim() === 'KEEP', JSON.stringify(re2.textContent));
+        await shot('fo02b-rename-error');
+        const renamedName = '重命名后 文件.txt';
+        const renamedPath = fx + '/' + renamedName;
+        ri.value = renamedName;
+        document.querySelector('#renameOk').click();
+        const renameClosed = await waitFor(function () { return rm.classList.contains('hidden'); }, 3500);
+        await wait(260);
+        fcheck('rename-success-files', renameClosed && await fexists(renamedPath) && !(await fexists(fRename)));
+        fcheck('rename-success-content', (await omni.readText(renamedPath)).text.trim() === 'rename target');
+        const namesAfterRename = OmniUI.state.entries.map(function (x) { return x.name; });
+        fcheck('rename-success-list', namesAfterRename.indexOf(renamedName) >= 0 && namesAfterRename.indexOf('rename-me.txt') < 0);
+        fcheck('rename-keeps-preview', OmniUI.state.selectedPath === renamedPath && document.querySelector('#pvName').textContent === renamedName && /rename target/.test(pvText()), document.querySelector('#pvName').textContent);
+        const recRenamed = (await omni.getStore()).recentFiles || [];
+        fcheck('rename-recent-synced', !!recRenamed.find(function (x) { return x.path === renamedPath; }) && !recRenamed.find(function (x) { return x.path === fRename; }));
+        await shot('fo04-renamed');
+
+        // 3) 重命名文件夹 + 路径穿越拦截
+        const folderOld = fx + '/folder-to-rename';
+        const folderNew = fx + '/改名文件夹';
+        await selectByPath(folderOld);
+        const rfRes = await OmniUI.renameSelected('改名文件夹');
+        await wait(360);
+        fcheck('rename-folder-success', !!rfRes && rfRes.ok === true && await fexists(folderNew + '/inside.txt') && !(await fexists(folderOld)), JSON.stringify(rfRes));
+        fcheck('rename-folder-preview-name', OmniUI.state.selectedPath === folderNew && document.querySelector('#pvName').textContent === '改名文件夹', document.querySelector('#pvName').textContent);
+        await selectByPath(fx + '/keep.txt');
+        const badRes = await OmniUI.renameSelected('../逃逸.txt');
+        await wait(180);
+        fcheck('rename-traversal-blocked', !!badRes && badRes.ok === false && !(await fexists(fx + '/../逃逸.txt')) && await fexists(fx + '/keep.txt'), JSON.stringify(badRes));
+
+        // 4) 移动到 folder picker 后的核心流程：文件、文件夹成功；同名冲突与移入子目录被阻止
+        const destDir = fx + '/dest';
+        const moveSrc = fx + '/move-me.txt';
+        await selectByPath(moveSrc);
+        const mvRes = await OmniUI.moveSelectedTo(destDir);
+        await wait(380);
+        fcheck('move-file-success', !!mvRes && mvRes.ok === true && await fexists(destDir + '/move-me.txt') && !(await fexists(moveSrc)), JSON.stringify(mvRes));
+        fcheck('move-file-content', (await omni.readText(destDir + '/move-me.txt')).text.trim() === 'move target');
+        fcheck('move-clears-preview', OmniUI.state.selectedEntry === null && !document.querySelector('#pvEmpty').classList.contains('hidden'));
+        const namesAfterMove = OmniUI.state.entries.map(function (x) { return x.name; });
+        fcheck('move-list-refresh', namesAfterMove.indexOf('move-me.txt') < 0);
+        const recMoved = (await omni.getStore()).recentFiles || [];
+        fcheck('move-recent-synced', !!recMoved.find(function (x) { return x.path === destDir + '/move-me.txt'; }) && !recMoved.find(function (x) { return x.path === moveSrc; }));
+        await shot('fo05-moved');
+
+        const conflictSrc = fx + '/conflict.txt';
+        await selectByPath(conflictSrc);
+        const cRes = await OmniUI.moveSelectedTo(destDir);
+        await wait(360);
+        fcheck('move-collision-blocked', !!cRes && cRes.ok === false && cRes.code === 'exists' && await fexists(conflictSrc), JSON.stringify(cRes));
+        fcheck('move-collision-preserves-dest', (await omni.readText(destDir + '/conflict.txt')).text.trim() === 'DEST-CONFLICT');
+        fcheck('move-collision-restores-preview', OmniUI.state.selectedPath === conflictSrc && document.querySelector('#pvName').textContent === 'conflict.txt' && /conflict source/.test(pvText()));
+        fcheck('move-collision-toast', /同名|已存在/.test(document.querySelector('#toast').textContent), document.querySelector('#toast').textContent);
+        await shot('fo05b-move-conflict');
+
+        const parentSrc = fx + '/folder-to-move';
+        await selectByPath(parentSrc);
+        const selfRes = await OmniUI.moveSelectedTo(parentSrc + '/inner');
+        await wait(320);
+        fcheck('move-into-child-blocked', !!selfRes && selfRes.ok === false && selfRes.code === 'into-self' && await fexists(parentSrc + '/inner/child.txt') && await fexists(parentSrc + '/note.txt'), JSON.stringify(selfRes));
+        const dirMvRes = await OmniUI.moveSelectedTo(destDir);
+        await wait(420);
+        fcheck('move-folder-success', !!dirMvRes && dirMvRes.ok === true && await fexists(destDir + '/folder-to-move/inner/child.txt') && await fexists(destDir + '/folder-to-move/note.txt') && !(await fexists(parentSrc)), JSON.stringify(dirMvRes));
+
+        // 5) 删除：Delete 弹出确认；取消保留；确认后走回收站（不可用时二次确认永久删除）；文件夹整棵删除
+        const delFile = fx + '/delete-me.txt';
+        await selectByPath(delFile);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+        await waitFor(function () { return !document.querySelector('#fileOpModal').classList.contains('hidden'); }, 1500);
+        const delModal = document.querySelector('#fileOpModal');
+        const delTitle = document.querySelector('#foTitle').textContent;
+        const delMsg = document.querySelector('#foMsg').textContent;
+        log('FILEOPS_DELETE_MODAL ' + JSON.stringify({ title: delTitle, msg: delMsg }));
+        fcheck('delete-confirm-open', !delModal.classList.contains('hidden') && /删除文件/.test(delTitle) && /回收站/.test(delMsg));
+        await shot('fo03-delete-confirm');
+        document.querySelector('#foCancel').click(); await wait(300);
+        fcheck('delete-cancel-keeps', delModal.classList.contains('hidden') && await fexists(delFile) && /delete target/.test(pvText()) && OmniUI.state.selectedPath === delFile);
+
+        await selectByPath(delFile);
+        const delRes = await runDeleteFlow('fo03b-perm');
+        await wait(340);
+        log('FILEOPS_DELETE_RESULT ' + JSON.stringify(delRes));
+        fcheck('delete-file-success', !!delRes && delRes.ok === true && !(await fexists(delFile)), JSON.stringify(delRes));
+        fcheck('delete-file-list', OmniUI.state.entries.every(function (x) { return x.name !== 'delete-me.txt'; }));
+        fcheck('delete-file-clears-preview', OmniUI.state.selectedEntry === null && !document.querySelector('#pvEmpty').classList.contains('hidden'));
+        const recDel = (await omni.getStore()).recentFiles || [];
+        fcheck('delete-recent-removed', !recDel.find(function (x) { return x.path === delFile; }));
+        await shot('fo06-deleted');
+
+        const delDir = fx + '/delete-folder';
+        await selectByPath(delDir);
+        const dirDelP = OmniUI.requestDeleteSelected();
+        await waitFor(function () { return !document.querySelector('#fileOpModal').classList.contains('hidden'); }, 1500);
+        const dirDelMsg = document.querySelector('#foMsg').textContent;
+        fcheck('delete-folder-confirm-text', /文件夹/.test(dirDelMsg) && /其中所有内容|所有内容/.test(dirDelMsg), dirDelMsg);
+        document.querySelector('#foOk').click();
+        let dirSettled = null; const dirWrapped = dirDelP.then(function (r) { dirSettled = r; return r; });
+        let dirFallback = false;
+        const dd = Date.now() + 8000;
+        while (!dirSettled && Date.now() < dd) {
+          await wait(120);
+          const modal = document.querySelector('#fileOpModal');
+          if (!modal.classList.contains('hidden') && /无法移到回收站/.test(document.querySelector('#foTitle').textContent)) {
+            if (!dirFallback) { dirFallback = true; await shot('fo03c-folder-perm'); }
+            document.querySelector('#foOk').click(); await wait(220);
+          }
+        }
+        const dirDelRes = dirSettled || await dirWrapped;
+        await wait(320);
+        fcheck('delete-folder-success', !!dirDelRes && dirDelRes.ok === true && !(await fexists(delDir)) && !(await fexists(delDir + '/inside.txt')), JSON.stringify(dirDelRes));
+
+        // 6) 虚拟列表 / 压缩包虚拟项不提供文件操作
+        fcheck('fixture-still-normal', OmniUI.state.location && OmniUI.state.location.type === 'folder' && OmniUI.canManageSelected() === false);
+
+        log('FILEOPS_FAILED ' + JSON.stringify(fof));
+        results.push({ name: '文件操作专项', ok: fof.length === 0 });
+      }
+    } catch (e) {
+      log('FILEOPS_ERROR ' + (e && (e.stack || e.message) || String(e)));
+      results.push({ name: '文件操作专项', ok: false });
+    }
+
     // 9. 汇总行
     log('FAILED_LIST ' + JSON.stringify(results.filter(function (x) { return !x.ok; }).map(function (x) { return x.name; })));
     await wait(200);

@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.13 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.14 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.13 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.14 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.13) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.14) 下载：
 
-- **`AstroRead-0.10.13-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.13-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.13-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.14-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.14-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.14-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -94,6 +94,16 @@
 | pcap / pcapng 抓包协议分析 | X12 / EDIFACT 商务报文 |
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
+## v0.10.14 新能力截图
+
+文件管理——右键、预览区「⋯」菜单或快捷键 `F2` / `Delete` 即可重命名、移动到、删除文件与文件夹：
+
+| 右键菜单 | 预览页「⋯」文件操作 |
+| --- | --- |
+| ![右键文件操作](docs/screenshots/fileops-context-menu.png) | ![文件操作菜单](docs/screenshots/fileops-menu.png) |
+| 重命名弹窗（默认选中主文件名） | 删除确认（默认移到系统回收站） |
+| ![重命名弹窗](docs/screenshots/fileops-rename.png) | ![删除确认](docs/screenshots/fileops-delete.png) |
+
 ## v0.10.13 新能力截图
 
 苹果 / 小米 / Google Pixel / OPPO / vivo / 三星 / 荣耀 / 魅族 / 努比亚等手机的实况与动态照片，现在都能在星阅里直接播放：
@@ -117,6 +127,14 @@ CAD / GIS 等文本型专业格式源码编辑——带行号、保留编码、�
 ![KML 源码编辑](docs/screenshots/source-edit.png)
 
 ## 功能一览
+
+- **文件管理：重命名 / 移动到 / 删除（v0.10.14 新增）**：
+  - **三个入口**：文件列表右键菜单、预览区右上角「⋯」文件操作菜单，以及快捷键 `F2`（重命名）/ `Delete`（删除）；文件和文件夹都可以操作，只对当前文件夹列表里真实存在的项目开放，压缩包内虚拟条目与多文件列表不会误显示
+  - **重命名**：弹窗默认只选中主文件名（扩展名保留在选区外，直接输入即可改名），支持中文、空格与多层后缀；名称不能为空、不能含 `/ \ : * ? " < > |` 等字符、不能是 `.` / `..` 或 Windows 保留名（CON / PRN / AUX / NUL / COM1–9 / LPT1–9）；非法名称与同文件夹同名冲突都在弹窗内直接提示，**绝不覆盖**已有文件；改名成功后列表、当前预览、最近打开记录与缓存一起同步
+  - **移动到…**：调用系统文件夹选择器（可选择任意磁盘与新建文件夹），拒绝覆盖目标处同名项目、拒绝把文件夹移到它自己或子文件夹内；跨磁盘移动会自动「复制后移除原项目」，复制成功但原文件无法移除时如实提示并保留源文件；成功后刷新当前文件夹并清空已移动项目的预览
+  - **删除**：先弹出确认框，默认调用系统回收站（可在 Windows 回收站中还原）；如果回收站不可用，会再次说明并询问是否改为**永久删除**，不会静默强删；文件夹会连同其中内容一起删除；删除当前预览文件后会清空预览与选中状态，并清理最近打开记录；磁盘根目录受保护
+  - **实况照片提示**：重命名、移动或删除带配对视频的实况照片时，弹窗 / 提示会说明配对视频不会自动跟随改名、移动或删除，避免误以为会一并处理
+  - **边界**：星阅的删除 / 移动到只针对当前选中的单个项目，不提供批量多选、同名覆盖或应用内撤销；需要还原已删除项目请到系统回收站操作
 
 - **全平台 Live Photo / 动态照片播放（v0.10.13 新增）**：
   - **Apple Live Photo**：支持同名 `.HEIC / .JPG / JPEG` + `.MOV / .MP4 / .M4V` 配对；编辑版 `IMG_E1234.JPG` 也能自动配到 `IMG_1234.MOV`（反之亦然）；新增 `.livp` 压缩包预览——直接解包其中的静态图与 MOV 并在应用内播放
@@ -316,6 +334,7 @@ CAD / GIS 等文本型专业格式源码编辑——带行号、保留编码、�
 
 ```
 src/main/main.js        Electron 主进程（窗口、开机自启动、文件读取、编码检测、7za 压缩包、IPC）
+src/main/fileops.js     本地文件操作（重命名 / 移动 / 跨磁盘复制后移除 / 回收站与永久删除，含名称与路径校验）
 src/main/preload.js     contextBridge 暴露 window.omni
 src/main/updater.js     版本更新（多源清单 / 镜像探测 / 断点续传 / 自动重试 / SHA-256 校验 / 可见安装向导）
 src/shared/kinds.js     扩展名 → 类型识别（主进程与渲染进程共用）
@@ -339,6 +358,8 @@ scripts/installer.nsi   NSIS 安装程序脚本（按用户安装、快捷方式
 scripts/pack-installer.js 用 makensis 把绿色版封装为 Setup.exe（需先运行 pack-win）
 scripts/make-update-manifest.js 生成更新清单（dist、上级目录与 update/AstroRead-update.json 静态 feed）
 scripts/test-updater.js  本地模拟更新服务器：分块续传、切源、暂停恢复、坏源、校验失败、双网络通道与缓存回退集成测试（19 项）
+scripts/test-fileops.js  文件操作核心单元测试（名称校验、重命名 / 移动冲突、文件夹递归、跨磁盘回退、回收站与永久删除）
+scripts/make-fileops-fixture.sh  重建 test-files/_fileops 文件操作集成测试夹具
 ```
 
 ## 开发与测试
@@ -354,6 +375,10 @@ python3 scripts/make_geo_samples.py   # 需 ezdxf、pyshp；DWG 样本取自 Lib
 python3 scripts/make_formats_samples.py  # 需 Pillow、reportlab、PyMuPDF 与项目内 7za
 node scripts/make_psd.js test-files/设计稿.psd
 # 旧版 .doc/.ppt/.xls 样本用 LibreOffice 转换：soffice --headless --convert-to doc ...
+
+# 文件操作核心单元测试，并重建集成测试夹具 test-files/_fileops
+node scripts/test-fileops.js
+./scripts/make-fileops-fixture.sh
 
 # 运行自动化验收（Linux 下需 xvfb-run），逐格式截图 + 输出 RESULT / FAILED_LIST
 OMNI_TEST=1 OMNI_TEST_DIR="$PWD/test-files" OMNI_SHOT_DIR=/tmp/omni-shots \
@@ -400,6 +425,7 @@ Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3）�
 - 影音：视频 / 音频是否可播放取决于 Electron 内置 Chromium 与系统解码器。MP4 / H.264 / WebM 等可直接播放；MOV / HEVC 依赖系统解码；AVI / WMV / FLV / RMVB / MPEG-TS 等无法解码时提示「用系统播放器打开」。WMA / APE / AMR / MIDI 等音频编码无法解码时同样给提示卡。
 - 其他：DMG / VHD 等磁盘映像目前仅展示文件信息卡；iWork 仅文件信息与启发式文字提取。
 - 窗口材质（云母 Mica）：依赖 Windows 11 22H2（build 22621）及以上与系统「透明效果」；Windows 10、旧版 Windows 11 或关闭透明效果时自动保持纯色并在设置页提示，偏好仍会保存，在支持的系统或开启透明效果后生效；非 Windows 系统始终为纯色。
+- 文件管理：仅对当前文件夹列表里真实存在的单个文件或文件夹提供重命名 / 移动到 / 删除；压缩包内虚拟条目与多文件列表不提供这些操作。重命名 / 移动到不会覆盖同名项目，也不提供应用内撤销或批量多选；删除默认进系统回收站，回收站不可用时需再次确认才会永久删除。实况照片的配对视频不会随静态图自动改名、移动或删除。
 - 开机自启动：仅 Windows 支持，通过 `app.setLoginItemSettings` 写入当前用户启动项（名称「星阅 AstroRead」）；非 Windows 系统只保存偏好、不写启动项。若在 Windows「任务管理器 → 启动应用」或「设置 → 应用 → 启动」中禁用星阅，启动时不会强行改回，设置页会提示手动重新启用；卸载安装版会清理启动项；绿色版请先关闭开关再删除目录，或手动清理残留启动项。
 - 自动更新（Windows）：v0.9.2 / v0.9.3 内置的仍是旧 PowerShell 助手，需先手动安装一次 v0.9.4 安装程序；v0.9.4 起应用内升级通过 `wscript.exe` + VBScript 助手启动可见的 NSIS 安装向导（不再静默安装），依赖 Windows Script Host 与任务计划程序可用，若 12 秒内未就绪会提示错误并提供「运行安装程序」兜底；自动化验收环境为 Linux，VBS 助手与任务计划实机拉起由用户在本机测试确认。
 - 安装包未做代码签名，首次运行可能触发 SmartScreen 提示。

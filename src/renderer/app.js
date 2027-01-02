@@ -1182,6 +1182,12 @@
     $('#pvNext').disabled = virt || !(idx >= 0 && idx < navFiles.length - 1);
     $('#pvLocate').disabled = !A.selectedEntry || virt;
     $('#pvOpenExt').disabled = !A.selectedEntry || A.selectedEntry.isDir || virt;
+    const opsBtn = $('#btnFileOps');
+    if (opsBtn) {
+      const canOps = canManageEntry(A.selectedEntry);
+      opsBtn.disabled = !canOps;
+      if (!canOps) closeFileOpsMenu();
+    }
   }
   async function selectArchiveEntry(archiveEntry, vEntry) {
     A.archiveOrigin = archiveEntry;
@@ -1356,28 +1362,413 @@
     });
   }
 
+  /* ------------------------- 文件操作：重命名 / 移动到 / 删除 ------------------------- */
+  const FILEOP = { resolver: null };
+  const REN = { entry: null, busy: false };
+  const FILE_OPS = { open: false };
+  const FOP_BUSY_CODES = { EBUSY: 1, EPERM: 1, EACCES: 1 };
+
+  function waitMs(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+  function isBusyFsResult(r) { return !!(r && !r.ok && FOP_BUSY_CODES[r.code]); }
+  function cancelPreviewRender() { A.seq++; const body = $('#pvBody'); if (body) body.innerHTML = ''; }
+  function canManageEntry(entry) {
+    if (!entry || entry._virtual) return false;
+    if (!A.location || A.location.type !== 'folder') return false;
+    return A.entries.some(function (x) { return x.path === entry.path && !x._virtual; });
+  }
+  function validateEntryName(raw) {
+    if (typeof raw !== 'string') return { ok: false, error: '名称无效' };
+    const name = raw.trim();
+    if (!name) return { ok: false, error: '名称不能为空' };
+    if (name === '.' || name === '..') return { ok: false, error: '名称不能是 . 或 ..' };
+    if (/[<>:"/\\|?*\u0000-\u001f\u007f]/.test(name)) {
+      if (/[\\/]/.test(name)) return { ok: false, error: '名称不能包含 / 或 \\' };
+      return { ok: false, error: '名称不能包含 < > : " | ? * 等字符' };
+    }
+    if (/[. ]$/.test(name)) return { ok: false, error: '名称不能以空格或句点结尾' };
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(name)) return { ok: false, error: '这是系统保留名称，请换一个名称' };
+    if (name.length > 255) return { ok: false, error: '名称过长（最多 255 个字符）' };
+    return { ok: true, name: name };
+  }
+
+  function closeFileOpsMenu() {
+    if (!FILE_OPS.open) return;
+    FILE_OPS.open = false;
+    const menu = $('#fileOpsMenu'); if (menu) menu.classList.add('hidden');
+    const btn = $('#btnFileOps'); if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+  function positionFileOpsMenu() {
+    const btn = $('#btnFileOps'), menu = $('#fileOpsMenu');
+    if (!btn || !menu || !FILE_OPS.open) return;
+    const pad = 8, r = btn.getBoundingClientRect();
+    const mw = menu.offsetWidth || 208, mh = menu.offsetHeight || 186;
+    let left = Math.min(r.right - mw, window.innerWidth - pad - mw);
+    if (left < pad) left = pad;
+    let top = r.bottom + 7;
+    if (top + mh > window.innerHeight - pad) top = Math.max(pad, r.top - mh - 7);
+    menu.style.position = 'fixed';
+    menu.style.left = Math.round(left) + 'px';
+    menu.style.top = Math.round(top) + 'px';
+    menu.style.right = 'auto';
+  }
+  function toggleFileOpsMenu(force) {
+    const next = (typeof force === 'boolean' ? force : !FILE_OPS.open) && canManageEntry(A.selectedEntry);
+    if (next) closeOpenMenu();
+    FILE_OPS.open = next;
+    const menu = $('#fileOpsMenu'), btn = $('#btnFileOps');
+    if (menu) menu.classList.toggle('hidden', !next);
+    if (btn) btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (next) positionFileOpsMenu();
+  }
+
+  /* 把最近打开记录、文件名与 URL 同步到操作后的新路径；删除时移除对应项 */
+  function rewriteStoredPath(oldPath, newPath, info) {
+    info = info || {};
+    const sep = (A.paths && A.paths.sep) || (omni.platform === 'win32' ? '\\' : '/');
+    function inside(p, root) {
+      if (!p || !root) return false;
+      if (p === root) return true;
+      const rootSep = (root.endsWith('/') || root.endsWith('\\')) ? root : root + sep;
+      return p.indexOf(rootSep) === 0;
+    }
+    const rf = (A.store && A.store.recentFiles) || [];
+    let changed = false;
+    const next = [];
+    rf.forEach(function (x) {
+      if (!x || !x.path) { next.push(x); return; }
+      if (x.path === oldPath) {
+        changed = true;
+        if (!info.remove) {
+          next.push(Object.assign({}, x, {
+            path: newPath, name: info.name || x.name, kind: info.kind || x.kind, url: info.url || ''
+          }));
+        }
+        return;
+      }
+      if (inside(x.path, oldPath)) {
+        changed = true;
+        if (!info.remove) {
+          next.push(Object.assign({}, x, { path: newPath + x.path.slice(oldPath.length), url: '' }));
+        }
+        return;
+      }
+      next.push(x);
+    });
+    if (changed) persist({ recentFiles: next });
+    if (!info.remove && A.store && A.store.lastFolder && inside(A.store.lastFolder, oldPath)) {
+      const nl = newPath + A.store.lastFolder.slice(oldPath.length);
+      A.store.lastFolder = nl; persist({ lastFolder: nl });
+    }
+  }
+
+  /* 操作成功后重新扫描当前文件夹，不整页跳转；保留 A.search 与排序设置 */
+  async function reloadFolderListing(opts) {
+    opts = opts || {};
+    if (!A.location || A.location.type !== 'folder') return null;
+    let res;
+    try { res = await omni.listDir(A.location.path); }
+    catch (e) { toastApp('刷新文件夹失败：' + ((e && e.message) || e)); return null; }
+    A.location = { type: 'folder', path: res.path, parent: res.parent, name: res.name };
+    A.entries = res.entries || [];
+    const wanted = opts.selectPath || null;
+    const selected = wanted ? A.entries.find(function (x) { return x.path === wanted; }) : null;
+    A.selectedPath = selected ? selected.path : null;
+    A.selectedEntry = selected || null;
+    const bt = $('#browserTitle'); if (bt) bt.textContent = res.name || res.path || '文件夹';
+    setPageTitle('文件库');
+    applyFilter();
+    renderCrumbs(); renderSidebarActive(); updateNavBtns();
+    writeCachedDir(res); persist({ lastFolder: res.path });
+    return { res: res, entry: selected };
+  }
+
+  function showRenameError(msg) {
+    const el = $('#renameError'); if (!el) return;
+    el.textContent = msg || '';
+    el.classList.toggle('hidden', !msg);
+  }
+  function closeRenameDialog(force) {
+    if (REN.busy && !force) return;
+    REN.entry = null; REN.busy = false;
+    const modal = $('#renameModal'); if (modal) modal.classList.add('hidden');
+    const ok = $('#renameOk'), cancel = $('#renameCancel'), input = $('#renameInput');
+    if (ok) ok.disabled = false;
+    if (cancel) cancel.disabled = false;
+    if (input) input.disabled = false;
+    showRenameError('');
+  }
+  async function openRenameDialog(entry) {
+    closeContextMenu(); closeFileOpsMenu(); closeOpenMenu();
+    if (!canManageEntry(entry)) { toastApp('只能重命名当前文件夹里的项目'); return false; }
+    if (!(await ensureNoDirty())) return false;
+    if (!canManageEntry(entry)) return false;
+    REN.entry = entry; REN.busy = false;
+    $('#renameTitle').textContent = '重命名' + (entry.isDir ? '文件夹' : '文件');
+    $('#renameSub').textContent = '原名称：' + entry.name;
+    const hint = $('#renameHint');
+    if (entry.live && entry.live.name) {
+      hint.textContent = '提示：这是实况照片，配对视频「' + entry.live.name + '」不会随本文件自动改名。';
+      hint.classList.remove('hidden');
+    } else hint.classList.add('hidden');
+    const input = $('#renameInput');
+    input.value = entry.name; input.disabled = false;
+    showRenameError('');
+    $('#renameModal').classList.remove('hidden');
+    setTimeout(function () {
+      try {
+        input.focus();
+        const dot = entry.isDir ? -1 : entry.name.lastIndexOf('.');
+        const end = dot > 0 ? dot : entry.name.length;
+        input.setSelectionRange(0, end);
+      } catch (e) {}
+    }, 30);
+    return true;
+  }
+
+  async function performRename(entry, rawName) {
+    if (!canManageEntry(entry)) return { ok: false, code: 'unmanaged', error: '只能重命名当前文件夹里的项目' };
+    const v = validateEntryName(rawName);
+    if (!v.ok) return v;
+    if (v.name === entry.name) return { ok: true, unchanged: true, path: entry.path, name: entry.name, oldName: entry.name };
+    if (!(await ensureNoDirty())) return { ok: false, code: 'cancelled', cancelled: true };
+    const wasSelected = A.selectedPath === entry.path;
+    let released = false;
+    let r;
+    try { r = await omni.renameEntry(entry.path, v.name); }
+    catch (e) { r = { ok: false, code: 'error', error: (e && e.message) || String(e) }; }
+    if (!r.ok && wasSelected && isBusyFsResult(r)) {
+      cancelPreviewRender(); released = true; await waitMs(80);
+      try { r = await omni.renameEntry(entry.path, v.name); }
+      catch (e) { r = { ok: false, code: 'error', error: (e && e.message) || String(e) }; }
+    }
+    if (!r || !r.ok) {
+      if (released && canManageEntry(entry)) await selectEntry(entry, true);
+      return r || { ok: false, code: 'error', error: '重命名失败' };
+    }
+    if (wasSelected) cancelPreviewRender();
+    const keepSel = wasSelected ? r.path : A.selectedPath;
+    const refreshed = await reloadFolderListing({ selectPath: keepSel });
+    const ne = refreshed && refreshed.entry;
+    rewriteStoredPath(entry.path, r.path, {
+      name: r.name,
+      kind: ne ? ne.kind : K.classify(r.name),
+      url: ne ? ne.url : ''
+    });
+    if (wasSelected) {
+      if (ne) await selectEntry(ne, true);
+      else clearSelection(true);
+    }
+    if (!refreshed) {
+      toastApp('已重命名为「' + r.name + '」，请按 F5 刷新列表');
+      return { ok: true, path: r.path, name: r.name, oldName: entry.name, refreshFailed: true };
+    }
+    toastApp('已重命名为「' + r.name + '」');
+    return { ok: true, path: r.path, name: r.name, oldName: entry.name };
+  }
+
+  async function submitRenameDialog() {
+    if (REN.busy || !REN.entry) return;
+    const entry = REN.entry;
+    const input = $('#renameInput');
+    const v = validateEntryName(input.value);
+    if (!v.ok) { showRenameError(v.error); try { input.focus(); } catch (e) {} return; }
+    if (v.name === entry.name) { closeRenameDialog(true); return; }
+    REN.busy = true; showRenameError('');
+    input.disabled = true; $('#renameOk').disabled = true; $('#renameCancel').disabled = true;
+    let r;
+    try { r = await performRename(entry, v.name); }
+    catch (e) { r = { ok: false, code: 'error', error: (e && e.message) || String(e) }; }
+    REN.busy = false;
+    if (r && r.ok) { closeRenameDialog(true); return; }
+    if (r && r.cancelled) { closeRenameDialog(true); return; }
+    input.disabled = false; $('#renameOk').disabled = false; $('#renameCancel').disabled = false;
+    showRenameError((r && r.error) || '重命名失败');
+    try { input.focus(); input.select(); } catch (e) {}
+  }
+
+  async function performMove(entry, destDir) {
+    if (!canManageEntry(entry)) return { ok: false, code: 'unmanaged', error: '只能移动当前文件夹里的项目' };
+    if (!destDir) return { ok: false, code: 'cancelled', cancelled: true };
+    if (!(await ensureNoDirty())) return { ok: false, code: 'cancelled', cancelled: true };
+    const wasSelected = A.selectedPath === entry.path;
+    let released = false;
+    if (wasSelected) { cancelPreviewRender(); released = true; await waitMs(30); }
+    let r;
+    try { r = await omni.moveEntry(entry.path, destDir); }
+    catch (e) { r = { ok: false, code: 'error', error: (e && e.message) || String(e) }; }
+    if (!r.ok && released && isBusyFsResult(r)) {
+      await waitMs(70);
+      try { r = await omni.moveEntry(entry.path, destDir); }
+      catch (e) { r = { ok: false, code: 'error', error: (e && e.message) || String(e) }; }
+    }
+    if (!r.ok) {
+      if (r.partial && r.copied) {
+        const refreshed = await reloadFolderListing({ selectPath: wasSelected ? entry.path : A.selectedPath });
+        if (wasSelected) {
+          const e2 = refreshed && refreshed.entry;
+          if (e2) await selectEntry(e2, true); else clearSelection(true);
+        }
+      } else if (released) {
+        if (r.code !== 'ENOENT' && canManageEntry(entry)) await selectEntry(entry, true);
+        else { clearSelection(true); await reloadFolderListing({}); }
+      }
+      toastApp(r.error || '移动失败');
+      return r;
+    }
+    const keepSel = wasSelected ? null : A.selectedPath;
+    if (wasSelected) clearSelection(true);
+    let newStat = null;
+    try { newStat = await omni.stat(r.path); } catch (e) {}
+    rewriteStoredPath(entry.path, r.path, { name: r.name, kind: newStat ? newStat.kind : undefined, url: newStat ? newStat.url : '' });
+    const refreshed = await reloadFolderListing({ selectPath: keepSel });
+    const destName = String(r.destDir || destDir).split(/[\\/]+/).filter(Boolean).pop() || String(destDir);
+    let msg = '已移动到「' + destName + '」';
+    if (entry.live && entry.live.name) msg += '；配对视频「' + entry.live.name + '」仍在原处';
+    toastApp(msg);
+    return { ok: true, method: r.method, path: r.path, name: r.name, oldPath: entry.path, refreshFailed: !refreshed };
+  }
+
+  async function chooseMoveEntry(entry) {
+    closeContextMenu(); closeFileOpsMenu(); closeOpenMenu();
+    if (!canManageEntry(entry)) { toastApp('只能移动当前文件夹里的项目'); return { ok: false, code: 'unmanaged', error: '只能移动当前文件夹里的项目' }; }
+    if (!(await ensureNoDirty())) return { ok: false, code: 'cancelled', cancelled: true };
+    let dest = null;
+    try { dest = await omni.pickMoveFolder(entry.path); } catch (e) { dest = null; }
+    if (!dest) return { ok: false, code: 'cancelled', cancelled: true };
+    return await performMove(entry, dest);
+  }
+
+  function askFileOp(opts) {
+    return new Promise(function (resolve) {
+      FILEOP.resolver = resolve;
+      $('#foTitle').textContent = opts.title || '确认操作';
+      $('#foMsg').textContent = opts.msg || '';
+      $('#foOk').textContent = opts.okLabel || '确认';
+      const use = $('#foIco use'); if (use) use.setAttribute('href', '#' + (opts.icon || 'i-trash'));
+      const ico = $('#foIco'); if (ico) { ico.classList.toggle('danger', opts.danger !== false); ico.classList.remove('op'); }
+      $('#fileOpModal').classList.remove('hidden');
+      try { $('#foCancel').focus(); } catch (e) {}
+    });
+  }
+  function closeFileOp(ok) {
+    if (!FILEOP.resolver) return;
+    const resolve = FILEOP.resolver; FILEOP.resolver = null;
+    $('#fileOpModal').classList.add('hidden');
+    resolve(!!ok);
+  }
+
+  async function finishDeleteEntry(entry, wasSelected, method) {
+    rewriteStoredPath(entry.path, '', { remove: true });
+    if (wasSelected) clearSelection(true);
+    const refreshed = await reloadFolderListing({ selectPath: wasSelected ? null : A.selectedPath });
+    toastApp((method === 'trash' ? '已移到回收站：' : '已永久删除：') + entry.name);
+    return { ok: true, method: method, path: entry.path, name: entry.name, refreshFailed: !refreshed };
+  }
+
+  async function deleteEntryNow(entry) {
+    if (!canManageEntry(entry)) return { ok: false, code: 'unmanaged', error: '只能删除当前文件夹里的项目' };
+    const wasSelected = A.selectedPath === entry.path;
+    let released = false;
+    if (wasSelected) { cancelPreviewRender(); released = true; await waitMs(30); }
+    let r;
+    try { r = await omni.trashEntry(entry.path); }
+    catch (e) { r = { ok: false, code: 'error', error: (e && e.message) || String(e) }; }
+    if (!r.ok && released && isBusyFsResult(r)) {
+      await waitMs(70);
+      try { r = await omni.trashEntry(entry.path); }
+      catch (e) { r = { ok: false, code: 'error', error: (e && e.message) || String(e) }; }
+    }
+    if (r.ok) return await finishDeleteEntry(entry, wasSelected, 'trash');
+    if (r.code === 'ENOENT') {
+      rewriteStoredPath(entry.path, '', { remove: true });
+      if (wasSelected) clearSelection(true);
+      await reloadFolderListing({ selectPath: wasSelected ? null : A.selectedPath });
+      toastApp('项目已不存在，已刷新列表');
+      return { ok: true, missing: true, path: entry.path };
+    }
+    const detail = r.detail ? '（' + r.detail + '）' : '';
+    const permanent = await askFileOp({
+      title: '无法移到回收站',
+      msg: '无法把「' + entry.name + '」移到系统回收站' + detail + '。\n是否改为永久删除？此操作无法撤销。',
+      okLabel: '永久删除', icon: 'i-warn', danger: true
+    });
+    if (!permanent) {
+      if (released && canManageEntry(entry)) await selectEntry(entry, true);
+      else if (released) clearSelection(true);
+      return { ok: false, code: 'cancelled', cancelled: true };
+    }
+    try { r = await omni.deleteEntry(entry.path); }
+    catch (e) { r = { ok: false, code: 'error', error: (e && e.message) || String(e) }; }
+    if (!r.ok && released && isBusyFsResult(r)) {
+      await waitMs(70);
+      try { r = await omni.deleteEntry(entry.path); }
+      catch (e) { r = { ok: false, code: 'error', error: (e && e.message) || String(e) }; }
+    }
+    if (r.ok) return await finishDeleteEntry(entry, wasSelected, 'delete');
+    if (r.code === 'ENOENT') {
+      rewriteStoredPath(entry.path, '', { remove: true });
+      if (wasSelected) clearSelection(true);
+      await reloadFolderListing({ selectPath: wasSelected ? null : A.selectedPath });
+      toastApp('项目已不存在，已刷新列表');
+      return { ok: true, missing: true, path: entry.path };
+    }
+    if (released && canManageEntry(entry)) await selectEntry(entry, true);
+    else if (released) clearSelection(true);
+    toastApp('删除失败：' + (r.error || '未知错误'));
+    return r;
+  }
+
+  async function requestDeleteEntry(entry) {
+    closeContextMenu(); closeFileOpsMenu(); closeOpenMenu();
+    if (!canManageEntry(entry)) { toastApp('只能删除当前文件夹里的项目'); return { ok: false, code: 'unmanaged', error: '只能删除当前文件夹里的项目' }; }
+    if (!(await ensureNoDirty())) return { ok: false, code: 'cancelled', cancelled: true };
+    if (!canManageEntry(entry)) return { ok: false, code: 'cancelled', cancelled: true };
+    let msg = entry.isDir
+      ? '将把文件夹「' + entry.name + '」及其中所有内容移到系统回收站，可在回收站中还原。'
+      : '将把文件「' + entry.name + '」移到系统回收站，可在回收站中还原。';
+    if (entry.live && entry.live.name) msg += '\n提示：实况照片的配对视频「' + entry.live.name + '」不会一并删除。';
+    const ok = await askFileOp({
+      title: '删除' + (entry.isDir ? '文件夹' : '文件') + '？',
+      msg: msg, okLabel: '移到回收站', icon: 'i-trash', danger: true
+    });
+    if (!ok) return { ok: false, code: 'cancelled', cancelled: true };
+    return await deleteEntryNow(entry);
+  }
+
   /* ------------------------- 右键菜单 ------------------------- */
   function closeContextMenu() { $('#ctxMenu').classList.add('hidden'); }
   function showContextMenu(entry, x, y) {
     const menu = $('#ctxMenu'); menu.innerHTML = '';
     const items = [];
+    const manage = canManageEntry(entry);
+    if (entry.isDir) items.push({ icon: 'i-folder', label: '打开', fn: function () { navigate(entry.path); } });
     if (!entry.isDir && IMG_KINDS.indexOf(entry.kind) >= 0) items.push({ icon: 'i-image', label: '全屏查看', fn: function () { openLightbox(entry); } });
     if (!entry.isDir) items.push({ icon: 'i-external', label: '用系统默认程序打开', fn: function () { omni.openPath(entry.path); } });
     items.push({ icon: 'i-folder-open', label: '在文件夹中显示', fn: function () { omni.showInFolder(entry.path); } });
+    if (manage) {
+      items.push({ sep: true });
+      items.push({ icon: 'i-rename', label: '重命名', kbd: 'F2', fn: function () { openRenameDialog(entry); } });
+      items.push({ icon: 'i-move', label: '移动到…', fn: function () { chooseMoveEntry(entry); } });
+    }
     items.push({ sep: true });
     items.push({ icon: 'i-copy', label: '复制文件路径', fn: function () { copyPath(entry.path); } });
+    if (manage) {
+      items.push({ sep: true });
+      items.push({ icon: 'i-trash', label: '删除', kbd: 'Delete', danger: true, fn: function () { requestDeleteEntry(entry); } });
+    }
     items.forEach(function (it) {
       if (it.sep) { const s = document.createElement('div'); s.className = 'ctx-sep'; menu.appendChild(s); return; }
-      const b = document.createElement('button'); b.className = 'ctx-item';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'ctx-item' + (it.danger ? ' danger' : '');
       b.innerHTML = '<svg class="ic"><use href="#' + it.icon + '"/></svg><span></span>';
       b.querySelector('span').textContent = it.label;
+      if (it.kbd) { const k = document.createElement('kbd'); k.textContent = it.kbd; b.appendChild(k); }
       b.addEventListener('click', function () { closeContextMenu(); it.fn(); });
       menu.appendChild(b);
     });
     menu.classList.remove('hidden');
-    const mw = 200, mh = menu.offsetHeight || 180;
-    menu.style.left = Math.min(x, window.innerWidth - mw - 12) + 'px';
-    menu.style.top = Math.min(y, window.innerHeight - mh - 12) + 'px';
+    const mw = menu.offsetWidth || 220, mh = menu.offsetHeight || 240;
+    menu.style.left = Math.max(8, Math.min(x, window.innerWidth - mw - 12)) + 'px';
+    menu.style.top = Math.max(8, Math.min(y, window.innerHeight - mh - 12)) + 'px';
   }
 
   /* ------------------------- 设置与更新 ------------------------- */
@@ -1899,15 +2290,52 @@
     bindUpdateEvents();
     // 打开菜单（浏览文件时随时可用）
     $('#btnOpenMenu').addEventListener('click', function (e) { e.stopPropagation(); toggleOpenMenu(); });
-    window.addEventListener('resize', function () { if (OPEN_MENU.open) positionOpenMenu(); });
+    window.addEventListener('resize', function () {
+      if (OPEN_MENU.open) positionOpenMenu();
+      if (FILE_OPS.open) positionFileOpsMenu();
+    });
     $('#openMenu').addEventListener('click', function (e) {
       const b = e.target.closest('[data-open]'); if (!b) return;
       closeOpenMenu();
       if (b.dataset.open === 'files') chooseOpenFiles(); else chooseOpenFolder();
     });
+    // 列表内文件操作
+    $('#btnFileOps').addEventListener('click', function (e) {
+      e.stopPropagation();
+      closeContextMenu();
+      toggleFileOpsMenu();
+    });
+    $('#fileOpsMenu').addEventListener('click', function (e) {
+      const b = e.target.closest('[data-fop]'); if (!b) return;
+      e.stopPropagation();
+      const entry = A.selectedEntry;
+      closeFileOpsMenu();
+      if (!canManageEntry(entry)) { toastApp('请先选择当前文件夹里的文件'); return; }
+      if (b.dataset.fop === 'rename') openRenameDialog(entry);
+      else if (b.dataset.fop === 'move') chooseMoveEntry(entry);
+      else if (b.dataset.fop === 'copy') copyPath(entry.path);
+      else if (b.dataset.fop === 'delete') requestDeleteEntry(entry);
+    });
     document.addEventListener('mousedown', function (e) {
       if (OPEN_MENU.open && !e.target.closest('.open-wrap')) closeOpenMenu();
+      if (FILE_OPS.open && !e.target.closest('.pv-ops-wrap')) closeFileOpsMenu();
     });
+    // 重命名弹窗
+    $('#renameInput').addEventListener('input', function () {
+      if (!$('#renameError').classList.contains('hidden')) showRenameError('');
+    });
+    $('#renameInput').addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); submitRenameDialog(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeRenameDialog(); }
+    });
+    $('#renameOk').addEventListener('click', function () { submitRenameDialog(); });
+    $('#renameCancel').addEventListener('click', function () { closeRenameDialog(); });
+    $('#renameModal').addEventListener('mousedown', function (e) { if (e.target === this) closeRenameDialog(); });
+    // 删除确认 / 永久删除确认弹窗
+    $('#foOk').addEventListener('click', function () { closeFileOp(true); });
+    $('#foCancel').addEventListener('click', function () { closeFileOp(false); });
+    $('#fileOpModal').addEventListener('mousedown', function (e) { if (e.target === this) closeFileOp(false); });
     // 未保存确认弹窗
     $('#unsavedSave').addEventListener('click', function () { closeUnsaved('save'); });
     $('#unsavedDiscard').addEventListener('click', function () { closeUnsaved('discard'); });
@@ -1968,10 +2396,11 @@
       e.preventDefault();
       const entry = A.filtered.find(function (x) { return x.path === el.dataset.path; }); if (!entry) return;
       if (entry.path !== A.selectedPath) selectEntry(entry);
+      closeFileOpsMenu();
       showContextMenu(entry, e.clientX, e.clientY);
     });
     document.addEventListener('mousedown', function (e) { if (!e.target.closest('#ctxMenu')) closeContextMenu(); });
-    $('#listWrap').addEventListener('scroll', closeContextMenu, true);
+    $('#listWrap').addEventListener('scroll', function () { closeContextMenu(); closeFileOpsMenu(); }, true);
     // 预览工具
     $('#pvPrev').addEventListener('click', function () { selectPrevNext(-1); });
     $('#pvNext').addEventListener('click', function () { selectPrevNext(1); });
@@ -2014,11 +2443,20 @@
   }
 
   function onKeyDown(e) {
+    if (FILEOP.resolver) {
+      if (e.key === 'Escape') { closeFileOp(false); e.preventDefault(); }
+      return;
+    }
+    if (REN.entry) {
+      if (e.key === 'Escape' && !e.isComposing) { closeRenameDialog(); e.preventDefault(); }
+      return;
+    }
     if (UNS.resolver) {
       if (e.key === 'Escape') { closeUnsaved('cancel'); e.preventDefault(); }
       return;
     }
     if (UPD.modalOpen) { if (e.key === 'Escape') { closeSettingsModal(); e.preventDefault(); } return; }
+    if (e.key === 'Escape' && FILE_OPS.open) { closeFileOpsMenu(); e.preventDefault(); return; }
     if (e.key === 'Escape' && OPEN_MENU.open) { closeOpenMenu(); e.preventDefault(); return; }
     const tag = ((e.target && e.target.tagName) || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(e.target && e.target.isContentEditable);
@@ -2041,7 +2479,7 @@
       else if (e.key === '0') { lbReset(); e.preventDefault(); }
       return;
     }
-    if (e.key === 'Escape') { closeContextMenu(); if (typing) e.target.blur(); return; }
+    if (e.key === 'Escape') { closeContextMenu(); closeFileOpsMenu(); if (typing) e.target.blur(); return; }
     if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); return; }
     if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); return; }
     if (e.key === 'F5') { e.preventDefault(); refreshCurrent(); return; }
@@ -2051,6 +2489,16 @@
     if (typing) {
       if (e.key === 'ArrowDown' && e.target.id === 'searchInput') { moveSelection(1); e.preventDefault(); }
       else if (e.key === 'ArrowUp' && e.target.id === 'searchInput') { moveSelection(-1); e.preventDefault(); }
+      return;
+    }
+    if (e.key === 'F2') {
+      const en = getSelectedEntry();
+      if (canManageEntry(en)) { e.preventDefault(); openRenameDialog(en); }
+      return;
+    }
+    if (e.key === 'Delete') {
+      const en = getSelectedEntry();
+      if (canManageEntry(en)) { e.preventDefault(); requestDeleteEntry(en); }
       return;
     }
     if (e.key === 'ArrowDown') { moveSelection(1); e.preventDefault(); }
@@ -2304,6 +2752,13 @@
     },
     setPanelCollapsed: setPanelCollapsed, setPanelWidth: setPanelWidth, resetPanelWidth: resetPanelWidth,
     getLayout: function () { return Object.assign({}, A.layout); },
+    canManageSelected: function () { return canManageEntry(A.selectedEntry); },
+    openRenameDialog: function () { return openRenameDialog(A.selectedEntry); },
+    renameSelected: function (name) { return performRename(A.selectedEntry, name); },
+    chooseMoveSelected: function () { return chooseMoveEntry(A.selectedEntry); },
+    moveSelectedTo: function (destDir) { return performMove(A.selectedEntry, destDir); },
+    requestDeleteSelected: function () { return requestDeleteEntry(A.selectedEntry); },
+    deleteSelectedNow: function () { return deleteEntryNow(A.selectedEntry); },
     state: A
   };
 
