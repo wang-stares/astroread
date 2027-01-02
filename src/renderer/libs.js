@@ -42,6 +42,7 @@
 
     /* 应用自身的业务模块也改为按需加载：首屏只留界面框架（app.js） */
     editor: { files: ['editor.js'] },
+    props: { files: ['props.js'] },
     formats: { files: ['formats.js'] },
     geo: { files: ['geo.js'] },
     'industry-core': { files: ['industry.js'] },

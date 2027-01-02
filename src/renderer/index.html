@@ -223,13 +223,16 @@
             <button id="pvLocate" class="icon-btn" title="在文件夹中显示"><svg class="ic"><use href="#i-folder-open"/></svg></button>
             <button id="pvOpenExt" class="btn ghost sm" title="用系统默认程序打开（不会改变当前预览）"><svg class="ic"><use href="#i-external"/></svg><span>外部打开</span></button>
             <div class="pv-ops-wrap">
-              <button id="btnFileOps" type="button" class="icon-btn" title="文件操作：重命名、移动到、删除" aria-label="文件操作" aria-haspopup="menu" aria-expanded="false" disabled><svg class="ic"><use href="#i-more"/></svg></button>
+              <button id="btnFileOps" type="button" class="icon-btn" title="更多操作：属性、重命名、移动到、删除" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false" disabled><svg class="ic"><use href="#i-more"/></svg></button>
               <div id="fileOpsMenu" class="pop-menu pv-ops-menu hidden" role="menu">
-                <button type="button" class="pop-item" data-fop="rename" role="menuitem"><svg class="ic"><use href="#i-rename"/></svg><span>重命名</span><kbd>F2</kbd></button>
-                <button type="button" class="pop-item" data-fop="move" role="menuitem"><svg class="ic"><use href="#i-move"/></svg><span>移动到…</span></button>
-                <button type="button" class="pop-item" data-fop="copy" role="menuitem"><svg class="ic"><use href="#i-copy"/></svg><span>复制文件路径</span></button>
+                <button type="button" class="pop-item" data-fop="props" role="menuitem"><svg class="ic"><use href="#i-info"/></svg><span>属性</span><kbd>Alt+Enter</kbd></button>
                 <div class="pop-sep"></div>
-                <button type="button" class="pop-item danger-text" data-fop="delete" role="menuitem"><svg class="ic"><use href="#i-trash"/></svg><span>删除</span><kbd>Delete</kbd></button>
+                <button type="button" class="pop-item" data-fop="rename" data-fop-manage role="menuitem"><svg class="ic"><use href="#i-rename"/></svg><span>重命名</span><kbd>F2</kbd></button>
+                <button type="button" class="pop-item" data-fop="move" data-fop-manage role="menuitem"><svg class="ic"><use href="#i-move"/></svg><span>移动到…</span></button>
+                <div class="pop-sep" data-fop-manage></div>
+                <button type="button" class="pop-item" data-fop="copy" role="menuitem"><svg class="ic"><use href="#i-copy"/></svg><span>复制文件路径</span></button>
+                <div class="pop-sep" data-fop-manage></div>
+                <button type="button" class="pop-item danger-text" data-fop="delete" data-fop-manage role="menuitem"><svg class="ic"><use href="#i-trash"/></svg><span>删除</span><kbd>Delete</kbd></button>
               </div>
             </div>
             <div class="vsep"></div>
@@ -477,6 +480,7 @@
           <button id="lbZoomIn" class="lb-btn" title="放大"><svg class="ic"><use href="#i-zoom-in"/></svg></button>
           <button id="lbRotate" class="lb-btn" title="旋转"><svg class="ic"><use href="#i-rotate"/></svg></button>
           <button id="lbFit" class="lb-btn" title="适应窗口"><svg class="ic"><use href="#i-fit"/></svg></button>
+          <button id="lbInfo" class="lb-btn" title="文件属性 (Alt+Enter)"><svg class="ic"><use href="#i-info"/></svg></button>
           <div class="vsep"></div>
           <button id="lbClose" class="lb-btn" title="关闭 (Esc)"><svg class="ic"><use href="#i-x"/></svg></button>
         </div>
@@ -539,6 +543,28 @@
         <div class="confirm-actions">
           <button id="foCancel" class="btn ghost sm" type="button">取消</button>
           <button id="foOk" class="btn primary sm danger" type="button">确认</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 文件属性 -->
+    <div id="propsModal" class="confirm-modal props-modal hidden">
+      <div class="props-dialog" role="dialog" aria-modal="true" aria-labelledby="propsTitle" aria-describedby="propsSub">
+        <div class="props-head">
+          <div id="propsIcon" class="props-icon"><svg class="ic"><use href="#i-info"/></svg></div>
+          <div class="props-head-text">
+            <div class="props-eyebrow">文件属性</div>
+            <h3 id="propsTitle" class="props-title">—</h3>
+            <p id="propsSub" class="props-sub">—</p>
+          </div>
+          <button id="propsClose" type="button" class="icon-btn props-x" title="关闭 (Esc)" aria-label="关闭属性"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="propsBody" class="props-body" aria-live="polite"></div>
+        <div class="props-foot">
+          <button id="propsCopy" type="button" class="btn ghost sm" disabled><svg class="ic"><use href="#i-copy"/></svg>复制属性</button>
+          <button id="propsLocate" type="button" class="btn ghost sm" disabled><svg class="ic"><use href="#i-folder-open"/></svg>在文件夹中显示</button>
+          <span class="strip-spacer"></span>
+          <button id="propsOk" type="button" class="btn primary sm">关闭</button>
         </div>
       </div>
     </div>

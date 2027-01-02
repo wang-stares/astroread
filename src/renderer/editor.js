@@ -1466,10 +1466,13 @@
         '<span class="chip">' + fmt.label + '</span>' +
         '<span class="chip" data-im-rotinfo>旋转 0°</span>' +
         '<span class="strip-spacer"></span>' +
+        '<button class="mini-btn" data-im-exit title="返回预览（Esc）">← 返回预览</button>' +
         '<span class="edit-dirty hidden" data-dirty>● 未保存</span>' +
         '<button class="mini-btn save-btn" data-save disabled>保存</button>';
       const sb = barEl.querySelector('[data-save]');
       if (sb) sb.addEventListener('click', function () { doSave(); });
+      const eb = barEl.querySelector('[data-im-exit]');
+      if (eb) eb.addEventListener('click', function () { requestExit(); });
       refreshDirty();
     }
     async function save() {
@@ -1486,6 +1489,8 @@
       if (r) { if (r.size) entry.size = r.size; if (r.mtimeMs) entry.mtimeMs = r.mtimeMs; }
       baseline = snapshot();
       refreshDirty();
+      // 避免 Chromium 复用旧的 file:// 图片缓存：写入后追加缓存标记（直接保存和退出时保存都生效）
+      if (entry.url) entry.url = String(entry.url).split('?')[0] + '?v=' + Date.now();
       if (opts.refreshMeta) opts.refreshMeta();
       return true;
     }
@@ -1494,12 +1499,34 @@
         const ok = await save();
         if (ok) {
           api.toast('已保存，已写回 ' + entry.name);
-          // 避免 Chromium 复用旧的 file:// 图片缓存：写入后追加缓存标记再重新载入
-          if (entry.url) entry.url = String(entry.url).split('?')[0] + '?v=' + Date.now();
           if (opts.reloadCurrent) setTimeout(function () { try { opts.reloadCurrent(); } catch (e) {} }, 120);
         }
       } catch (e) { api.toast('保存失败：' + ((e && e.message) || e)); }
     }
+    let exiting = false;
+    async function requestExit() {
+      if (exiting) return;
+      exiting = true;
+      try {
+        if (isDirty()) {
+          let proceed = false;
+          if (typeof opts.askDirty === 'function') proceed = await opts.askDirty();
+          else proceed = window.confirm('有未保存的修改，确定放弃修改并返回预览吗？');
+          if (!proceed) return;
+        }
+        if (opts.reloadCurrent) opts.reloadCurrent();
+        else { api.setDirtyState(false, null); if (opts.render) opts.render(); }
+      } finally { exiting = false; }
+    }
+    function onImKey(e) {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('.confirm-modal:not(.hidden), .pop-menu:not(.hidden), #ctxMenu:not(.hidden)')) return;
+      const lb = document.getElementById('lightbox'); if (lb && !lb.classList.contains('hidden')) return;
+      e.preventDefault(); e.stopPropagation();
+      requestExit();
+    }
+    document.addEventListener('keydown', onImKey, true);
+    if (api.onCleanup) api.onCleanup(function () { document.removeEventListener('keydown', onImKey, true); });
 
     panel.addEventListener('click', function (e) {
       const presetBtn = e.target.closest('[data-im-preset]');
@@ -1576,6 +1603,7 @@
         '<span class="strip-spacer"></span>' +
         '<button class="ed-tool-btn" data-pof-addblank title="在末尾追加一张 A4 空白页">＋ 空白页</button>' +
         '<button class="ed-tool-btn" data-pof-reset title="还原到打开时的页面顺序">还原</button>' +
+        '<button class="ed-tool-btn" data-pof-exit title="返回预览（Esc）">← 返回预览</button>' +
         '<span class="edit-dirty hidden" data-dirty>● 未保存</span>' +
         '<button class="mini-btn save-btn" data-save disabled>保存并预览</button>';
       barEl.querySelector('[data-pof-addblank]').addEventListener('click', function () {
@@ -1589,6 +1617,8 @@
         renderGrid();
       });
       barEl.querySelector('[data-save]').addEventListener('click', function () { doSave(); });
+      const eb = barEl.querySelector('[data-pof-exit]');
+      if (eb) eb.addEventListener('click', function () { requestExit(); });
       refreshDirty();
     }
 
@@ -1769,6 +1799,7 @@
         const r = await omni.writeBuffer(entry.path, bytes);
         if (r) { if (r.size) entry.size = r.size; if (r.mtimeMs) entry.mtimeMs = r.mtimeMs; }
         baseline = initialSig();
+        if (entry.url) entry.url = String(entry.url).split('?')[0] + '?v=' + Date.now();
         if (opts.refreshMeta) opts.refreshMeta();
         return true;
       } finally {
@@ -1785,6 +1816,30 @@
         }
       } catch (e) { api.toast('保存失败：' + ((e && e.message) || e)); }
     }
+    let exiting = false;
+    async function requestExit() {
+      if (exiting) return;
+      exiting = true;
+      try {
+        if (isDirty()) {
+          let proceed = false;
+          if (typeof opts.askDirty === 'function') proceed = await opts.askDirty();
+          else proceed = window.confirm('有未保存的修改，确定放弃修改并返回预览吗？');
+          if (!proceed) return;
+        }
+        if (opts.reloadCurrent) opts.reloadCurrent();
+        else { api.setDirtyState(false, null); if (opts.render) opts.render(); }
+      } finally { exiting = false; }
+    }
+    function onPofKey(e) {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('.confirm-modal:not(.hidden), .pop-menu:not(.hidden), #ctxMenu:not(.hidden)')) return;
+      const lb = document.getElementById('lightbox'); if (lb && !lb.classList.contains('hidden')) return;
+      e.preventDefault(); e.stopPropagation();
+      requestExit();
+    }
+    document.addEventListener('keydown', onPofKey, true);
+    if (api.onCleanup) api.onCleanup(function () { document.removeEventListener('keydown', onPofKey, true); });
 
     paintBar();
     renderGrid();
@@ -1813,6 +1868,7 @@
     root.innerHTML = html;
     let savedHtml = root.innerHTML;
     let savedRange = null;
+    let rtfMode = canEdit ? 'edit' : 'read';
 
     function plainLen() { return (root.textContent || '').replace(/\s+/g, '').length; }
     function isDirty() { return root.innerHTML !== savedHtml; }
@@ -1829,14 +1885,18 @@
         '<span class="chip"><b data-rtf-chars>' + plainLen().toLocaleString() + '</b> 字</span>' +
         '<span class="chip">基础富文本</span>' +
         '<span class="strip-spacer"></span>' +
+        (canEdit ? '<span class="edit-seg"><button class="mini-btn' + (rtfMode === 'read' ? ' on' : '') + '" data-rtf-mode="read">阅读</button><button class="mini-btn' + (rtfMode === 'edit' ? ' on' : '') + '" data-rtf-mode="edit">编辑</button></span>' : '') +
         (canEdit ?
-          '<span class="md-tools">' +
+          '<span class="md-tools' + (rtfMode === 'edit' ? '' : ' hidden') + '">' +
             '<button class="tool-btn" data-rtf-cmd="bold" title="加粗 (Ctrl+B)"><b>B</b></button>' +
             '<button class="tool-btn" data-rtf-cmd="italic" title="斜体 (Ctrl+I)"><i>I</i></button>' +
             '<button class="tool-btn" data-rtf-cmd="underline" title="下划线 (Ctrl+U)"><u>U</u></button>' +
           '</span>' : '<span class="chip warn">' + api.esc(blocked) + '</span>') +
         '<span class="edit-dirty hidden" data-dirty>● 未保存</span>' +
         (canEdit ? '<button class="mini-btn save-btn" data-save disabled>保存</button>' : '');
+      barEl.querySelectorAll('[data-rtf-mode]').forEach(function (b) {
+        b.addEventListener('click', function () { setRtfMode(b.getAttribute('data-rtf-mode')); });
+      });
       barEl.querySelectorAll('[data-rtf-cmd]').forEach(function (b) {
         b.addEventListener('mousedown', function (e) { e.preventDefault(); saveSel(); });
         b.addEventListener('click', function (e) { e.preventDefault(); runCmd(b.getAttribute('data-rtf-cmd')); });
@@ -1844,6 +1904,19 @@
       const sb = barEl.querySelector('[data-save]');
       if (sb) sb.addEventListener('click', function () { doSave(); });
       refreshDirty();
+    }
+    function applyRtfMode() {
+      const editing = canEdit && rtfMode === 'edit';
+      root.setAttribute('contenteditable', editing ? 'true' : 'false');
+      const note = body.querySelector('.ed-paper-note'); if (note) note.classList.toggle('hidden', !editing);
+      body.classList.toggle('rtf-reading', !editing);
+      if (!editing) { try { window.getSelection().removeAllRanges(); savedRange = null; } catch (e) {} }
+    }
+    function setRtfMode(next) {
+      if (!canEdit || (next !== 'edit' && next !== 'read') || next === rtfMode) return;
+      rtfMode = next;
+      applyRtfMode();
+      paintBar();
     }
     function saveSel() {
       try {
@@ -1858,7 +1931,7 @@
       } catch (e) {}
     }
     function runCmd(cmd) {
-      if (!canEdit) return;
+      if (!canEdit || rtfMode !== 'edit') return;
       restoreSel(); root.focus();
       try { document.execCommand(cmd, false, null); } catch (e) {}
       saveSel(); refreshDirty();
@@ -1935,20 +2008,31 @@
     root.addEventListener('mouseup', saveSel);
     root.addEventListener('keyup', saveSel);
     root.addEventListener('paste', function (e) {
-      if (!canEdit) { e.preventDefault(); return; }
+      if (!canEdit || rtfMode !== 'edit') { e.preventDefault(); return; }
       e.preventDefault();
       const txt = (e.clipboardData || window.clipboardData).getData('text/plain') || '';
       try { document.execCommand('insertText', false, txt); } catch (e2) {}
       refreshDirty();
     });
     root.addEventListener('keydown', function (e) {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && ['b', 'i', 'u'].indexOf(e.key.toLowerCase()) >= 0 && canEdit) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && ['b', 'i', 'u'].indexOf(e.key.toLowerCase()) >= 0 && canEdit && rtfMode === 'edit') {
         e.preventDefault();
         const map = { b: 'bold', i: 'italic', u: 'underline' };
         runCmd(map[e.key.toLowerCase()]);
       }
     });
+    function onRtfKey(e) {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (!canEdit || rtfMode !== 'edit') return;
+      if (document.querySelector('.confirm-modal:not(.hidden), .pop-menu:not(.hidden), #ctxMenu:not(.hidden)')) return;
+      const lb = document.getElementById('lightbox'); if (lb && !lb.classList.contains('hidden')) return;
+      e.preventDefault(); e.stopPropagation();
+      setRtfMode('read');
+    }
+    document.addEventListener('keydown', onRtfKey, true);
+    if (api.onCleanup) api.onCleanup(function () { document.removeEventListener('keydown', onRtfKey, true); });
     paintBar();
+    applyRtfMode();
     opts.setExtra(' · RTF 富文本' + (canEdit ? ' · 可编辑' : ' · 只读'));
   };
 
@@ -2149,6 +2233,7 @@
     let baselineText = initialLines.join('\n');
     let dirty = false;
     let savedPath = '';
+    let legacyMode = 'edit';
     body.innerHTML =
       '<div class="pv-strip edit-strip ed-strip" data-legacy-bar></div>' +
       '<div class="doc-edit-pane pv-scroll">' +
@@ -2199,10 +2284,14 @@
         '<span class="chip">旧版二进制 · 提取文字</span>' +
         '<span class="chip">原文件不会改动</span>' +
         '<span class="strip-spacer"></span>' +
+        '<span class="edit-seg"><button class="mini-btn' + (legacyMode === 'read' ? ' on' : '') + '" data-legacy-mode="read">阅读</button><button class="mini-btn' + (legacyMode === 'edit' ? ' on' : '') + '" data-legacy-mode="edit">编辑</button></span>' +
         (savedPath ? '<button type="button" class="legacy-saved" data-legacy-saved="' + api.escAttr(savedPath) + '" title="点击打开所在文件夹">已另存为 ' + api.esc(baseNameOf(savedPath)) + '</button>' : '') +
         '<span class="edit-dirty hidden" data-dirty>● 未保存</span>' +
-        '<button type="button" class="mini-btn" data-legacy-add title="在末尾追加一段">＋ 段落</button>' +
+        '<button type="button" class="mini-btn' + (legacyMode === 'edit' ? '' : ' hidden') + '" data-legacy-add title="在末尾追加一段">＋ 段落</button>' +
         '<button type="button" class="mini-btn save-btn" data-save disabled>另存为 ' + cfg.targetExt + '</button>';
+      barEl.querySelectorAll('[data-legacy-mode]').forEach(function (b) {
+        b.addEventListener('click', function () { setLegacyMode(b.getAttribute('data-legacy-mode')); });
+      });
       const addBtn = barEl.querySelector('[data-legacy-add]');
       if (addBtn) addBtn.addEventListener('click', function () {
         const p = document.createElement('p'); p.innerHTML = '<br>';
@@ -2219,6 +2308,19 @@
       const savedBtn = barEl.querySelector('[data-legacy-saved]');
       if (savedBtn) savedBtn.addEventListener('click', function () { try { omni.showInFolder(savedPath); } catch (e) {} });
       refreshDirty();
+    }
+    function applyLegacyMode() {
+      const editing = legacyMode === 'edit';
+      paper.setAttribute('contenteditable', editing ? 'true' : 'false');
+      const note = body.querySelector('.ed-paper-note'); if (note) note.classList.toggle('hidden', !editing);
+      body.classList.toggle('legacy-reading', !editing);
+      if (!editing) { try { window.getSelection().removeAllRanges(); } catch (e) {} }
+    }
+    function setLegacyMode(next) {
+      if ((next !== 'edit' && next !== 'read') || next === legacyMode) return;
+      legacyMode = next;
+      applyLegacyMode();
+      paintBar();
     }
     async function save() {
       const lines = collectLines();
@@ -2240,15 +2342,27 @@
     paper.addEventListener('input', refreshDirty);
     paper.addEventListener('paste', function (e) {
       e.preventDefault();
+      if (legacyMode !== 'edit') return;
       const txt = (e.clipboardData || window.clipboardData).getData('text/plain') || '';
       let ok = false;
       try { ok = document.execCommand('insertText', false, txt); } catch (e2) {}
       if (!ok) paper.textContent += txt;
       refreshDirty();
     });
+    function onLegacyKey(e) {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (legacyMode !== 'edit') return;
+      if (document.querySelector('.confirm-modal:not(.hidden), .pop-menu:not(.hidden), #ctxMenu:not(.hidden)')) return;
+      const lb = document.getElementById('lightbox'); if (lb && !lb.classList.contains('hidden')) return;
+      e.preventDefault(); e.stopPropagation();
+      setLegacyMode('read');
+    }
+    document.addEventListener('keydown', onLegacyKey, true);
+    if (api.onCleanup) api.onCleanup(function () { document.removeEventListener('keydown', onLegacyKey, true); });
     baselineText = collectLines().join('\n');
     dirty = false;
     paintBar();
+    applyLegacyMode();
     opts.setExtra(' · ' + cfg.label + ' · 可编辑文字并另存 ' + cfg.targetExt + ' 副本');
   }
 

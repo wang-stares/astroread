@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.14 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.15 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.14 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.15 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.14) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.15) 下载：
 
-- **`AstroRead-0.10.14-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.14-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.14-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.15-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.15-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.15-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -94,6 +94,22 @@
 | pcap / pcapng 抓包协议分析 | X12 / EDIFACT 商务报文 |
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
+## v0.10.15 新能力截图
+
+编辑退出与未保存确认——图片编辑新增「返回预览」按钮与 Esc 退出，修改未保存时统一弹出「保存并继续 / 不保存 / 取消」；PDF 页面整理、源码编辑与 Markdown / RTF / 旧版 Office 也都有明确的退出路径：
+
+| 图片编辑退出确认 | Markdown 阅读模式 |
+| --- | --- |
+| ![图片编辑退出确认](docs/screenshots/editor-exit-confirm.png) | ![Markdown 阅读模式](docs/screenshots/md-read-mode.png) |
+
+文件属性——右键菜单、预览区「⋯」菜单、全屏灯箱信息按钮或 `Alt+Enter` 打开，所有格式都能查看基础信息；图片显示尺寸 / 宽高比 / EXIF，文本显示编码 / 行数 / 字符数，音视频显示时长与画面尺寸，PDF 显示版本，文件夹统计条目：
+
+| 图片属性（尺寸 / EXIF） | 文件夹属性（条目统计） |
+| --- | --- |
+| ![图片属性](docs/screenshots/props-image.png) | ![文件夹属性](docs/screenshots/props-folder.png) |
+
+![视频属性](docs/screenshots/props-video.png)
+
 ## v0.10.14 新能力截图
 
 文件管理——右键、预览区「⋯」菜单或快捷键 `F2` / `Delete` 即可重命名、移动到、删除文件与文件夹：
@@ -127,6 +143,16 @@ CAD / GIS 等文本型专业格式源码编辑——带行号、保留编码、�
 ![KML 源码编辑](docs/screenshots/source-edit.png)
 
 ## 功能一览
+
+- **编辑模式可退出 + 未保存确认（v0.10.15 修复）**：
+  - **图片编辑**：工具条新增「← 返回预览」，按 `Esc` 也能退出；有未保存的旋转 / 翻转 / 滤镜修改时统一弹出「保存并继续 / 不保存 / 取消」，选择保存会写回原文件并刷新预览，选择不保存则保持原文件一字节不变；没有修改时直接返回预览
+  - **PDF 页面整理**：工具条新增「← 返回预览」并支持 `Esc`，同样走未保存确认；源码编辑（KML / DXF / PDB 等）的「返回预览」与 `Esc` 也会在正文未保存时先询问，不再直接丢失修改
+  - **Markdown / RTF / 旧版 .doc·.ppt**：新增明确的「阅读 / 编辑」切换（Markdown 为「阅读 / 所见即所得 / 源码」三模式），`Esc` 可从编辑态退回阅读态；切换阅读模式保留当前未保存内容与未保存标记，不会丢改动，需要再次编辑点回「编辑 / 所见即所得」即可
+- **所有格式的「文件属性」（v0.10.15 新增）**：
+  - **统一入口**：文件列表右键菜单「属性」、预览区右上角「⋯」菜单「属性」、全屏灯箱工具条信息按钮，以及快捷键 `Alt+Enter`；文件夹、文本、代码、图片、文档、表格、演示、PDF、音视频、压缩包内虚拟条目与未知格式都能打开
+  - **按格式展示**：基础信息包含名称、类型（含 MIME）、大小（可读与精确字节）、扩展名、所在文件夹、修改 / 创建 / 访问时间与隐藏属性；文件夹统计包含项目数；图片显示格式、MIME、像素尺寸、宽高比、总像素与 EXIF 拍摄信息（相机、镜头、拍摄时间、快门、光圈、ISO、焦距、曝光补偿、白平衡、方向、GPS 坐标等，无 EXIF 时明确说明）；文本 / 代码 / Markdown / CSV 显示编码、行数、字符数、换行符类型（Markdown 另计标题数）；音视频显示时长、视频画面尺寸与宽高比；PDF 显示版本；实况照片显示厂商、配对视频或内嵌说明；压缩包内虚拟项标注只读且禁用「在文件夹中显示」
+  - **操作**：属性弹窗支持滚动查看、一键「复制属性」为纯文本与「在文件夹中显示」；`Esc`、点击遮罩、关闭按钮均可关闭
+  - **边界**：属性读取全部在本机离线完成；EXIF 只解析常见 JPEG / TIFF / PNG 标准字段，不显示厂商私有 MakerNote；音视频时长与画面尺寸取决于系统解码器，无法解码时会给出明确提示；HEIC 尺寸需先经内置解码组件解码，超大文件可能回退为提示文字
 
 - **文件管理：重命名 / 移动到 / 删除（v0.10.14 新增）**：
   - **三个入口**：文件列表右键菜单、预览区右上角「⋯」文件操作菜单，以及快捷键 `F2`（重命名）/ `Delete`（删除）；文件和文件夹都可以操作，只对当前文件夹列表里真实存在的项目开放，压缩包内虚拟条目与多文件列表不会误显示
@@ -342,6 +368,7 @@ src/renderer/index.html 界面骨架 + UMD 库脚本
 src/renderer/styles.css + extra-langs.css  深/浅双主题样式
 src/renderer/material.css  云母材质界面层（半透明面板、磨砂首页与浮层适配，v0.9.1）
 src/renderer/preview.js 各格式渲染器
+src/renderer/props.js  文件属性（基础信息、图片尺寸与 EXIF、文本编码统计、音视频元数据、PDF 版本，按需加载）
 src/renderer/editor.js + editor.css  统一编辑工作台（表格 / 文稿 / 演示 / SVG / 图片 / PDF / RTF）
 src/renderer/geo.js    CAD 图纸与地理测绘格式渲染（DWG/DXF、Shapefile/KML/GPX/GeoJSON/GML、LAS/测绘点）
 src/renderer/industry*.js  行业专业格式渲染（金融对账单、HL7/DICOM/NIfTI/FITS、SDF/PDB、G-code、Gerber/Excellon、IFC/STEP、pcap、X12/EDIFACT）
@@ -359,6 +386,7 @@ scripts/pack-installer.js 用 makensis 把绿色版封装为 Setup.exe（需先�
 scripts/make-update-manifest.js 生成更新清单（dist、上级目录与 update/AstroRead-update.json 静态 feed）
 scripts/test-updater.js  本地模拟更新服务器：分块续传、切源、暂停恢复、坏源、校验失败、双网络通道与缓存回退集成测试（19 项）
 scripts/test-fileops.js  文件操作核心单元测试（名称校验、重命名 / 移动冲突、文件夹递归、跨磁盘回退、回收站与永久删除）
+scripts/test-props.js  文件属性解析单元测试（大小端 EXIF、JPEG / PNG EXIF 定位、格式化与导出文本，8 项）
 scripts/make-fileops-fixture.sh  重建 test-files/_fileops 文件操作集成测试夹具
 ```
 
@@ -379,6 +407,9 @@ node scripts/make_psd.js test-files/设计稿.psd
 # 文件操作核心单元测试，并重建集成测试夹具 test-files/_fileops
 node scripts/test-fileops.js
 ./scripts/make-fileops-fixture.sh
+
+# 文件属性解析单元测试
+node scripts/test-props.js
 
 # 运行自动化验收（Linux 下需 xvfb-run），逐格式截图 + 输出 RESULT / FAILED_LIST
 OMNI_TEST=1 OMNI_TEST_DIR="$PWD/test-files" OMNI_SHOT_DIR=/tmp/omni-shots \
@@ -425,6 +456,7 @@ Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3）�
 - 影音：视频 / 音频是否可播放取决于 Electron 内置 Chromium 与系统解码器。MP4 / H.264 / WebM 等可直接播放；MOV / HEVC 依赖系统解码；AVI / WMV / FLV / RMVB / MPEG-TS 等无法解码时提示「用系统播放器打开」。WMA / APE / AMR / MIDI 等音频编码无法解码时同样给提示卡。
 - 其他：DMG / VHD 等磁盘映像目前仅展示文件信息卡；iWork 仅文件信息与启发式文字提取。
 - 窗口材质（云母 Mica）：依赖 Windows 11 22H2（build 22621）及以上与系统「透明效果」；Windows 10、旧版 Windows 11 或关闭透明效果时自动保持纯色并在设置页提示，偏好仍会保存，在支持的系统或开启透明效果后生效；非 Windows 系统始终为纯色。
+- 编辑退出与属性（v0.10.15）：图片编辑只提供旋转 / 翻转 / 滤镜并写回原格式；PDF 页面整理不改写正文；旧版二进制 .doc / .ppt / .wps / .dps 编辑的是提取出的文字并另存为现代副本，原文件保持不变；音视频属性依赖系统解码器，无法解码时会明确提示；
 - 文件管理：仅对当前文件夹列表里真实存在的单个文件或文件夹提供重命名 / 移动到 / 删除；压缩包内虚拟条目与多文件列表不提供这些操作。重命名 / 移动到不会覆盖同名项目，也不提供应用内撤销或批量多选；删除默认进系统回收站，回收站不可用时需再次确认才会永久删除。实况照片的配对视频不会随静态图自动改名、移动或删除。
 - 开机自启动：仅 Windows 支持，通过 `app.setLoginItemSettings` 写入当前用户启动项（名称「星阅 AstroRead」）；非 Windows 系统只保存偏好、不写启动项。若在 Windows「任务管理器 → 启动应用」或「设置 → 应用 → 启动」中禁用星阅，启动时不会强行改回，设置页会提示手动重新启用；卸载安装版会清理启动项；绿色版请先关闭开关再删除目录，或手动清理残留启动项。
 - 自动更新（Windows）：v0.9.2 / v0.9.3 内置的仍是旧 PowerShell 助手，需先手动安装一次 v0.9.4 安装程序；v0.9.4 起应用内升级通过 `wscript.exe` + VBScript 助手启动可见的 NSIS 安装向导（不再静默安装），依赖 Windows Script Host 与任务计划程序可用，若 12 秒内未就绪会提示错误并提供「运行安装程序」兜底；自动化验收环境为 Linux，VBS 助手与任务计划实机拉起由用户在本机测试确认。

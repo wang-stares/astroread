@@ -626,15 +626,36 @@
         updateCounts();
         refreshEditDirty();
       }
-      function closeEditor() {
-        editing = false;
-        if (editBar.parentNode) editBar.parentNode.removeChild(editBar);
-        if (editHost.parentNode) editHost.parentNode.removeChild(editHost);
-        previewHost.classList.remove('hidden');
-        strip.classList.remove('hidden');
-        dirtyChip(false);
-        setDirtyState(false, null);
+      let closingEditor = false;
+      async function closeEditor() {
+        if (closingEditor) return;
+        closingEditor = true;
+        try {
+          if (editorDirty) {
+            let proceed = false;
+            if (typeof opts.askDirty === 'function') proceed = await opts.askDirty();
+            else proceed = window.confirm('有未保存的修改，确定放弃修改并返回预览吗？');
+            if (!proceed) return;
+          }
+          editing = false;
+          document.removeEventListener('keydown', onSrcEditorKey, true);
+          if (editBar.parentNode) editBar.parentNode.removeChild(editBar);
+          if (editHost.parentNode) editHost.parentNode.removeChild(editHost);
+          previewHost.classList.remove('hidden');
+          strip.classList.remove('hidden');
+          dirtyChip(false);
+          setDirtyState(false, null);
+        } finally { closingEditor = false; }
       }
+      function onSrcEditorKey(e) {
+        if (e.key !== 'Escape' || e.defaultPrevented || !editing) return;
+        if (document.querySelector('.confirm-modal:not(.hidden), .pop-menu:not(.hidden), #ctxMenu:not(.hidden)')) return;
+        const lb = document.getElementById('lightbox'); if (lb && !lb.classList.contains('hidden')) return;
+        e.preventDefault(); e.stopPropagation();
+        closeEditor();
+      }
+      document.addEventListener('keydown', onSrcEditorKey, true);
+      onCleanup(function () { document.removeEventListener('keydown', onSrcEditorKey, true); });
       async function saveEdit() {
         const r = await omni.writeText(entry.path, fromLf(ta.value, eol), { encoding: encoding });
         text = ta.value; saved = text; editorDirty = false;
@@ -802,7 +823,7 @@
       onWysInput();
     }
     async function runCmd(cmd) {
-      if (!editable) return;
+      if (!editable || mode !== 'wys') return;
       restoreSelection(); wysEl.focus();
       try {
         if (cmd === 'bold' || cmd === 'italic' || cmd === 'strikeThrough' || cmd === 'insertUnorderedList' || cmd === 'insertOrderedList' || cmd === 'insertHorizontalRule') {
@@ -855,7 +876,7 @@
         '<span class="chip"><b data-md-chars>' + chars.toLocaleString() + '</b> 字符</span>' +
         (parts.fm && editable ? '' : '') +
         '<span class="strip-spacer"></span>' + tools +
-        '<span class="edit-seg"><button class="mini-btn' + (mode === 'wys' ? ' on' : '') + '" data-md-mode="wys">所见即所得</button><button class="mini-btn' + (mode === 'source' ? ' on' : '') + '" data-md-mode="source">源码</button></span>' +
+        '<span class="edit-seg"><button class="mini-btn' + (mode === 'read' ? ' on' : '') + '" data-md-mode="read">阅读</button><button class="mini-btn' + (mode === 'wys' ? ' on' : '') + '" data-md-mode="wys">所见即所得</button><button class="mini-btn' + (mode === 'source' ? ' on' : '') + '" data-md-mode="source">源码</button></span>' +
         (editable ? '' : '<span class="chip warn">' + esc(blocked) + '</span>') +
         '<span class="edit-dirty hidden" data-dirty>● 未保存</span>' +
         (editable ? '<button class="mini-btn save-btn" data-save disabled>保存</button>' : '');
@@ -882,19 +903,28 @@
     }
     function applyModeVisibility() {
       if (mode === 'source') { wysWrap.classList.add('hidden'); srcEl.classList.remove('hidden'); }
-      else { srcEl.classList.add('hidden'); wysWrap.classList.remove('hidden'); }
+      else {
+        srcEl.classList.add('hidden');
+        wysWrap.classList.remove('hidden');
+        wysWrap.classList.toggle('md-reading', mode === 'read');
+        wysEl.setAttribute('contenteditable', (editable && mode === 'wys') ? 'true' : 'false');
+      }
     }
     async function switchMode(next) {
       if (next === mode) return;
-      if (mode === 'wys' && next === 'source') {
+      if (next !== 'read' && next !== 'wys' && next !== 'source') return;
+      if ((mode === 'wys' || mode === 'read') && next === 'source') {
         source = currentMarkdown();
         srcEl.value = source;
         mode = 'source'; applyModeVisibility(); paintBar(); updateCountsDom();
-      } else if (mode === 'source' && next === 'wys') {
+      } else if (mode === 'source' && (next === 'wys' || next === 'read')) {
         source = srcEl.value;
         wysTouched = false;
         await fillWys(source);
-        mode = 'wys'; applyModeVisibility(); paintBar(); updateCountsDom();
+        check(token);
+        mode = next; applyModeVisibility(); paintBar(); updateCountsDom();
+      } else if ((mode === 'wys' || mode === 'read') && (next === 'wys' || next === 'read')) {
+        mode = next; applyModeVisibility(); paintBar(); updateCountsDom();
       }
     }
     async function save() {
@@ -965,6 +995,16 @@
       }
     });
     // 快捷键在 WYS 中保留浏览器原生的 Ctrl+B / Ctrl+I
+    function onMdKey(e) {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (mode !== 'wys' && mode !== 'source') return;
+      if (document.querySelector('.confirm-modal:not(.hidden), .pop-menu:not(.hidden), #ctxMenu:not(.hidden)')) return;
+      const lb = document.getElementById('lightbox'); if (lb && !lb.classList.contains('hidden')) return;
+      e.preventDefault(); e.stopPropagation();
+      switchMode('read');
+    }
+    document.addEventListener('keydown', onMdKey, true);
+    onCleanup(function () { document.removeEventListener('keydown', onMdKey, true); });
     paintBar();
     updateCountsDom();
   }

@@ -1184,9 +1184,10 @@
     $('#pvOpenExt').disabled = !A.selectedEntry || A.selectedEntry.isDir || virt;
     const opsBtn = $('#btnFileOps');
     if (opsBtn) {
-      const canOps = canManageEntry(A.selectedEntry);
-      opsBtn.disabled = !canOps;
-      if (!canOps) closeFileOpsMenu();
+      const hasEntry = !!A.selectedEntry;
+      opsBtn.disabled = !hasEntry;
+      syncFileOpsMenuItems();
+      if (!hasEntry) closeFileOpsMenu();
     }
   }
   async function selectArchiveEntry(archiveEntry, vEntry) {
@@ -1215,6 +1216,7 @@
         archiveContext: archiveEntry,
         goBackArchive: function () { A.archiveOrigin = null; selectEntry(archiveEntry); },
         refreshMeta: function () { if (A.selectedEntry === vEntry) updateHeader(vEntry); },
+        askDirty: function () { return ensureNoDirty(); },
         reloadCurrent: function () { try { return selectEntry(vEntry, true); } catch (e) {} }
       });
     } catch (e) { console.error(e); }
@@ -1247,6 +1249,7 @@
         toast: toastApp,
         openArchiveEntry: selectArchiveEntry,
         refreshMeta: function () { if (A.selectedEntry === entry) updateHeader(entry); },
+        askDirty: function () { return ensureNoDirty(); },
         reloadCurrent: function () { try { return selectEntry(entry, true); } catch (e) {} }
       });
     } catch (e) { console.error(e); }
@@ -1304,7 +1307,7 @@
     if (!entry) return;
     let list, idx = 0;
     if (entry._virtual) {
-      list = [{ name: entry.name, path: entry.path, url: entry.url, _src: overrideSrc || entry.url }];
+      list = [{ name: entry.name, path: entry.path, url: entry.url, kind: entry.kind || 'image', ext: entry.ext || '', mime: entry.mime || '', size: entry.size, mtimeMs: entry.mtimeMs, _virtual: true, _src: overrideSrc || entry.url }];
     } else if (entry.kind === 'image') {
       list = A.filtered.filter(function (e) { return !e.isDir && e.kind === 'image'; });
       idx = list.findIndex(function (e) { return e.path === entry.path; });
@@ -1330,6 +1333,7 @@
   }
   function lbZoomBy(f) { LB.zoom = clamp(LB.zoom * f, 0.05, 30); lbApply(); }
   function bindLightbox() {
+    $('#lbInfo').addEventListener('click', function () { const item = LB.list[LB.idx]; if (item) openFileProperties(item); });
     $('#lbClose').addEventListener('click', closeLightbox);
     $('#lbPrev').addEventListener('click', function () { lbStep(-1); });
     $('#lbNext').addEventListener('click', function () { lbStep(1); });
@@ -1366,6 +1370,7 @@
   const FILEOP = { resolver: null };
   const REN = { entry: null, busy: false };
   const FILE_OPS = { open: false };
+  const PROPS = { open: false, entry: null, seq: 0, data: null, loading: false };
   const FOP_BUSY_CODES = { EBUSY: 1, EPERM: 1, EACCES: 1 };
 
   function waitMs(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
@@ -1401,7 +1406,7 @@
     const btn = $('#btnFileOps'), menu = $('#fileOpsMenu');
     if (!btn || !menu || !FILE_OPS.open) return;
     const pad = 8, r = btn.getBoundingClientRect();
-    const mw = menu.offsetWidth || 208, mh = menu.offsetHeight || 186;
+    const mw = menu.offsetWidth || 208, mh = menu.offsetHeight || 222;
     let left = Math.min(r.right - mw, window.innerWidth - pad - mw);
     if (left < pad) left = pad;
     let top = r.bottom + 7;
@@ -1411,14 +1416,129 @@
     menu.style.top = Math.round(top) + 'px';
     menu.style.right = 'auto';
   }
+  function syncFileOpsMenuItems() {
+    const menu = $('#fileOpsMenu'); if (!menu) return;
+    const canOps = canManageEntry(A.selectedEntry);
+    menu.querySelectorAll('[data-fop-manage]').forEach(function (el) { el.classList.toggle('hidden', !canOps); });
+  }
   function toggleFileOpsMenu(force) {
-    const next = (typeof force === 'boolean' ? force : !FILE_OPS.open) && canManageEntry(A.selectedEntry);
-    if (next) closeOpenMenu();
+    const next = (typeof force === 'boolean' ? force : !FILE_OPS.open) && !!A.selectedEntry;
+    if (next) { closeOpenMenu(); syncFileOpsMenuItems(); }
     FILE_OPS.open = next;
     const menu = $('#fileOpsMenu'), btn = $('#btnFileOps');
     if (menu) menu.classList.toggle('hidden', !next);
     if (btn) btn.setAttribute('aria-expanded', next ? 'true' : 'false');
     if (next) positionFileOpsMenu();
+  }
+
+  /* ------------------------- 文件属性（所有格式通用） ------------------------- */
+  function copyPlainText(text, okMsg) {
+    const done = function () { toastApp(okMsg || '已复制到剪贴板'); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { fallbackCopyPlain(text, okMsg); });
+        return;
+      }
+    } catch (e) {}
+    fallbackCopyPlain(text, okMsg);
+  }
+  function fallbackCopyPlain(text, okMsg) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      toastApp(ok ? (okMsg || '已复制到剪贴板') : '复制失败');
+    } catch (e) { toastApp('复制失败'); }
+  }
+  function propsSectionHtml(sec) {
+    const rows = (sec.rows || []).map(function (r) {
+      return '<div class="props-row"><dt>' + esc(r.label) + '</dt><dd>' + esc(r.value) + '</dd></div>';
+    }).join('');
+    return '<section class="props-sec">' +
+      '<div class="props-sec-h"><svg class="ic"><use href="#' + esc(sec.icon || 'i-info') + '"/></svg><span>' + esc(sec.title || '') + '</span></div>' +
+      '<dl class="props-grid">' + rows + '</dl></section>';
+  }
+  function propsHeader(entry) {
+    const isDir = !!(entry && (entry.isDir || entry.kind === 'folder'));
+    const ext = entry && entry.ext ? ' · ' + String(entry.ext).toUpperCase() : '';
+    const type = isDir ? '文件夹' : kindLabel(entry || {});
+    $('#propsTitle').textContent = (entry && entry.name) || '文件属性';
+    $('#propsTitle').title = (entry && entry.name) || '';
+    $('#propsSub').textContent = type + ext + (entry && entry._virtual ? ' · 压缩包内' : '');
+    const iconEl = $('#propsIcon');
+    if (iconEl) {
+      iconEl.style.background = isDir ? 'linear-gradient(140deg,#4f7dff,#7aa2ff)' : tileGrad(entry);
+      iconEl.innerHTML = isDir ? '<svg class="ic"><use href="#i-folder"/></svg>' : esc(tileMark(entry));
+    }
+  }
+  function renderPropsData(data) {
+    const el = $('#propsIcon');
+    if (el) {
+      const grad = Array.isArray(data.grad) ? data.grad : ['#64748b', '#94a3b8'];
+      el.style.background = data.isDir ? 'linear-gradient(140deg,#4f7dff,#7aa2ff)' : 'linear-gradient(140deg,' + grad[0] + ',' + grad[1] + ')';
+      el.innerHTML = data.isDir ? '<svg class="ic"><use href="#i-folder"/></svg>' : esc(data.mark || '?');
+    }
+    $('#propsTitle').textContent = data.name || '文件属性';
+    $('#propsTitle').title = data.name || '';
+    $('#propsSub').textContent = data.subtitle || '';
+    $('#propsBody').innerHTML = (data.sections || []).map(propsSectionHtml).join('');
+    $('#propsCopy').disabled = false;
+    $('#propsLocate').disabled = !!data.virtual || !data.path;
+  }
+  function renderPropsFallback(entry, err) {
+    PROPS.data = null;
+    const isDir = !!(entry && (entry.isDir || entry.kind === 'folder'));
+    propsHeader(entry);
+    const rows = [];
+    rows.push({ label: '名称', value: entry && entry.name || '—' });
+    rows.push({ label: '类型', value: isDir ? '文件夹' : kindLabel(entry || {}) });
+    if (!isDir && entry && Number.isFinite(Number(entry.size))) {
+      rows.push({ label: '大小', value: fmtSize(entry.size) + '（' + Number(entry.size).toLocaleString() + ' 字节）' });
+    }
+    const loc = entry && (entry._displayPath || entry.path);
+    if (loc) rows.push({ label: entry._virtual ? '位置' : '所在文件夹', value: entry._virtual ? loc : loc.replace(/[\\/][^\\/]*$/, '') });
+    if (entry && Number.isFinite(Number(entry.mtimeMs))) rows.push({ label: '修改时间', value: fmtDate(entry.mtimeMs) });
+    $('#propsBody').innerHTML = propsSectionHtml({ title: '基本信息', icon: 'i-info', rows: rows }) +
+      '<div class="props-error">读取部分属性时出错：' + esc((err && err.message) || err || '未知错误') + '</div>';
+    $('#propsCopy').disabled = false;
+    $('#propsLocate').disabled = !entry || !!entry._virtual;
+  }
+  async function openFileProperties(entry) {
+    if (!entry) return false;
+    closeContextMenu(); closeFileOpsMenu(); closeOpenMenu();
+    const seq = ++PROPS.seq;
+    PROPS.open = true; PROPS.entry = entry; PROPS.data = null; PROPS.loading = true;
+    propsHeader(entry);
+    $('#propsBody').innerHTML = '<div class="props-loading"><div class="spinner"></div><span>正在读取属性…</span></div>';
+    $('#propsCopy').disabled = true;
+    $('#propsLocate').disabled = true;
+    $('#propsModal').classList.remove('hidden');
+    setTimeout(function () { try { $('#propsClose').focus({ preventScroll: true }); } catch (e) {} }, 30);
+    try {
+      if (!window.AstroProps) {
+        if (!window.OmniLibs || !window.OmniLibs.load) throw new Error('属性组件未加载');
+        await window.OmniLibs.load('props');
+      }
+      if (seq !== PROPS.seq || !PROPS.open) return false;
+      if (!window.AstroProps) throw new Error('属性组件加载失败');
+      const data = await window.AstroProps.collect(entry);
+      if (seq !== PROPS.seq || !PROPS.open) return false;
+      PROPS.data = data; PROPS.loading = false;
+      renderPropsData(data);
+      return true;
+    } catch (e) {
+      if (seq !== PROPS.seq || !PROPS.open) return false;
+      PROPS.loading = false;
+      renderPropsFallback(entry, e);
+      return false;
+    }
+  }
+  function closePropsModal() {
+    if (!PROPS.open) return;
+    PROPS.open = false; PROPS.seq++; PROPS.entry = null; PROPS.data = null; PROPS.loading = false;
+    $('#propsModal').classList.add('hidden');
   }
 
   /* 把最近打开记录、文件名与 URL 同步到操作后的新路径；删除时移除对应项 */
@@ -1751,6 +1871,7 @@
       items.push({ icon: 'i-move', label: '移动到…', fn: function () { chooseMoveEntry(entry); } });
     }
     items.push({ sep: true });
+    items.push({ icon: 'i-info', label: '属性', kbd: 'Alt+Enter', fn: function () { openFileProperties(entry); } });
     items.push({ icon: 'i-copy', label: '复制文件路径', fn: function () { copyPath(entry.path); } });
     if (manage) {
       items.push({ sep: true });
@@ -2310,6 +2431,8 @@
       e.stopPropagation();
       const entry = A.selectedEntry;
       closeFileOpsMenu();
+      if (!entry) return;
+      if (b.dataset.fop === 'props') { openFileProperties(entry); return; }
       if (!canManageEntry(entry)) { toastApp('请先选择当前文件夹里的文件'); return; }
       if (b.dataset.fop === 'rename') openRenameDialog(entry);
       else if (b.dataset.fop === 'move') chooseMoveEntry(entry);
@@ -2336,6 +2459,22 @@
     $('#foOk').addEventListener('click', function () { closeFileOp(true); });
     $('#foCancel').addEventListener('click', function () { closeFileOp(false); });
     $('#fileOpModal').addEventListener('mousedown', function (e) { if (e.target === this) closeFileOp(false); });
+    // 文件属性弹窗
+    $('#propsClose').addEventListener('click', closePropsModal);
+    $('#propsOk').addEventListener('click', closePropsModal);
+    $('#propsModal').addEventListener('mousedown', function (e) { if (e.target === this) closePropsModal(); });
+    $('#propsCopy').addEventListener('click', function () {
+      if (!PROPS.entry) return;
+      let txt = '';
+      if (PROPS.data && window.AstroProps && window.AstroProps.toText) txt = window.AstroProps.toText(PROPS.data);
+      if (!txt) txt = [PROPS.entry.name || '', PROPS.entry._displayPath || PROPS.entry.path || ''].filter(Boolean).join('\n');
+      copyPlainText(txt, '已复制文件属性');
+    });
+    $('#propsLocate').addEventListener('click', function () {
+      const en = PROPS.entry; if (!en || en._virtual) return;
+      closePropsModal();
+      try { omni.showInFolder(en.path); } catch (e) {}
+    });
     // 未保存确认弹窗
     $('#unsavedSave').addEventListener('click', function () { closeUnsaved('save'); });
     $('#unsavedDiscard').addEventListener('click', function () { closeUnsaved('discard'); });
@@ -2443,6 +2582,10 @@
   }
 
   function onKeyDown(e) {
+    if (PROPS.open) {
+      if (e.key === 'Escape') { closePropsModal(); e.preventDefault(); }
+      return;
+    }
     if (FILEOP.resolver) {
       if (e.key === 'Escape') { closeFileOp(false); e.preventDefault(); }
       return;
@@ -2472,6 +2615,7 @@
     }
     if (LB.open) {
       if (e.key === 'Escape') { closeLightbox(); e.preventDefault(); }
+      else if (e.altKey && e.key === 'Enter') { const item = LB.list[LB.idx]; if (item) { openFileProperties(item); e.preventDefault(); } }
       else if (e.key === 'ArrowLeft') { lbStep(-1); e.preventDefault(); }
       else if (e.key === 'ArrowRight') { lbStep(1); e.preventDefault(); }
       else if (e.key === '+' || e.key === '=') { lbZoomBy(1.25); e.preventDefault(); }
@@ -2480,6 +2624,11 @@
       return;
     }
     if (e.key === 'Escape') { closeContextMenu(); closeFileOpsMenu(); if (typing) e.target.blur(); return; }
+    if (e.altKey && e.key === 'Enter') {
+      const en = getSelectedEntry();
+      if (en) { e.preventDefault(); openFileProperties(en); }
+      return;
+    }
     if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); return; }
     if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); return; }
     if (e.key === 'F5') { e.preventDefault(); refreshCurrent(); return; }
@@ -2759,6 +2908,9 @@
     moveSelectedTo: function (destDir) { return performMove(A.selectedEntry, destDir); },
     requestDeleteSelected: function () { return requestDeleteEntry(A.selectedEntry); },
     deleteSelectedNow: function () { return deleteEntryNow(A.selectedEntry); },
+    openProperties: function (entry) { return openFileProperties(entry || A.selectedEntry); },
+    closeProperties: closePropsModal,
+    propsState: function () { return { open: PROPS.open, loading: PROPS.loading, hasData: !!PROPS.data, entry: PROPS.entry && PROPS.entry.path }; },
     state: A
   };
 

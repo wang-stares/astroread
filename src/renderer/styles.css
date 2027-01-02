@@ -2006,3 +2006,65 @@ html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .24); }
   .geo-main { flex-direction: column; }
   .cad-side, .geo-side { width: auto; max-height: 40%; border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* ============================================================
+   文件属性弹窗（所有格式通用）
+   ============================================================ */
+.props-modal { z-index: 240; }
+.props-dialog {
+  width: min(620px, 100%); max-height: min(84vh, 780px); display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
+  box-shadow: var(--shadow-pop); overflow: hidden;
+  animation: updIn .16s cubic-bezier(.2, .8, .2, 1) both;
+}
+.props-head {
+  flex: none; display: flex; align-items: center; gap: 13px; padding: 18px 18px 14px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 8%, var(--surface)) 0%, var(--surface) 64%);
+  border-bottom: 1px solid var(--line);
+}
+.props-icon {
+  width: 46px; height: 46px; border-radius: 14px; flex: none; overflow: hidden;
+  display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .2px;
+  background: linear-gradient(140deg, #64748b, #94a3b8);
+  box-shadow: 0 8px 18px -10px rgba(15, 23, 42, .55);
+}
+.props-icon .ic { width: 22px; height: 22px; }
+.props-head-text { flex: 1; min-width: 0; }
+.props-eyebrow { font-size: 9.5px; font-weight: 750; letter-spacing: 1.6px; color: var(--accent-text); }
+.props-title { margin: 2px 0 2px; font-size: 16px; font-weight: 760; letter-spacing: -.01em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.props-sub { margin: 0; font-size: 11.5px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.props-x { flex: none; }
+.props-body {
+  flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 16px;
+  display: flex; flex-direction: column; gap: 10px; background: var(--surface);
+}
+.props-sec { flex: none; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-soft); overflow: hidden; }
+.props-sec-h {
+  display: flex; align-items: center; gap: 7px; padding: 9px 12px 8px;
+  font-size: 11.5px; font-weight: 700; color: var(--text2);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+.props-sec-h .ic { width: 13px; height: 13px; color: var(--accent-text); }
+.props-grid { margin: 0; padding: 4px 12px 6px; }
+.props-row {
+  display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; align-items: start;
+  padding: 6px 0; border-bottom: 1px dashed color-mix(in srgb, var(--line) 76%, transparent);
+}
+.props-row:last-child { border-bottom: 0; }
+.props-row dt { font-size: 11.5px; color: var(--text3); line-height: 1.55; }
+.props-row dd { margin: 0; font-size: 12px; color: var(--text); line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; user-select: text; }
+.props-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 170px; color: var(--text3); font-size: 12px; }
+.props-error { padding: 8px 11px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 11.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.props-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 11px 16px 13px; border-top: 1px solid var(--line); background: var(--surface); }
+.props-foot .strip-spacer { flex: 1; min-width: 6px; }
+.props-foot .btn .ic { width: 13px; height: 13px; margin-right: 4px; }
+@media (max-width: 520px) {
+  .props-dialog { max-height: 88vh; }
+  .props-row { grid-template-columns: 76px minmax(0, 1fr); gap: 8px; }
+}
+
+/* 阅读模式（退出编辑后的干净纸面） */
+.md-wys-wrap.md-reading .md-wys { padding-bottom: 64px; cursor: default; }
+.rtf-reading .rtf-wys, .legacy-reading .legacy-paper { cursor: default; }
+.rtf-reading .doc-edit-pane, .legacy-reading .doc-edit-pane { background: var(--surface); }

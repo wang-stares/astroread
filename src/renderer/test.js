@@ -2331,7 +2331,7 @@
         const ctxKbd = Array.from(ctx.querySelectorAll('.ctx-item kbd')).map(function (x) { return x.textContent; });
         log('FILEOPS_CTX ' + JSON.stringify({ visible: !ctx.classList.contains('hidden'), labels: ctxLabels, kbd: ctxKbd }));
         fcheck('context-menu-actions', !ctx.classList.contains('hidden') && ctxLabels.indexOf('重命名') >= 0 && ctxLabels.indexOf('移动到…') >= 0 && ctxLabels.indexOf('删除') >= 0 && ctxLabels.indexOf('复制文件路径') >= 0);
-        fcheck('context-menu-kbd', ctxKbd.join(',') === 'F2,Delete');
+        fcheck('context-menu-kbd', ctxKbd.join(',') === 'F2,Alt+Enter,Delete');
         await shot('fo01-context-menu');
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(140);
         fcheck('context-menu-escape', ctx.classList.contains('hidden'));
@@ -2342,7 +2342,7 @@
         const fops = Array.from(fom.querySelectorAll('.pop-item span')).map(function (x) { return x.textContent; });
         log('FILEOPS_MENU ' + JSON.stringify({ hidden: fom.classList.contains('hidden'), left: Math.round(fomRect.left), right: Math.round(fomRect.right), top: Math.round(fomRect.top), bottom: Math.round(fomRect.bottom), vw: window.innerWidth, vh: window.innerHeight, items: fops }));
         fcheck('fileops-menu-visible', !fom.classList.contains('hidden') && fomRect.left >= 7 && fomRect.right <= window.innerWidth - 7 && fomRect.top >= 7 && fomRect.bottom <= window.innerHeight - 7);
-        fcheck('fileops-menu-items', fops.join('|') === '重命名|移动到…|复制文件路径|删除');
+        fcheck('fileops-menu-items', fops.join('|') === '属性|重命名|移动到…|复制文件路径|删除');
         fcheck('fileops-menu-expanded', document.querySelector('#btnFileOps').getAttribute('aria-expanded') === 'true');
         await shot('fo01b-fileops-menu');
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(150);
@@ -2483,6 +2483,377 @@
     } catch (e) {
       log('FILEOPS_ERROR ' + (e && (e.stack || e.message) || String(e)));
       results.push({ name: '文件操作专项', ok: false });
+    }
+
+    // 8.95 编辑退出与文件属性专项
+    {
+      const exitFails = [], propFails = [];
+      const exCheck = function (name, cond, detail) {
+        if (!cond) exitFails.push(name);
+        log('EXIT_CHECK ' + name + ' ' + (cond ? 'ok' : 'FAIL') + (detail ? ' | ' + detail : ''));
+      };
+      const prCheck = function (name, cond, detail) {
+        if (!cond) propFails.push(name);
+        log('PROPS_CHECK ' + name + ' ' + (cond ? 'ok' : 'FAIL') + (detail ? ' | ' + detail : ''));
+      };
+      const wf = async function (fn, ms) {
+        const limit = Date.now() + (ms || 4000);
+        while (Date.now() < limit) {
+          try { if (await fn()) return true; } catch (e) {}
+          await wait(80);
+        }
+        return false;
+      };
+      const rb = async function (p) {
+        const r = await omni.readBuffer(p, { maxBytes: 48 * 1024 * 1024 });
+        return new Uint8Array(r.data);
+      };
+      const sameBytes = function (a, b) {
+        if (!a || !b || a.length !== b.length) return false;
+        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+        return true;
+      };
+      const modalVis = function () { return !document.querySelector('#unsavedModal').classList.contains('hidden'); };
+      const propsBodyText = function () { return (document.querySelector('#propsBody') || {}).innerText || ''; };
+      const propsReady = async function (ms) {
+        await wf(function () {
+          const st = OmniUI.propsState();
+          return st.open && !st.loading && !!document.querySelector('#propsBody .props-sec, #propsBody .props-error');
+        }, ms || 9000);
+        return OmniUI.propsState();
+      };
+      const closeProps = async function () {
+        const b = document.querySelector('#propsOk'); if (b) b.click();
+        await wait(180);
+      };
+
+      // A. 图片编辑：返回按钮 / Esc / 取消 / 不保存 / 保存并继续
+      try {
+        await OmniUI.openFileInFolder(dir + '/_edit/photo.jpg');
+        await wait(1100);
+        const imBefore = await rb(dir + '/_edit/photo.jpg');
+        const eb = document.querySelector('#pvBody .img-toolbar [data-img="edit"]');
+        exCheck('image-edit-entry', !!eb);
+        if (eb) {
+          eb.click();
+          await wf(function () { return !!document.querySelector('#pvBody .imged-layout'); }, 3000);
+          const exitBtn = document.querySelector('#pvBody [data-im-exit]');
+          exCheck('image-exit-button', !!exitBtn && !!document.querySelector('#pvBody [data-im-bar]'));
+          const rot = document.querySelector('#pvBody [data-im-rot="90"]'); if (rot) rot.click();
+          await wait(320);
+          exCheck('image-exit-dirty', window.Preview && window.Preview.isDirty());
+          if (exitBtn) exitBtn.click();
+          await wf(modalVis, 1500);
+          exCheck('image-exit-asks-unsaved', modalVis() && !!document.querySelector('#pvBody .imged-layout'));
+          await wait(320);
+          await shot('x10-image-exit-unsaved');
+          document.querySelector('#unsavedCancel').click();
+          await wait(260);
+          exCheck('image-exit-cancel-stays', !modalVis() && !!document.querySelector('#pvBody .imged-layout') && !!document.querySelector('#pvBody [data-im-bar]'));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await wf(modalVis, 1500);
+          exCheck('image-exit-esc-asks', modalVis() && !!document.querySelector('#pvBody .imged-layout'));
+          document.querySelector('#unsavedDiscard').click();
+          await wf(function () { return !!document.querySelector('#pvBody .img-canvas img') && !document.querySelector('#pvBody .imged-layout'); }, 5000);
+          await wait(200);
+          exCheck('image-exit-discard-returns', !!document.querySelector('#pvBody .img-canvas img') && !document.querySelector('#pvBody .imged-layout'));
+          exCheck('image-exit-discard-clean', window.Preview && !window.Preview.isDirty());
+          exCheck('image-exit-discard-keeps-file', sameBytes(imBefore, await rb(dir + '/_edit/photo.jpg')));
+          await shot('x11-image-exit-back');
+
+          // 无修改时直接返回，不弹未保存确认
+          const eb0 = document.querySelector('#pvBody .img-toolbar [data-img="edit"]');
+          if (eb0) {
+            eb0.click();
+            await wf(function () { return !!document.querySelector('#pvBody .imged-layout'); }, 3000);
+            const x0 = document.querySelector('#pvBody [data-im-exit]');
+            if (x0) x0.click();
+            await wf(function () { return !!document.querySelector('#pvBody .img-canvas img') && !document.querySelector('#pvBody .imged-layout') && !modalVis(); }, 4000);
+            exCheck('image-exit-clean-direct', !!document.querySelector('#pvBody .img-canvas img') && !document.querySelector('#pvBody .imged-layout') && !modalVis());
+          }
+          // 修改后 Esc → 保存并继续
+          const eb2 = document.querySelector('#pvBody .img-toolbar [data-img="edit"]');
+          if (eb2) {
+            eb2.click();
+            await wf(function () { return !!document.querySelector('#pvBody .imged-layout'); }, 3000);
+            const rot2 = document.querySelector('#pvBody [data-im-rot="90"]'); if (rot2) rot2.click();
+            await wait(320);
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await wf(modalVis, 1500);
+            exCheck('image-exit-save-modal', modalVis());
+            document.querySelector('#unsavedSave').click();
+            await wf(function () { return !!document.querySelector('#pvBody .img-canvas img') && !document.querySelector('#pvBody .imged-layout'); }, 7000);
+            await wait(300);
+            exCheck('image-exit-save-reloads', !!document.querySelector('#pvBody .img-canvas img') && !document.querySelector('#pvBody .imged-layout'));
+            exCheck('image-exit-save-clean', window.Preview && !window.Preview.isDirty());
+            const imAfter = await rb(dir + '/_edit/photo.jpg');
+            exCheck('image-exit-save-wrote-file', !sameBytes(imBefore, imAfter));
+            await shot('x12-image-exit-saved');
+          }
+        }
+
+        // B. PDF 页面整理：返回预览 / 不保存 / 无修改直接返回
+        await OmniUI.openFileInFolder(dir + '/_edit/使用手册.pdf');
+        await wait(2400);
+        const pdfBefore = await rb(dir + '/_edit/使用手册.pdf');
+        const po = document.querySelector('#pvBody [data-pdf="organize"]');
+        exCheck('pdf-organize-entry', !!po);
+        if (po) {
+          po.click();
+          await wf(function () { return !!document.querySelector('#pvBody .pof-card'); }, 4000);
+          const pofExit = document.querySelector('#pvBody [data-pof-exit]');
+          exCheck('pdf-exit-button', !!pofExit);
+          const pr = document.querySelector('#pvBody .pof-card [data-pof-act="rotr"]'); if (pr) pr.click();
+          await wait(400);
+          exCheck('pdf-exit-dirty', window.Preview && window.Preview.isDirty());
+          if (pofExit) pofExit.click();
+          await wf(modalVis, 1500);
+          exCheck('pdf-exit-asks-unsaved', modalVis() && !!document.querySelector('#pvBody .pof-shell'));
+          await wait(320);
+          await shot('x13-pdf-exit-unsaved');
+          document.querySelector('#unsavedDiscard').click();
+          await wf(function () { return !!document.querySelector('#pvBody .pdf-pages') && !document.querySelector('#pvBody .pof-shell'); }, 7000);
+          await wait(250);
+          exCheck('pdf-exit-discard-returns', !!document.querySelector('#pvBody .pdf-pages') && !document.querySelector('#pvBody .pof-shell'));
+          exCheck('pdf-exit-discard-keeps-file', sameBytes(pdfBefore, await rb(dir + '/_edit/使用手册.pdf')));
+          await shot('x14-pdf-exit-back');
+          const po2 = document.querySelector('#pvBody [data-pdf="organize"]');
+          if (po2) {
+            po2.click();
+            await wf(function () { return !!document.querySelector('#pvBody .pof-card'); }, 4000);
+            const x2 = document.querySelector('#pvBody [data-pof-exit]');
+            if (x2) x2.click();
+            await wf(function () { return !!document.querySelector('#pvBody .pdf-pages') && !document.querySelector('#pvBody .pof-shell') && !modalVis(); }, 7000);
+            exCheck('pdf-exit-clean-direct', !!document.querySelector('#pvBody .pdf-pages') && !document.querySelector('#pvBody .pof-shell') && !modalVis());
+          }
+        }
+
+        // C. 结构化格式源码编辑：未保存修改退出时确认；取消保留；不保存不改原文件
+        await OmniUI.openFileInFolder(dir + '/_edit/测绘示例.kml');
+        await wait(1200);
+        const kmlBefore = await rb(dir + '/_edit/测绘示例.kml');
+        const sEdit = document.querySelector('#pvBody [data-src-edit]');
+        exCheck('source-edit-entry', !!sEdit);
+        if (sEdit) {
+          sEdit.click();
+          await wf(function () { return !!document.querySelector('#pvBody textarea.edit-ta'); }, 3000);
+          const ta = document.querySelector('#pvBody textarea.edit-ta');
+          if (ta) {
+            ta.value += '\n<!-- 退出测试未保存 -->\n';
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+            await wait(260);
+            const back = document.querySelector('#pvBody [data-src-back]');
+            exCheck('source-edit-back-button', !!back);
+            if (back) back.click();
+            await wf(modalVis, 1500);
+            exCheck('source-exit-asks-unsaved', modalVis() && !!document.querySelector('#pvBody textarea.edit-ta'));
+            await wait(320);
+            await shot('x15-source-exit-unsaved');
+            document.querySelector('#unsavedCancel').click();
+            await wait(260);
+            exCheck('source-exit-cancel-stays', !modalVis() && !!document.querySelector('#pvBody textarea.edit-ta'));
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await wf(modalVis, 1500);
+            exCheck('source-exit-esc-asks', modalVis());
+            document.querySelector('#unsavedDiscard').click();
+            await wf(function () { return !!document.querySelector('#pvBody [data-src-edit]') && !document.querySelector('#pvBody textarea.edit-ta'); }, 4000);
+            await wait(250);
+            exCheck('source-exit-discard-returns', !!document.querySelector('#pvBody [data-src-edit]') && !document.querySelector('#pvBody textarea.edit-ta'));
+            exCheck('source-exit-discard-clean', window.Preview && !window.Preview.isDirty());
+            exCheck('source-exit-discard-keeps-file', sameBytes(kmlBefore, await rb(dir + '/_edit/测绘示例.kml')));
+            await shot('x16-source-exit-back');
+          }
+        }
+
+        // D. Markdown / RTF / 旧版 Office：可退出到阅读模式，Esc 也能退出编辑
+        await OmniUI.openFileInFolder(dir + '/_edit/说明.md');
+        await wait(1200);
+        {
+          const wys = document.querySelector('#pvBody [data-md-wys]');
+          const modes = Array.from(document.querySelectorAll('#pvBody [data-md-mode]')).map(function (b) { return b.getAttribute('data-md-mode'); });
+          exCheck('md-has-read-mode', modes.indexOf('read') >= 0 && modes.indexOf('wys') >= 0 && modes.indexOf('source') >= 0, modes.join(','));
+          exCheck('md-default-editable', !!wys && wys.getAttribute('contenteditable') === 'true');
+          const rbBtn = document.querySelector('#pvBody [data-md-mode="read"]');
+          if (rbBtn) rbBtn.click();
+          await wait(360);
+          const wysR = document.querySelector('#pvBody [data-md-wys]');
+          exCheck('md-read-mode-non-editable', !!wysR && wysR.getAttribute('contenteditable') === 'false' && !document.querySelector('#pvBody .md-tools'));
+          await shot('x17-md-read-mode');
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await wait(200);
+          exCheck('md-read-mode-esc-stays', !!document.querySelector('#pvBody [data-md-wys]') && document.querySelector('#pvBody [data-md-wys]').getAttribute('contenteditable') === 'false');
+          const wysBtn = document.querySelector('#pvBody [data-md-mode="wys"]');
+          if (wysBtn) wysBtn.click();
+          await wait(360);
+          exCheck('md-back-to-edit', document.querySelector('#pvBody [data-md-wys]').getAttribute('contenteditable') === 'true' && !!document.querySelector('#pvBody .md-tools'));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await wait(320);
+          exCheck('md-esc-exits-edit', !!document.querySelector('#pvBody [data-md-wys]') && document.querySelector('#pvBody [data-md-wys]').getAttribute('contenteditable') === 'false');
+        }
+
+        await OmniUI.openFileInFolder(dir + '/_edit/简报.rtf');
+        await wait(1200);
+        {
+          const root = document.querySelector('#pvBody [data-rtf-wys]');
+          exCheck('rtf-default-editable', !!root && root.getAttribute('contenteditable') === 'true');
+          const rbBtn = document.querySelector('#pvBody [data-rtf-mode="read"]');
+          exCheck('rtf-has-read-mode', !!rbBtn);
+          if (rbBtn) rbBtn.click();
+          await wait(360);
+          const rootR = document.querySelector('#pvBody [data-rtf-wys]');
+          exCheck('rtf-read-mode-non-editable', !!rootR && rootR.getAttribute('contenteditable') === 'false' && !document.querySelector('#pvBody .md-tools:not(.hidden)') && !!document.querySelector('#pvBody .ed-paper-note.hidden'));
+          await shot('x18-rtf-read-mode');
+          const edBtn = document.querySelector('#pvBody [data-rtf-mode="edit"]');
+          if (edBtn) edBtn.click();
+          await wait(360);
+          exCheck('rtf-back-to-edit', document.querySelector('#pvBody [data-rtf-wys]').getAttribute('contenteditable') === 'true' && !!document.querySelector('#pvBody .md-tools'));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await wait(320);
+          exCheck('rtf-esc-exits-edit', !!document.querySelector('#pvBody [data-rtf-wys]') && document.querySelector('#pvBody [data-rtf-wys]').getAttribute('contenteditable') === 'false');
+        }
+
+        await OmniUI.openFileInFolder(dir + '/_edit/项目周报.doc');
+        await wait(1500);
+        {
+          const paper = document.querySelector('#pvBody [data-legacy-paper]');
+          exCheck('legacy-default-editable', !!paper && paper.getAttribute('contenteditable') === 'true');
+          const rbBtn = document.querySelector('#pvBody [data-legacy-mode="read"]');
+          exCheck('legacy-has-read-mode', !!rbBtn);
+          if (rbBtn) rbBtn.click();
+          await wait(360);
+          const paperR = document.querySelector('#pvBody [data-legacy-paper]');
+          exCheck('legacy-read-mode-non-editable', !!paperR && paperR.getAttribute('contenteditable') === 'false' && !!document.querySelector('#pvBody [data-legacy-add].hidden') && !!document.querySelector('#pvBody .ed-paper-note.hidden'));
+          await shot('x19-legacy-read-mode');
+          const edBtn = document.querySelector('#pvBody [data-legacy-mode="edit"]');
+          if (edBtn) edBtn.click();
+          await wait(360);
+          exCheck('legacy-back-to-edit', document.querySelector('#pvBody [data-legacy-paper]').getAttribute('contenteditable') === 'true' && !!document.querySelector('#pvBody [data-legacy-add]:not(.hidden)'));
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await wait(320);
+          exCheck('legacy-esc-exits-edit', !!document.querySelector('#pvBody [data-legacy-paper]') && document.querySelector('#pvBody [data-legacy-paper]').getAttribute('contenteditable') === 'false');
+        }
+      } catch (e) {
+        exCheck('exit-suite-error', false, (e && (e.stack || e.message)) || String(e));
+      }
+
+      // E. 文件属性：图片 / 文本 / 文件夹 / 虚拟项 / 右键与菜单 / 灯箱 / 视频 / PDF
+      try {
+        // 图片：Alt+Enter 打开，尺寸、宽高比、EXIF 提示、复制、Esc 关闭
+        await OmniUI.openFileInFolder(dir + '/photo.jpg');
+        await wait(900);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', altKey: true, bubbles: true }));
+        const stImg = await propsReady(9000);
+        await wait(200);
+        const imgTxt = propsBodyText();
+        prCheck('props-image-opens-alt-enter', stImg.open && stImg.hasData && document.querySelector('#propsTitle').textContent === 'photo.jpg', JSON.stringify(stImg));
+        prCheck('props-image-sections', imgTxt.indexOf('基本信息') >= 0 && imgTxt.indexOf('图像属性') >= 0 && /尺寸/.test(imgTxt) && /像素/.test(imgTxt) && /宽高比/.test(imgTxt), imgTxt.slice(0, 160));
+        prCheck('props-image-exif-note-or-exif', imgTxt.indexOf('EXIF') >= 0 && (/未检测到拍摄信息|拍摄信息 · EXIF/.test(imgTxt)), imgTxt.slice(0, 220));
+        prCheck('props-image-not-virtual-locate', document.querySelector('#propsLocate').disabled === false);
+        await shot('x20-props-image');
+        const copyBtn = document.querySelector('#propsCopy');
+        if (copyBtn) copyBtn.click();
+        await wait(500);
+        prCheck('props-copy-toast', /已复制文件属性/.test(document.querySelector('#toast').textContent), document.querySelector('#toast').textContent);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await wait(220);
+        prCheck('props-esc-closes', document.querySelector('#propsModal').classList.contains('hidden') && !OmniUI.propsState().open);
+
+        // 全屏灯箱里的属性按钮
+        const pe = OmniUI.state.filtered.find(function (e) { return e.name === 'photo.jpg'; });
+        if (pe) {
+          OmniUI.openLightbox(pe);
+          await wait(700);
+          const infoBtn = document.querySelector('#lbInfo');
+          prCheck('lightbox-info-button', !!infoBtn);
+          if (infoBtn) infoBtn.click();
+          const stLb = await propsReady(9000);
+          prCheck('props-lightbox-opens', stLb.open && document.querySelector('#propsTitle').textContent === 'photo.jpg' && propsBodyText().indexOf('图像属性') >= 0);
+          await shot('x21-props-lightbox');
+          await closeProps();
+          OmniUI.closeLightbox();
+          await wait(300);
+        }
+
+        // 右键菜单与预览头部菜单中的「属性」
+        const noteEntry = OmniUI.state.entries.find(function (e) { return e.name === '笔记.txt'; });
+        if (noteEntry) {
+          await OmniUI.selectEntry(noteEntry);
+          await wait(500);
+          const noteRow = Array.from(document.querySelectorAll('#fileList [data-path]')).find(function (el) { return el.dataset.path === noteEntry.path; });
+          if (noteRow) noteRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 220, clientY: 300 }));
+          await wait(220);
+          const ctxItems = Array.from(document.querySelectorAll('#ctxMenu .ctx-item'));
+          const propCtx = ctxItems.find(function (el) { return /属性/.test(el.textContent); });
+          prCheck('props-in-context-menu', !!propCtx && /Alt\+Enter/.test(propCtx.textContent));
+          if (propCtx) propCtx.click();
+          const stTxt = await propsReady(6000);
+          const txtTxt = propsBodyText();
+          prCheck('props-text-opens-context', stTxt.open && stTxt.hasData && txtTxt.indexOf('文本属性') >= 0 && /编码/.test(txtTxt) && /行数/.test(txtTxt) && /字符数/.test(txtTxt) && /换行符/.test(txtTxt), txtTxt.slice(0, 180));
+          await shot('x22-props-text');
+          await closeProps();
+        }
+
+        // 文件夹：非当前文件夹可管理项不显示重命名/移动/删除，但文件操作菜单仍可打开属性
+        const folderEntry = OmniUI.state.entries.find(function (e) { return e.isDir; });
+        if (folderEntry) {
+          await OmniUI.selectEntry(folderEntry);
+          await wait(500);
+          const opsBtn = document.querySelector('#btnFileOps');
+          prCheck('folder-ops-enabled', !!opsBtn && opsBtn.disabled === false);
+          if (opsBtn) { opsBtn.click(); await wait(220); }
+          const fom = document.querySelector('#fileOpsMenu');
+          const visibleItems = Array.from(fom.querySelectorAll('.pop-item')).filter(function (x) { return !x.classList.contains('hidden'); }).map(function (x) { return x.querySelector('span').textContent; });
+          prCheck('folder-ops-menu-items', !fom.classList.contains('hidden') && visibleItems.join('|') === '属性|重命名|移动到…|复制文件路径|删除', visibleItems.join('|'));
+          const fpropBtn = fom.querySelector('[data-fop="props"]');
+          if (fpropBtn) fpropBtn.click();
+          const stDir = await propsReady(6000);
+          const dirTxt = propsBodyText();
+          prCheck('props-folder-opens', stDir.open && stDir.hasData && document.querySelector('#propsTitle').textContent === folderEntry.name && dirTxt.indexOf('包含') >= 0 && /文件夹/.test(dirTxt) && document.querySelector('#propsLocate').disabled === false, dirTxt.slice(0, 200));
+          await shot('x23-props-folder');
+          await closeProps();
+        }
+
+        // 压缩包内虚拟项：只读属性，不能「在文件夹中显示」
+        const virtEntry = { name: '包内说明.txt', path: '资料包.zip > 包内说明.txt', _virtual: true, _displayPath: '资料包.zip › 包内说明.txt', ext: 'txt', kind: 'text', size: 12 };
+        const virtOk = await OmniUI.openProperties(virtEntry);
+        await wait(200);
+        prCheck('props-virtual-boundary', virtOk === true && document.querySelector('#propsSub').textContent.indexOf('压缩包内') >= 0 && propsBodyText().indexOf('压缩包内条目') >= 0 && document.querySelector('#propsLocate').disabled === true, propsBodyText().slice(0, 160));
+        await shot('x24-props-virtual');
+        await closeProps();
+
+        // 视频：时长与画面尺寸（或明确的解码器提示）
+        const vidEntry = OmniUI.state.entries.find(function (e) { return e.name === '演示视频.mp4'; });
+        if (vidEntry) {
+          await OmniUI.selectEntry(vidEntry);
+          await wait(800);
+          const vidOk = await OmniUI.openProperties(vidEntry);
+          await wait(200);
+          const vTxt = propsBodyText();
+          prCheck('props-video-opens', vidOk === true && vTxt.indexOf('媒体属性') >= 0 && (/时长/.test(vTxt) || /媒体信息/.test(vTxt)), vTxt.slice(0, 240));
+          log('PROPS_VIDEO_DETAIL ' + JSON.stringify({ duration: /时长/.test(vTxt), dims: /画面尺寸/.test(vTxt), text: vTxt.slice(0, 220) }));
+          await shot('x25-props-video');
+          await closeProps();
+        }
+
+        // PDF：版本信息
+        const pdfEntry = OmniUI.state.entries.find(function (e) { return e.name === '使用手册.pdf'; });
+        if (pdfEntry) {
+          await OmniUI.selectEntry(pdfEntry);
+          await wait(600);
+          const pdfOk = await OmniUI.openProperties(pdfEntry);
+          await wait(200);
+          const pTxt = propsBodyText();
+          prCheck('props-pdf-version', pdfOk === true && pTxt.indexOf('文档属性') >= 0 && /PDF 1\./.test(pTxt), pTxt.slice(0, 160));
+          await closeProps();
+        }
+      } catch (e) {
+        prCheck('props-suite-error', false, (e && (e.stack || e.message)) || String(e));
+      }
+
+      log('EXIT_FAILED ' + JSON.stringify(exitFails));
+      log('PROPS_FAILED ' + JSON.stringify(propFails));
+      results.push({ name: '编辑退出专项', ok: exitFails.length === 0 });
+      results.push({ name: '文件属性专项', ok: propFails.length === 0 });
     }
 
     // 9. 汇总行

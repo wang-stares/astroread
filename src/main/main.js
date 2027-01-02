@@ -480,6 +480,8 @@ async function statFile(filePath) {
       attachLivePair(e, dir, name, null);
     }
   }
+  e.atimeMs = st.atimeMs;
+  e.ctimeMs = st.ctimeMs;
   e.mime = e.mime || 'inode/directory';
   return e;
 }
