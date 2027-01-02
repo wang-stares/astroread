@@ -669,8 +669,12 @@
     ].filter(function (x) { return x[0]; });
     const host = $('#placesList'); host.innerHTML = '';
     places.forEach(function (pl) { host.appendChild(sidebarItem({ icon: pl[2], label: pl[1], path: pl[0] })); });
-    const dr = $('#drivesList'); dr.innerHTML = '';
-    (p.drives || []).forEach(function (d) { dr.appendChild(sidebarItem({ icon: 'i-drive', label: d.name, path: d.path })); });
+    renderDrives();
+  }
+  function renderDrives() {
+    const dr = $('#drivesList'); if (!dr) return;
+    dr.innerHTML = '';
+    ((A.paths && A.paths.drives) || []).forEach(function (d) { dr.appendChild(sidebarItem({ icon: 'i-drive', label: d.name, path: d.path })); });
   }
   function recentTile(r, cls) {
     const m = K.META[r.kind] || K.META.binary;
@@ -946,6 +950,27 @@
     if (push) pushHist({ type: 'welcome' });
     return true;
   }
+  function loadPreviewModule() {
+    if (window.Preview) return Promise.resolve(window.Preview);
+    if (!window.OmniLibs || !window.OmniLibs.load) return Promise.resolve(null);
+    return window.OmniLibs.load('preview').then(function () { return window.Preview || null; }, function () { return window.Preview || null; });
+  }
+  let previewPrefetchScheduled = false;
+  function schedulePreviewPrefetch() {
+    if (previewPrefetchScheduled || bootTestMode || window.Preview) return;
+    previewPrefetchScheduled = true;
+    const run = function () {
+      if (!window.OmniLibs || !window.OmniLibs.load) return;
+      const load = function (name) { return window.OmniLibs && window.OmniLibs.load ? window.OmniLibs.load(name).catch(function () {}) : Promise.resolve(); };
+      if (window.Preview) { load('jszip').then(function () { return load('turndown'); }); return; }
+      window.OmniLibs.load('preview').catch(function () {}).then(function () {
+        // 预览引擎就绪后，空闲时顺手预取两个常用的小体积依赖，首次打开 ZIP/Office 或保存 Markdown 不用再等脚本
+        return load('jszip');
+      }).then(function () { return load('turndown'); });
+    };
+    if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 1500 });
+    else setTimeout(run, 300);
+  }
   async function ensureNoDirty() {
     const P = window.Preview;
     if (!P || !P.isDirty || !P.isDirty()) return true;
@@ -973,10 +998,15 @@
   }
   async function navigate(dirPath, opts) {
     opts = opts || {};
-    if (!opts._skipDirty && !(await ensureNoDirty())) return false;
+    if (!opts._skipDirty) {
+      const P = window.Preview;
+      if (P && P.isDirty && P.isDirty() && !(await ensureNoDirty())) return false;
+    }
     let res;
+    bootMark('nav-listDir-call');
     try { res = await omni.listDir(dirPath); }
     catch (e) { toastApp('无法打开文件夹：' + ((e && e.message) || e)); return false; }
+    bootMark('nav-listDir-done');
     if (!res) return false;
     // 启动时先用上次缓存画出了同一个文件夹：内容没变就不整页重绘，避免首屏闪烁
     const unchanged = !!(opts.fromCache && A.location && A.location.type === 'folder' && A.location.path === res.path && sameDirEntries(A.entries, res.entries));
@@ -986,7 +1016,7 @@
       sortEntries(A.filtered);
       updateFoot();
       renderCrumbs(); renderSidebarActive(); updateNavBtns();
-      writeCachedDir(res);
+      // 列表完全没变时不重写 localStorage 快照，省掉一次整目录序列化
       persist({ lastFolder: res.path });
       if (opts.hist !== false) pushHist(navStateForCur());
       updatePreviewNav();
@@ -1156,7 +1186,14 @@
     updateHeader(vEntry);
     updatePreviewNav();
     try {
-      await Preview.render(vEntry, $('#pvBody'), {
+      let P = window.Preview;
+      if (!P) {
+        $('#pvBody').innerHTML = '<div class="veil"><div class="spinner"></div><span>正在加载预览组件…</span></div>';
+        P = await loadPreviewModule();
+      }
+      if (seq !== A.seq) return;
+      if (!P) throw new Error('预览组件加载失败');
+      await P.render(vEntry, $('#pvBody'), {
         seq: seq, setExtra: setExtra, textSize: A.textSize,
         navigate: function (p) { navigate(p); },
         openPathInApp: function (p) { openFileInFolder(p); },
@@ -1182,7 +1219,14 @@
     updateHeader(entry);
     updatePreviewNav();
     try {
-      await Preview.render(entry, $('#pvBody'), {
+      let P = window.Preview;
+      if (!P) {
+        $('#pvBody').innerHTML = '<div class="veil"><div class="spinner"></div><span>正在加载预览组件…</span></div>';
+        P = await loadPreviewModule();
+      }
+      if (seq !== A.seq) return true;
+      if (!P) throw new Error('预览组件加载失败');
+      await P.render(entry, $('#pvBody'), {
         seq: seq, setExtra: setExtra, textSize: A.textSize,
         navigate: function (p) { navigate(p); },
         openPathInApp: function (p) { openFileInFolder(p); },
@@ -2052,6 +2096,7 @@
       try { store = await omni.getStore(); } catch (e) { store = {}; }
     }
     A.store = store || {};
+    bootMark('store-ready');
 
     if (omni.onMaterialChanged) omni.onMaterialChanged(function (info) {
       if (info && typeof info === 'object') {
@@ -2088,18 +2133,29 @@
     }
     renderSidebar();
     renderSidebarActive();
+    bootMark('sidebar/boot-info');
 
     const pathsP = window.omni.paths
       ? window.omni.paths().catch(function () { return null; })
       : Promise.resolve(null);
     const applyPaths = function (p) {
       if (!p || typeof p !== 'object') return;
+      bootMark('paths-applied-start');
+      const prev = A.paths || {};
+      const placesKeys = ['home', 'desktop', 'documents', 'downloads', 'pictures', 'music', 'videos'];
+      let samePlaces = true;
+      for (let i = 0; i < placesKeys.length; i++) {
+        if ((prev[placesKeys[i]] || null) !== (p[placesKeys[i]] || null)) { samePlaces = false; break; }
+      }
       A.paths = p;
       if (!A.paths.sep) A.paths.sep = (omni.platform === 'win32' ? '\\' : '/');
-      renderSidebar();
+      // 启动快照里的常用位置与完整路径一致时，只补画磁盘列表，避免重建整个侧栏
+      const placeHost = $('#placesList');
+      if (!samePlaces || !placeHost || !placeHost.children.length) renderSidebar();
+      else renderDrives();
       renderSidebarActive();
-      renderWelcomePlaces();
-      renderCrumbs();
+      if (!A.location) { renderWelcomePlaces(); renderCrumbs(); }
+      bootMark('paths-applied');
     };
     if (!(boot && boot.paths)) {
       // 极少数拿不到启动快照的情况：才等待路径返回
@@ -2125,7 +2181,9 @@
     }
 
     syncControls();
+    bootMark('controls');
     bindEvents();
+    bootMark('events-bound');
     applyLayout();
     bootMark('layout-applied');
     if (!A.store.layout || A.store.layout.version !== LAYOUT.version) persist({ layout: Object.assign({}, A.layout) });
@@ -2136,15 +2194,9 @@
       });
     }
     window.addEventListener('resize', scheduleLayoutSync);
-    syncTraySetting();
-    syncLaunchSetting();
-    syncMaterialSeg();
     syncSettingsPane();
     if (omni.onShowUpdatePanel) omni.onShowUpdatePanel(function () { openSettingsModal('update'); });
-    renderWelcomeRecent();
-    renderWelcomePlaces();
-    renderCrumbs();
-    updatePreviewNav();
+    bootMark('settings-synced');
     if (omni.update) {
       omni.update.onState(function (st) { onUpdateState(st); });
       omni.update.getState().then(function (st) { if (st) onUpdateState(st, { silent: true }); }).catch(function () {});
@@ -2162,6 +2214,12 @@
         } catch (e) { hydratedPath = null; }
       }
     }
+    if (!hydratedPath) {
+      renderWelcomeRecent();
+      renderWelcomePlaces();
+      renderCrumbs();
+      updatePreviewNav();
+    }
     bootMark(hydratedPath ? 'cached-listing-shown' : 'init-sync-done');
     if (pathsP && pathsP.then) pathsP.then(applyPaths).catch(function () {});
 
@@ -2172,15 +2230,26 @@
 
     // 从资源管理器 / 命令行 / 二次启动传入的文件或文件夹：直接打开并展示
     if (window.omni.onOpenPaths) window.omni.onOpenPaths(function (paths) { if (paths && paths.length) openPaths(paths, { external: true }); });
-    const launchPaths = window.omni.rendererReady ? await window.omni.rendererReady() : [];
-    bootMark('renderer-ready');
-    if (launchPaths && launchPaths.length) { await openPaths(launchPaths, { external: true }); return; }
+    const readyP = window.omni.rendererReady
+      ? Promise.resolve(window.omni.rendererReady()).catch(function () { return []; })
+      : Promise.resolve([]);
+    if (early && early.length) {
+      // 带文件参数启动：等主进程交接完待打开路径，直接展示文件
+      const launchPaths = await readyP;
+      bootMark('renderer-ready');
+      if (launchPaths && launchPaths.length) { await openPaths(launchPaths, { external: true }); schedulePreviewPrefetch(); return; }
+    } else {
+      // 普通启动不等这一次 IPC 往返：让后台刷新上次文件夹和主进程收尾并行进行
+      readyP.then(function (paths) { if (paths && paths.length) openPaths(paths, { external: true }); }).catch(function () {});
+      bootMark('renderer-ready');
+    }
 
     let ok = false;
     if (A.store.lastFolder) {
       try { ok = await navigate(A.store.lastFolder, { hist: true, fromCache: hydratedPath === A.store.lastFolder }); } catch (e) { ok = false; }
     }
     if (!ok) { showWelcome(true); }
+    schedulePreviewPrefetch();
     bootMark('init-complete');
   }
   // 对外暴露给测试脚本

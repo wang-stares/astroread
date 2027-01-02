@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.10 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.11 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.10 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.11 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.10) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.11) 下载：
 
-- **`AstroRead-0.10.10-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.10-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.10-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.11-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.11-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.11-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -95,6 +95,12 @@
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
 ## 功能一览
+
+- **预览引擎按需加载与首屏再提速（v0.10.11 新增）**：
+  - **首屏脚本瘦身**：`preview.js`（约 158 KB）、JSZip（约 98 KB）、Turndown + GFM（约 31 KB）不再随首屏同步加载，启动时少解析约 287 KB 脚本；打开文件或压缩包时按需加载，首屏显示后的空闲时段再预取预览引擎与常用小依赖，首次预览不额外等待
+  - **初始化流程精简**：启动快照的常用位置齐全时只补磁盘列表、不重建整个侧栏；缓存列表命中时不重复绘制欢迎页；后台刷新的目录内容未变化时不再重写整目录 localStorage 快照；「渲染进程就绪」不再阻塞上次文件夹刷新，主进程收尾与目录刷新并行
+  - **大目录更流畅**：文件网格卡片与列表行在离屏时跳过布局与绘制（`content-visibility`）；主进程目录扫描批处理从 96 提到 512，仅对 `.ts/.mts/.cts` 做内容探测，减少逐项微任务与读文件开销
+  - **按需依赖顺序修正**：docx-preview / pptx-preview 依赖全局 JSZip，改为在 JSZip 加载完成后再注入，避免懒加载后首次打开 Office 文档回退为纯文本
 
 - **启动与首屏加载提速（v0.10.10 新增）**：
   - **启动快照直达首屏**：预加载阶段一次取回存档（主题、布局、上次文件夹、最近文件）、基础路径、云母材质与开机自启动状态，首屏渲染前不再串行等待 `getStore` → `materialInfo` / `launchInfo` → `paths` → `listDir` 多次 IPC；并在首帧前提前套用主题与云母底纹，避免明暗/材质闪烁

@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "version": "0.10.10",
-  "tag": "v0.10.10",
-  "title": "星阅 AstroRead v0.10.10（预览版）",
-  "publishedAt": "2027-01-02T09:31:36Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.10",
-  "notes": "星阅 AstroRead v0.10.10 预览版 — 启动与首屏加载提速：一次取回启动快照、并行预热上次文件夹，并让上次文件列表秒开。\n\n## 改了什么\n- **启动快照直达首屏**：预加载阶段通过 `app:boot` 一次取回存档（主题、布局、上次文件夹、最近文件）、基础路径、云母材质与开机自启动状态，首屏渲染前不再串行等待 `getStore` → `materialInfo` / `launchInfo` → `paths` → `listDir` 多次 IPC；首帧前提前套用深色/浅色主题与云母底纹，避免启动时闪一下默认界面。\n- **启动时并行预热**：创建窗口的同时后台异步探测磁盘列表，并预热上次打开的文件夹（`warmStartupDir`），渲染进程请求目录时直接复用已扫描结果；Windows 盘符探测从同步 `fs.accessSync` 改为异步并发 + 200ms 超时，网络盘暂时不可达也不会卡住主进程。\n- **上次文件夹列表秒开**：最近访问文件夹的列表在本地保存轻量快照（最多 8 个文件夹 × 600 项）；再次启动时首帧先画出上次的文件列表，后台扫描完成后若内容无变化则静默替换数据、不整页重绘闪烁，也不会把滚动位置拉回顶部。\n- **目录加载细节优化**：文件列表排序复用同一个 `Intl.Collator`，避免每次进入目录或切换排序时重复创建；新增 `OMNI_STARTUP_PROBE=1` 启动探针（仅调试用，默认关闭），方便后续回归启动耗时。\n- **首屏布局与侧栏**：基础路径与侧栏随启动快照先行渲染，磁盘列表随后补齐并刷新当前选中态；最近文件、欢迎页地点列表、编辑与预览等原有流程不变。\n\n## 兼容性\n- 只优化启动/首屏加载链路和文件夹列表缓存，不改存档字段、布局版本、设置项和更新协议；旧版存档可直接沿用。\n- 本地目录快照保存在 localStorage，容量不足或不可用时自动忽略，不影响正常浏览；内容有变化时以后台扫描结果为准。\n- 文件格式支持、编辑保存、超窄文件栏、云母材质、开机自启动与更新器逻辑保持不变。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb，重建 `_edit` 样本后）：全部通过，`FAILED_LIST []`、`EXIT=0`（含编辑保存 13 项、布局/超窄/下拉菜单/外部打开等检查）。\n- 更新器测试：`node scripts/test-updater.js` 通过 21/21。\n- 生产模式启动探针（Linux xvfb 本机，`OMNI_STARTUP_PROBE=1`）：渲染进程约 0.33s 开始初始化、约 0.37s 画出上次文件夹列表（缓存命中）、约 0.42s 初始化完成；主进程 `ready-to-show` 约 0.9s（含 Electron 启动耗时）。\n- 二次启动缓存验证：首次启动写入上次文件夹快照，再次启动直接命中缓存列表后再后台刷新，无报错。\n\n## 下载与校验\n- `AstroRead-0.10.10-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111385629 字节，106.2 MB）\n  SHA-256：`1413c5fc764b62ee7db0a67a0bc21db2a6db5fd699db6517d9b1929475229d0b`\n- `AstroRead-0.10.10-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159508160 字节，152.1 MB）\n  SHA-256：`dc59c6bac6a8a3f49949440914664751c304ca8fd431d9be6e881e0b0970fcf3`\n- `AstroRead-0.10.10-User-Guide.txt`：格式支持、快捷键与已知边界说明。（30843 字节）\n  SHA-256：`fb231c3976b92fed3ad7063b7f1ce13564fe436b05d42891d3912d872144ae31`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/MzXuuJgOMV`）。\n\n## 升级提示\n- 已安装 v0.10.9 及更早版本可直接在应用内检查更新升级；绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
+  "version": "0.10.11",
+  "tag": "v0.10.11",
+  "title": "星阅 AstroRead v0.10.11（预览版）",
+  "publishedAt": "2027-01-02T10:17:23Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.11",
+  "notes": "星阅 AstroRead v0.10.11 预览版 — 预览引擎按需加载与首屏再提速：启动少解析约 287KB 脚本，初始化更轻、大目录更流畅。\n\n## 改了什么\n- **预览引擎与基础库按需加载**：`preview.js`（约 158KB）、JSZip（约 98KB）、Turndown + GFM（约 31KB）不再随首屏同步加载，启动只同步加载 `marked`、`DOMPurify`、`libs.js`、`kinds.js`、`app.js` 等界面必需脚本；打开文件、压缩包内条目或外部带文件启动时自动按需加载预览组件，加载期间显示「正在加载预览组件…」，并用序号防止连点串台。\n- **空闲预取**：上次文件夹与首屏绘制完成后，利用 `requestIdleCallback`（不支持时 300ms 延迟）在后台预取 `preview.js`、JSZip 与 Markdown 转换库，首次打开 Office/ZIP 文件或保存 Markdown 不用现等脚本加载；自动化测试模式不触发预取。\n- **按需依赖顺序修正**：docx-preview / pptx-preview 在脚本执行时就会读取全局 JSZip，懒加载后改为先加载 JSZip 再注入预览库，避免首次打开 `.docx` / `.pptx` 回退成纯文本提取。\n- **启动初始化精简**：启动快照里的常用位置齐全时，后台路径回来只补画磁盘列表与选中态，不再重建整个侧栏；命中上次文件夹缓存时不再重复绘制欢迎页/最近文件/面包屑；后台刷新的目录列表与缓存完全一致时不再重写整目录 localStorage 快照；「渲染进程就绪」IPC 不再挡住上次文件夹刷新（带文件参数启动仍等主进程交接完再打开文件）。\n- **大目录渲染与扫描优化**：文件网格卡片与列表行增加 `content-visibility: auto` 与固有尺寸占位，离屏条目跳过布局与绘制；主进程 `listDir` 批处理从 96 提到 512，仅对 `.ts / .mts / .cts` 做内容探测，减少逐项微任务与读文件开销。\n- **启动探针细粒度标记**：`OMNI_STARTUP_PROBE=1` 下补充 store、侧栏、路径、设置、目录扫描等阶段标记，便于后续继续定位启动耗时（默认关闭，不影响正常使用）。\n\n## 兼容性\n- 只调整预加载/启动/目录渲染链路，不改存档字段、布局版本、设置项、文件格式支持与更新协议；旧版存档与安装可直接升级。\n- 预览组件首次打开时多一次异步脚本加载，首屏后会空闲预取抵消；预览、编辑保存、行业格式、超窄文件栏、云母材质、开机自启动与更新器逻辑保持不变。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb，重建 `_edit` 13 个编辑样本后）：全部通过，`EDIT_FAILED []`、`LAYOUT_FAILED []`、`FAILED_LIST []`、`INDUSTRY_FAILS []`、`EXIT=0`（含 100+ 格式样本、行业格式、编辑保存、超窄布局、下拉菜单、外部打开等检查）。\n- 更新器测试：`node scripts/test-updater.js` 通过 21/21。\n- 生产模式启动探针（Linux xvfb 本机，`OMNI_STARTUP_PROBE=1`）：首屏同步脚本减少 4 个大脚本（约 287KB）；`init` 从开始到完成由上一版探针约 0.19–0.22s 降到约 0.11–0.16s，缓存文件列表在 `init` 开始后约 30–70ms 画出，全程无 `Uncaught` / 初始化报错（绝对时间随机器负载波动）。\n- 懒加载链路实测：DOCX / PPTX / EPUB / ZIP / APK / ODT / ODP / OFD / Markdown 编辑保存等格式在测试中均正常加载并渲染，无回退或空白。\n\n## 下载与校验\n- `AstroRead-0.10.11-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111377601 字节，106.2 MB）\n  SHA-256：`0050d590fee4fd6dcdf71f8ad6197b9a370be4c917ba12731cb35695ba8fe4ac`\n- `AstroRead-0.10.11-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159511081 字节，152.1 MB）\n  SHA-256：`ea31d8daa3bab476f30c861c93e4b20106416716644e04a7e2876b2f7ce3b99b`\n- `AstroRead-0.10.11-User-Guide.txt`：格式支持、快捷键与已知边界说明。（31393 字节）\n  SHA-256：`884885a3d25204ae803e9b751ccf47f760ecbf885787975d000f922f026a844c`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/I19d34iE9n`）。\n\n## 升级提示\n- 已安装 v0.10.10 及更早版本可直接在应用内检查更新升级；绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
   "mirrors": [
     "https://gh.nxnow.top/",
     "https://gh-proxy.com/",
@@ -15,12 +15,12 @@
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.10.10-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.10/AstroRead-0.10.10-Windows-x64-Setup.exe",
-    "size": 111385629,
-    "sha256": "1413c5fc764b62ee7db0a67a0bc21db2a6db5fd699db6517d9b1929475229d0b",
+    "name": "AstroRead-0.10.11-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.11/AstroRead-0.10.11-Windows-x64-Setup.exe",
+    "size": 111377601,
+    "sha256": "0050d590fee4fd6dcdf71f8ad6197b9a370be4c917ba12731cb35695ba8fe4ac",
     "altUrls": [
-      "https://aka.doubaocdn.com/s/MzXuuJgOMV"
+      "https://aka.doubaocdn.com/s/I19d34iE9n"
     ]
   }
 }

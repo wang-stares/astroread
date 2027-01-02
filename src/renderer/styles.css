@@ -492,6 +492,7 @@ body.col-resizing #sidebar { overflow: hidden; }
   border: 1px solid transparent;
   transition: background .12s, border-color .12s, box-shadow .12s;
   min-width: 0;
+  content-visibility: auto; contain-intrinsic-size: auto 146px;
 }
 .fcard:hover { background: var(--surface-soft); border-color: var(--line); }
 .fcard.selected {
@@ -544,6 +545,7 @@ body.col-resizing #sidebar { overflow: hidden; }
   flex: none; display: grid; grid-template-columns: var(--list-icon) minmax(0, 1fr) 64px 58px 84px; gap: var(--list-gap); align-items: center;
   height: 42px; padding: 0 var(--row-pad-x); border-radius: 10px; border: 1px solid transparent;
   min-width: 0; transition: background .1s;
+  content-visibility: auto; contain-intrinsic-size: auto 42px;
 }
 .frow:hover { background: var(--surface-soft); }
 .frow.selected { background: var(--accent-soft); }

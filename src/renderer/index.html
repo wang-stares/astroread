@@ -512,15 +512,11 @@
     <div id="toast" class="hidden"></div>
   </div>
 
-  <!-- 基础第三方库（体积小、首屏常驻） -->
+  <!-- 首屏只同步加载界面必需的小体积脚本；JSZip / Turndown / 预览引擎在首次需要时按需加载 -->
   <script src="../../node_modules/marked/marked.min.js"></script>
   <script src="../../node_modules/dompurify/dist/purify.min.js"></script>
-  <script src="../../node_modules/turndown/dist/turndown.js"></script>
-  <script src="../../node_modules/turndown-plugin-gfm/dist/turndown-plugin-gfm.js"></script>
-  <script src="../../node_modules/jszip/dist/jszip.min.js"></script>
   <script src="libs.js"></script>
   <script src="../shared/kinds.js"></script>
-  <script src="preview.js"></script>
   <script src="app.js"></script>
   <script>
     (function () {

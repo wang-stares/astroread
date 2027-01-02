@@ -1,7 +1,7 @@
 /* 星阅 AstroRead — 第三方解析库按需加载
- * 首屏只常驻体积很小的基础库（Markdown、净化、JSZip），
- * PDF / Office / 图片等较大的解析库在真正打开对应格式时再加载，
- * 避免启动时同步解析 50 个脚本、约 6MB 代码拖慢窗口出现。
+ * 首屏只同步加载体积很小的界面脚本（Markdown、净化、分类表、应用框架），
+ * preview.js、JSZip、Turndown 以及 PDF / Office / 图片等解析库全部在真正需要时再加载，
+ * 避免启动时同步解析大量脚本拖慢窗口出现。
  */
 (function () {
   'use strict';
@@ -26,15 +26,20 @@
       }
     },
     pdflib: { files: ['../../node_modules/pdf-lib/dist/pdf-lib.min.js'] },
-    docx: { files: ['../../node_modules/docx-preview/dist/docx-preview.min.js'] },
-    pptx: { files: ['../../node_modules/pptx-preview/dist/pptx-preview.umd.js'] },
+    /* docx-preview / pptx-preview 在脚本执行时就会读取全局 JSZip，必须先加载 JSZip */
+    docx: { files: ['../../node_modules/docx-preview/dist/docx-preview.min.js'], deps: ['jszip'] },
+    pptx: { files: ['../../node_modules/pptx-preview/dist/pptx-preview.umd.js'], deps: ['jszip'] },
     xlsx: { files: ['../../node_modules/xlsx/dist/xlsx.full.min.js'] },
     heic2any: { files: ['../../node_modules/heic2any/dist/heic2any.min.js'] },
     utif: { files: ['../../node_modules/utif/UTIF.js'] },
     agpsd: { files: ['../../node_modules/ag-psd/dist/bundle.js'] },
     pako: { files: ['../../node_modules/pako/dist/pako.min.js'] },
+    /* 体积较大的基础库也改为按需加载：写回 Markdown、ZIP 容器分析、预览引擎本身 */
+    jszip: { files: ['../../node_modules/jszip/dist/jszip.min.js'] },
+    turndown: { files: ['../../node_modules/turndown/dist/turndown.js', '../../node_modules/turndown-plugin-gfm/dist/turndown-plugin-gfm.js'] },
+    preview: { files: ['preview.js'] },
 
-    /* 应用自身的业务模块也改为按需加载：首屏只留预览调度（preview.js）与界面框架（app.js） */
+    /* 应用自身的业务模块也改为按需加载：首屏只留界面框架（app.js） */
     editor: { files: ['editor.js'] },
     formats: { files: ['formats.js'] },
     geo: { files: ['geo.js'] },
@@ -97,6 +102,9 @@
     function add(n) { if (out.indexOf(n) < 0) out.push(n); }
     switch (kind) {
       case 'markdown':
+        add('hljs');
+        add('turndown');
+        break;
       case 'code':
         add('hljs');
         break;
@@ -105,9 +113,15 @@
         break;
       case 'docx':
         add('docx');
+        add('jszip');
+        break;
+      case 'odt':
+      case 'odp':
+        add('jszip');
         break;
       case 'pptx':
         add('pptx');
+        add('jszip');
         break;
       case 'xlsx':
       case 'xls':
@@ -119,9 +133,22 @@
         add('pdfjs');
         add('pdflib');
         break;
+      case 'epub':
+      case 'ofd':
+      case 'archive':
+      case 'apk':
+        add('jszip');
+        break;
+      case 'comic':
+        if (e === 'cbz') add('jszip');
+        break;
+      case 'model':
+        if (e === '3mf') add('jszip');
+        break;
       case 'design':
         add('pdfjs');
         add('utif');
+        add('jszip');
         break;
       case 'heic':
         add('heic2any');
@@ -142,6 +169,7 @@
         else if (e === 'psd') add('agpsd');
         break;
     }
+    if (e === 'kmz') add('jszip');
     /* 应用业务模块：打开对应类型时才加载，减少启动解析量 */
     switch (kind) {
       case 'docx': case 'rtf': case 'odt': case 'odp':

@@ -380,7 +380,7 @@ async function listDir(dirPath) {
   const nameMap = new Map(names.map(n => [n.toLowerCase(), n]));
 
   const entries = [];
-  const CHUNK = 96;
+  const CHUNK = 512;
   for (let i = 0; i < names.length; i += CHUNK) {
     const batch = names.slice(i, i + CHUNK);
     const got = await Promise.all(batch.map(async (name) => {
@@ -389,7 +389,10 @@ async function listDir(dirPath) {
         const st = await fsp.stat(p);
         if (!st.isDirectory() && !st.isFile()) return null;
         const e = baseEntry(p, st, name);
-        await refineByContent(e);
+        if (!e.isDir) {
+          const ex = String(e.ext || '').toLowerCase();
+          if (ex === 'ts' || ex === 'mts' || ex === 'cts') await refineByContent(e);
+        }
         if (!e.isDir && (e.kind === 'image' || e.kind === 'heic')) {
           const mov = findLivePair(dirPath, name, nameMap);
           if (mov) {
@@ -1299,7 +1302,8 @@ function warmStartupDir(dirPath) {
   let key;
   try { key = path.resolve(dirPath); } catch (e) { return; }
   if (warmedDirListings.has(key)) return;
-  const promise = listDir(key).catch(() => { warmedDirListings.delete(key); return null; });
+  bootMark('warm-start');
+  const promise = listDir(key).then((res) => { bootMark('warm-done'); return res; }).catch(() => { warmedDirListings.delete(key); return null; });
   warmedDirListings.set(key, { at: Date.now(), promise: promise });
 }
 
@@ -1344,12 +1348,16 @@ function registerIpc() {
     try { key = path.resolve(p); } catch (err) {}
     const warmed = key ? warmedDirListings.get(key) : null;
     if (warmed) {
+      bootMark('listDir-hit-warm');
       warmedDirListings.delete(key);
       if (Date.now() - warmed.at < 15000) {
-        try { const res = await warmed.promise; if (res) return res; } catch (err) {}
+        try { const res = await warmed.promise; if (res) { bootMark('listDir-return-warm'); return res; } } catch (err) {}
       }
     }
-    return listDir(p);
+    bootMark('listDir-scan');
+    const out = await listDir(p);
+    bootMark('listDir-scan-done');
+    return out;
   });
   ipcMain.handle('fs:listFiles', async (e, paths) => {
     const out = [];

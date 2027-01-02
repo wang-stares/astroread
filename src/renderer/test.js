@@ -1210,6 +1210,7 @@
       const fireInput = function (el) { el.dispatchEvent(new Event('input', { bubbles: true })); };
       const readTextFile = async function (rel) { const r = await omni.readText(dir + '/_edit/' + rel); return (r && r.text) || ''; };
       const readZipEntry = async function (rel, entryName) {
+        if (window.OmniLibs && !window.JSZip) await window.OmniLibs.load('jszip');
         const r = await omni.readBuffer(dir + '/_edit/' + rel);
         const z = await JSZip.loadAsync(new Uint8Array(r.data));
         const f = z.file(entryName);
