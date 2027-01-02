@@ -1209,7 +1209,7 @@ body.col-resizing #sidebar { overflow: hidden; }
 /* ---------------------------- 拖放蒙层 ---------------------------- */
 #dropOverlay {
   position: absolute; inset: 0; z-index: 80;
-  background: rgba(12, 12, 14, .5); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  background: rgba(12, 12, 14, .62);
   display: flex; align-items: center; justify-content: center;
 }
 .drop-box {
@@ -1230,7 +1230,7 @@ body.col-resizing #sidebar { overflow: hidden; }
 .drop-sub { font-size: 12.5px; color: var(--text2); }
 
 /* ---------------------------- 全屏图片查看 ---------------------------- */
-#lightbox { position: absolute; inset: 0; z-index: 100; background: rgba(7, 7, 9, .95); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); display: flex; flex-direction: column; }
+#lightbox { position: absolute; inset: 0; z-index: 100; background: rgba(7, 7, 9, .96); display: flex; flex-direction: column; }
 .lb-top {
   position: absolute; top: 0; left: 0; right: 0; height: 62px; z-index: 3;
   display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 20px;
@@ -1260,9 +1260,9 @@ body.col-resizing #sidebar { overflow: hidden; }
 .lb-nav {
   position: absolute; top: 50%; transform: translateY(-50%);
   width: 44px; height: 44px; border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, .13); background: rgba(26, 26, 30, .72);
+  border: 1px solid rgba(255, 255, 255, .13); background: rgba(26, 26, 30, .82);
   color: #e6e6e2; display: grid; place-items: center; z-index: 2;
-  backdrop-filter: blur(10px); transition: background .12s, border-color .12s;
+  transition: background .12s, border-color .12s;
 }
 .lb-nav.prev { left: 18px; }
 .lb-nav.next { right: 18px; }
@@ -1406,9 +1406,9 @@ body.col-resizing #sidebar { overflow: hidden; }
 .upd-modal {
   position: absolute; inset: 0; z-index: 120;
   display: flex; align-items: center; justify-content: center; padding: 28px;
-  background: rgba(0, 0, 0, .46); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  background: rgba(0, 0, 0, .58);
 }
-html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .24); }
+html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .36); }
 .upd-dialog {
   width: min(720px, 100%); max-height: min(88vh, 840px);
   display: flex; flex-direction: column; overflow: hidden;
@@ -1795,8 +1795,7 @@ html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .24); }
 .pop-item.danger-text .ic { color: var(--danger); }
 .confirm-modal {
   position: fixed; inset: 0; z-index: 220; padding: 20px;
-  display: grid; place-items: center; background: rgba(8, 10, 16, .48);
-  backdrop-filter: blur(5px);
+  display: grid; place-items: center; background: rgba(8, 10, 16, .56);
 }
 .confirm-dialog {
   width: min(470px, 100%); padding: 20px 20px 16px;

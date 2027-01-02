@@ -373,16 +373,20 @@
   }
 
   function renderPlainTextWorkspace(entry, body, token, opts, res) {
-    const eol = detectEol(res.text);
-    const savedNorm = toLf(res.text);
-    let text = res.text;
-    let saved = savedNorm;
+    const rawText = String(res.text == null ? '' : res.text);
+    const eol = detectEol(rawText);
+    // 内部统一用 LF 保存，避免每次输入都整段复制并跑正则归一化；保存时再按原文件换行写回
+    let text = toLf(rawText);
+    let saved = text;
     const blocked = editBlockReason(entry, res, 8 * 1024 * 1024);
     const editable = !blocked;
     let mode = (entry.kind === 'text' && editable) ? 'edit' : 'read';
     let fs = 13.5;
     const lang = K.languageFor(entry.ext);
     let ta = null;
+    let countsTimer = 0;
+    let countCache = null;
+    onCleanup(function () { if (countsTimer) { clearTimeout(countsTimer); countsTimer = 0; } });
 
     body.innerHTML = '<div class="pv-strip edit-strip ed-strip" data-txt-bar></div><div class="tx-edit-host"></div>';
     const bar = body.querySelector('[data-txt-bar]');
@@ -395,14 +399,19 @@
       }
       return { code: code, lang: l };
     }
-    function counts() { return countText(text); }
+    function counts() {
+      if (countCache && countCache.text === text) return countCache;
+      const c = countText(text);
+      countCache = { text: text, lines: c.lines, chars: c.chars };
+      return countCache;
+    }
     function setCounts() {
       const c = counts();
       const lEl = bar.querySelector('[data-txt-lines]'); if (lEl) lEl.textContent = c.lines.toLocaleString();
       const cEl = bar.querySelector('[data-txt-chars]'); if (cEl) cEl.textContent = c.chars.toLocaleString();
     }
     function refreshDirty() {
-      const d = toLf(text) !== saved;
+      const d = text !== saved;
       dirtyChip(d);
       const sb = bar.querySelector('[data-save]'); if (sb) sb.disabled = !d;
       setDirtyState(d, save);
@@ -430,7 +439,7 @@
           const inner = host.querySelector('.text-inner');
           if (t === 'inc' && inner) { fs = clamp(fs + 1, 9, 28); inner.style.fontSize = fs + 'px'; }
           else if (t === 'dec' && inner) { fs = clamp(fs - 1, 9, 28); inner.style.fontSize = fs + 'px'; }
-          else if (t === 'copy') copyText(getReadCode().code);
+          else if (t === 'copy') copyText(fromLf(getReadCode().code, eol));
         });
       });
       bar.querySelectorAll('[data-txt-mode]').forEach(function (b) {
@@ -440,27 +449,47 @@
       if (sb) sb.addEventListener('click', function () { doSave(); });
     }
     function paintHost() {
+      if (countsTimer) { clearTimeout(countsTimer); countsTimer = 0; }
       if (mode === 'edit') {
         host.innerHTML = '<div class="edit-shell pv-scroll"><div class="ed-code-wrap"><pre class="ed-gutter" data-txt-gutter aria-hidden="true"></pre><textarea class="edit-ta ed-code-ta" spellcheck="false" wrap="off"></textarea></div></div>';
         ta = host.querySelector('.edit-ta');
         const gutter = host.querySelector('[data-txt-gutter]');
         function updateGutter() {
-          const n = ta.value.split('\n').length;
-          let g = '';
-          for (let gi = 1; gi <= n; gi++) g += gi + '\n';
-          gutter.textContent = g;
+          if (!ta || !gutter || !ta.isConnected) return;
+          const val = ta.value;
+          let n = 1;
+          for (let i = 0; i < val.length; i++) if (val.charCodeAt(i) === 10) n++;
+          const maxNo = Math.min(n, 150000);
+          const arr = new Array(maxNo);
+          for (let gi = 1; gi <= maxNo; gi++) arr[gi - 1] = gi;
+          gutter.textContent = arr.join('\n') + (n > maxNo ? '\n…' : '');
           gutter.scrollTop = ta.scrollTop;
         }
-        ta.value = toLf(text);
+        ta.value = text;
         updateGutter();
         ta.addEventListener('input', function () {
-          text = ta.value; setCounts(); refreshDirty(); updateGutter();
+          text = ta.value;
+          refreshDirty();
+          // 超大文本输入时，行号与字数统计延后合并更新，避免每敲一个字符都扫全文
+          if (text.length > 200000) {
+            if (!countsTimer) {
+              countsTimer = setTimeout(function () {
+                countsTimer = 0;
+                if (!ta || !ta.isConnected) return;
+                setCounts();
+                updateGutter();
+              }, 120);
+            }
+          } else {
+            setCounts();
+            updateGutter();
+          }
         });
         ta.addEventListener('scroll', function () { gutter.scrollTop = ta.scrollTop; });
       } else {
         ta = null;
         const rc = getReadCode();
-        const c = countText(text);
+        const c = counts();
         const html = highlightCodeToHtml(rc.code, rc.lang, entry.kind);
         let nums = '';
         if (c.lines > 0 && c.lines <= 150000) {
@@ -481,9 +510,9 @@
     async function save() {
       if (!editable) return true;
       if (mode === 'edit' && ta) text = ta.value;
-      const out = fromLf(toLf(text), eol);
+      const out = fromLf(text, eol);
       const r = await omni.writeText(entry.path, out, { encoding: res.encoding });
-      saved = toLf(text);
+      saved = text;
       if (r) { if (r.size) entry.size = r.size; if (r.mtimeMs) entry.mtimeMs = r.mtimeMs; }
       refreshDirty();
       if (opts.refreshMeta) opts.refreshMeta();
@@ -2882,6 +2911,43 @@
     try { return window.LivePhoto.detect(u, entry.ext, entry.name); } catch (e) { return null; }
   }
 
+  /* 动态照片轻量预检：普通大图只读首尾小块，避免为了扫描内嵌视频把整张几十 MB 的 JPEG/AVIF 搬进渲染进程 */
+  const LIVE_SCAN_SMALL = 1536 * 1024;
+  const LIVE_PROBE_HEAD = 256 * 1024;
+  const LIVE_PROBE_TAIL = 1024 * 1024;
+  const LIVE_HEAD_MARK = /MotionPhoto|MicroVideo|MicroVideoOffset|GCamera|Container:Directory|Item:Semantic|opcamera|mzcamera|vcamera/i;
+  const LIVE_TAIL_MARK = /SEFT|SEFH|cameralbum!|ftyp|moov|mdat/i;
+  let latin1Decoder = null;
+  function latin1Text(u) {
+    try {
+      if (!latin1Decoder) latin1Decoder = new TextDecoder('latin1');
+      return latin1Decoder.decode(u);
+    } catch (e) {
+      let out = '';
+      for (let i = 0; i < u.length; i += 8192) out += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
+      return out;
+    }
+  }
+  async function embeddedLiveMayExist(entry, token) {
+    const size = Number(entry.size) || 0;
+    if (size <= 32 * 1024 || entry._virtual) return false;
+    if (size <= LIVE_SCAN_SMALL) return true;
+    try {
+      const tailStart = Math.max(0, size - LIVE_PROBE_TAIL);
+      const got = await Promise.all([
+        omni.readBuffer(entry.path, { maxBytes: LIVE_PROBE_HEAD }),
+        omni.readBuffer(entry.path, { start: tailStart, maxBytes: LIVE_PROBE_TAIL })
+      ]);
+      check(token);
+      if (LIVE_HEAD_MARK.test(latin1Text(u8(got[0].data)))) return true;
+      if (LIVE_TAIL_MARK.test(latin1Text(u8(got[1].data)))) return true;
+      return false;
+    } catch (e) {
+      if (e && e.cancelled) throw e;
+      return true; // 预检失败时退回原来的完整扫描路径
+    }
+  }
+
   async function renderImage(entry, body, token, opts) {
     const isSvg = entry.ext === 'svg';
     const ext = String(entry.ext || '').toLowerCase();
@@ -2890,17 +2956,19 @@
     let src = entry.url;
     const imgEditable = !isSvg && !entry._virtual && window.AstroEdit && window.AstroEdit.canEditImage && window.AstroEdit.canEditImage(entry);
 
-    // AVIF 主图也可能内嵌 MP4：先检测，显示时裁出主图部分，避免尾部视频字节干扰浏览器解码
+    // AVIF 主图也可能内嵌 MP4：先轻量预检，确认有动态照片线索才读整文件，显示时裁出主图部分
     if (!live && isAvif && entry.size > 32 * 1024 && entry.size < 300 * 1024 * 1024) {
       try {
-        const res = await omni.readBuffer(entry.path, { maxBytes: 300 * 1024 * 1024 });
-        check(token);
-        const u = u8(res.data);
-        const info = detectEmbeddedLive(u, entry);
-        if (info) {
-          const imgBlob = new Blob([u.slice(0, info.imageEnd || info.start)], { type: 'image/avif' });
-          src = addBlob(URL.createObjectURL(imgBlob));
-          live = makeEmbeddedLive(u, info);
+        if (await embeddedLiveMayExist(entry, token)) {
+          const res = await omni.readBuffer(entry.path, { maxBytes: 300 * 1024 * 1024 });
+          check(token);
+          const u = u8(res.data);
+          const info = detectEmbeddedLive(u, entry);
+          if (info) {
+            const imgBlob = new Blob([u.slice(0, info.imageEnd || info.start)], { type: 'image/avif' });
+            src = addBlob(URL.createObjectURL(imgBlob));
+            live = makeEmbeddedLive(u, info);
+          }
         }
       } catch (e) { if (e && e.cancelled) throw e; }
     }
@@ -2920,10 +2988,11 @@
     });
     check(token);
 
-    // JPEG / 动态照片：先显示静态画面，再在后台扫描内嵌视频（不阻塞首屏）；支持 Motion Photo / MicroVideo 及各厂商布局
+    // JPEG / 动态照片：先显示静态画面，再在后台轻量预检并扫描内嵌视频（不阻塞首屏）；普通大图不整文件搬运
     if (!live && /^(jpg|jpeg|jfif|pjpeg|pjp)$/i.test(ext) && entry.size > 32 * 1024 && entry.size < 300 * 1024 * 1024) {
       (async function () {
         try {
+          if (!(await embeddedLiveMayExist(entry, token))) return;
           const res = await omni.readBuffer(entry.path, { maxBytes: 300 * 1024 * 1024 });
           if (!alive(token)) return;
           const u = u8(res.data);

@@ -412,26 +412,32 @@ async function listDir(dirPath) {
   const names = dirents.filter(d => !SKIP_NAMES.has(d.name.toLowerCase())).map(d => d.name);
   const nameMap = new Map(names.map(n => [n.toLowerCase(), n]));
 
-  const entries = [];
-  const CHUNK = 512;
-  for (let i = 0; i < names.length; i += CHUNK) {
-    const batch = names.slice(i, i + CHUNK);
-    const got = await Promise.all(batch.map(async (name) => {
+  // 固定并发池持续喂满底层线程池：大目录不再按 512 个一批突发创建大量 Promise，也不让最后一批拖尾
+  const slots = new Array(names.length);
+  let next = 0;
+  const worker = async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= names.length) return;
+      const name = names[i];
       try {
         const p = path.join(dirPath, name);
         const st = await fsp.stat(p);
-        if (!st.isDirectory() && !st.isFile()) return null;
+        if (!st.isDirectory() && !st.isFile()) continue;
         const e = baseEntry(p, st, name);
         if (!e.isDir) {
           const ex = String(e.ext || '').toLowerCase();
           if (ex === 'ts' || ex === 'mts' || ex === 'cts') await refineByContent(e);
         }
         if (!e.isDir && (e.kind === 'image' || e.kind === 'heic')) attachLivePair(e, dirPath, name, nameMap);
-        return e;
-      } catch (err) { return null; }
-    }));
-    for (const e of got) if (e) entries.push(e);
-  }
+        slots[i] = e;
+      } catch (err) { /* 单个条目无权限或刚被删除时跳过，不影响整个目录 */ }
+    }
+  };
+  const CONCURRENCY = 64;
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, names.length) }, worker));
+  const entries = [];
+  for (const e of slots) if (e) entries.push(e);
 
   entries.sort((a, b) => {
     if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
@@ -1574,8 +1580,8 @@ app.whenReady().then(() => {
   }
   // 启动时先异步探测一次 Windows 透明效果，结果将在窗口创建前尽量就绪
   probeTransparencyAsync(false);
-  // 提前探测磁盘列表，并预热上次打开的文件夹，与窗口/渲染进程启动并行，缩短首屏文件列表出现时间
-  try { probeDrivesAsync(); } catch (e) {}
+  // 预热上次打开的文件夹，与窗口/渲染进程启动并行，缩短首屏文件列表出现时间。
+  // 磁盘盘符探测改到渲染进程首屏后再按需触发（app:paths），避免启动时和目录扫描争抢 libuv 线程池。
   if (!IS_TEST && !pendingOpenPaths.length && store && store.lastFolder) warmStartupDir(store.lastFolder);
   createWindow();
   updateTrayMenu();

@@ -591,9 +591,7 @@
     <div id="toast" class="hidden"></div>
   </div>
 
-  <!-- 首屏只同步加载界面必需的小体积脚本；JSZip / Turndown / 预览引擎在首次需要时按需加载 -->
-  <script src="../../node_modules/marked/marked.min.js"></script>
-  <script src="../../node_modules/dompurify/dist/purify.min.js"></script>
+  <!-- 首屏只同步加载界面必需的小体积脚本；Markdown 渲染、HTML 净化、JSZip / Turndown / 预览引擎都在首次需要时按需加载 -->
   <script src="libs.js"></script>
   <script src="../shared/kinds.js"></script>
   <script src="app.js"></script>

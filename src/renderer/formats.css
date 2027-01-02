@@ -43,7 +43,7 @@
   display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
   border-radius: 999px; background: rgba(20, 22, 28, .72);
   border: 1px solid rgba(255, 255, 255, .12); color: #d5dbe8;
-  font-size: 11.5px; letter-spacing: .01em; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  font-size: 11.5px; letter-spacing: .01em;
   box-shadow: 0 8px 22px -12px rgba(0, 0, 0, .6);
 }
 .comic-chip b { color: #fff; font-weight: 680; }
@@ -269,7 +269,6 @@
 .model-shell .img-chip {
   background: rgba(22, 25, 34, .78); border-color: rgba(255, 255, 255, .13);
   color: #d6ddeb; box-shadow: none; height: 30px;
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
 }
 .model-shell .img-chip b { color: #fff; font-weight: 680; }
 .model-pill {
@@ -277,7 +276,6 @@
   border-radius: 999px; border: 1px solid rgba(255, 255, 255, .14);
   background: rgba(22, 25, 34, .78); color: #d6ddeb; font-size: 12px; font-weight: 600;
   cursor: pointer; transition: background .14s, border-color .14s, color .14s;
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 8px 22px -14px rgba(0, 0, 0, .65);
 }
 .model-pill .ic { width: 14px; height: 14px; }
@@ -288,5 +286,4 @@
   max-width: calc(100% - 34px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 6px 14px; border-radius: 999px; background: rgba(20, 23, 32, .74);
   border: 1px solid rgba(255, 255, 255, .1); color: #99a4ba; font-size: 11.5px;
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
 }

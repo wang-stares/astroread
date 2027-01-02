@@ -93,10 +93,10 @@ html[data-material="mica"] .lookup-panel {
   border-color: var(--glass-line);
 }
 html[data-material="mica"] .upd-modal {
-  background: rgba(8, 10, 18, .32);
+  background: rgba(8, 10, 18, .52);
 }
 html[data-theme="light"][data-material="mica"] .upd-modal {
-  background: rgba(24, 28, 40, .22);
+  background: rgba(24, 28, 40, .32);
 }
 html[data-material="mica"] .upd-dialog.set-dialog .set-card {
   background: color-mix(in srgb, var(--surface) 82%, transparent);

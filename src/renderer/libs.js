@@ -14,6 +14,8 @@
   ];
 
   var GROUPS = {
+    /* Markdown 渲染与 HTML 净化只在真正预览或打开更新公告时使用，不再阻塞启动脚本解析 */
+    markup: { files: ['../../node_modules/marked/marked.min.js', '../../node_modules/dompurify/dist/purify.min.js'] },
     hljs: { core: HLJS_BASE + 'highlight.min.js', files: HLJS_LANGS.map(function (n) { return HLJS_BASE + 'languages/' + n + '.min.js'; }) },
     pdfjs: {
       files: ['../../node_modules/pdfjs-dist/build/pdf.min.js'],
@@ -38,12 +40,12 @@
     jszip: { files: ['../../node_modules/jszip/dist/jszip.min.js'] },
     turndown: { files: ['../../node_modules/turndown/dist/turndown.js', '../../node_modules/turndown-plugin-gfm/dist/turndown-plugin-gfm.js'] },
     livephoto: { files: ['../shared/livephoto.js'] },
-    preview: { files: ['preview.js'], deps: ['livephoto'] },
+    preview: { files: ['preview.js'], deps: ['livephoto', 'markup'] },
 
     /* 应用自身的业务模块也改为按需加载：首屏只留界面框架（app.js） */
     editor: { files: ['editor.js'] },
     props: { files: ['props.js', 'props-detail.js', 'props-extra.js'] },
-    formats: { files: ['formats.js'] },
+    formats: { files: ['formats.js'], deps: ['markup'] },
     geo: { files: ['geo.js'] },
     'industry-core': { files: ['industry.js'] },
     'industry-data': { files: ['industry-data.js'], deps: ['industry-core'] },

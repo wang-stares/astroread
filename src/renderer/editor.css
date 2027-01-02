@@ -397,7 +397,7 @@ html[data-theme="dark"] .imged-preset.on { color: #0c0c0e; }
 .pof-card.is-blank .pof-thumb canvas { display: none; }
 .pof-rot {
   position: absolute; left: 8px; bottom: 7px; font-size: 10px; font-weight: 600; color: #fff;
-  background: rgba(20, 20, 24, .62); backdrop-filter: blur(4px); padding: 2px 7px; border-radius: 999px;
+  background: rgba(20, 20, 24, .78); padding: 2px 7px; border-radius: 999px;
 }
 .pof-rot:empty { display: none; }
 .pof-actions { display: flex; align-items: center; gap: 2px; padding: 0 8px 8px; }

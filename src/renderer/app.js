@@ -743,7 +743,9 @@
     const rf = ((A.store && A.store.recentFiles) || []).filter(function (x) { return x.path !== entry.path; });
     const next = [item].concat(rf).slice(0, 14);
     persist({ recentFiles: next });
-    renderWelcomeRecent();
+    // 首页不可见时先不重建最近列表，等回到首页时再统一重绘，避免每次点文件都做无用 DOM 更新
+    const welcome = $('#welcome');
+    if (!welcome || !welcome.classList.contains('hidden')) renderWelcomeRecent();
   }
 
   /* ------------------------- 列表渲染 ------------------------- */
@@ -821,25 +823,75 @@
     row.appendChild(small); row.appendChild(name); row.appendChild(kind); row.appendChild(size); row.appendChild(date);
     return row;
   }
+  /* 列表渐进渲染：大目录先同步画出首屏一屏左右，剩余条目分片补齐，避免一次创建上千 DOM 卡住主线程 */
+  const LIST_FIRST_CHUNK = 140;
+  const LIST_NEXT_CHUNK = 240;
+  let listRenderGen = 0;
+  let listNodeByPath = new Map();
+  let listSelectedEl = null;
+  const lowerNameCache = new WeakMap();
+  function lowerName(entry) {
+    if (!entry) return '';
+    let v = lowerNameCache.get(entry);
+    if (v === undefined) { v = String(entry.name || '').toLowerCase(); lowerNameCache.set(entry, v); }
+    return v;
+  }
+  function setListSelected(el, scroll) {
+    if (listSelectedEl && listSelectedEl !== el) listSelectedEl.classList.remove('selected');
+    listSelectedEl = el || null;
+    if (!el) return;
+    el.classList.add('selected');
+    if (scroll !== false) { try { el.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+  }
   function renderList() {
     const list = $('#fileList');
-    list.className = A.view;
+    const gen = ++listRenderGen;
+    const view = A.view;
+    const items = A.filtered;
+    list.className = view;
     list.innerHTML = '';
-    $('#listHead').classList.toggle('hidden', A.view !== 'list');
-    const frag = document.createDocumentFragment();
-    for (let i = 0; i < A.filtered.length; i++) frag.appendChild(A.view === 'grid' ? buildCard(A.filtered[i]) : buildRow(A.filtered[i]));
-    list.appendChild(frag);
-    const empty = !A.filtered.length;
+    listNodeByPath = new Map();
+    listSelectedEl = null;
+    $('#listHead').classList.toggle('hidden', view !== 'list');
+    const empty = !items.length;
     $('#listEmpty').classList.toggle('hidden', !empty);
     if (empty) $('#listEmptyText').textContent = A.search ? '没有匹配「' + A.search + '」的文件' : '这个文件夹是空的';
-    highlightSelection(false);
+
+    let idx = 0;
+    function appendUntil(limit) {
+      const end = Math.min(items.length, limit);
+      if (idx >= end) return;
+      const frag = document.createDocumentFragment();
+      for (; idx < end; idx++) {
+        const entry = items[idx];
+        const node = view === 'grid' ? buildCard(entry) : buildRow(entry);
+        listNodeByPath.set(entry.path, node);
+        frag.appendChild(node);
+      }
+      list.appendChild(frag);
+      if (A.selectedPath) {
+        const sel = listNodeByPath.get(A.selectedPath);
+        if (sel && sel !== listSelectedEl) setListSelected(sel, false);
+      }
+    }
+    appendUntil(LIST_FIRST_CHUNK);
     updateFoot();
+    highlightSelection(false);
+    if (idx < items.length) {
+      const step = function () {
+        if (gen !== listRenderGen || A.view !== view) return;
+        appendUntil(idx + LIST_NEXT_CHUNK);
+        if (idx < items.length) setTimeout(step, 0);
+        else highlightSelection(false);
+      };
+      setTimeout(step, 0);
+    }
   }
   function highlightSelection(scroll) {
-    $$('#fileList .selected').forEach(function (el) { el.classList.remove('selected'); });
-    if (!A.selectedPath) return;
-    const el = $$('#fileList [data-path]').find(function (x) { return x.dataset.path === A.selectedPath; });
-    if (el) { el.classList.add('selected'); if (scroll !== false) el.scrollIntoView({ block: 'nearest' }); }
+    if (!A.selectedPath) { setListSelected(null); return; }
+    const el = listNodeByPath.get(A.selectedPath);
+    if (el && el.isConnected) setListSelected(el, scroll);
+    else setListSelected(null);
   }
   function updateFoot() {
     const fc = $('#footCount');
@@ -878,11 +930,24 @@
     });
   }
   function applyFilter() {
+    cancelSearchTimer();
     const q = A.search.trim().toLowerCase();
-    A.filtered = q ? A.entries.filter(function (e) { return e.name.toLowerCase().indexOf(q) >= 0; }) : A.entries.slice();
+    A.filtered = q ? A.entries.filter(function (e) { return lowerName(e).indexOf(q) >= 0; }) : A.entries.slice();
     sortEntries(A.filtered);
     renderList();
     updatePreviewNav();
+  }
+  /* 搜索输入防抖 + 中文输入法组合态：连续打字和拼音候选阶段不再每个按键都整表重绘 */
+  const SEARCH_DEBOUNCE_MS = 90;
+  let searchTimer = 0;
+  let searchComposing = false;
+  function cancelSearchTimer() {
+    if (searchTimer) { clearTimeout(searchTimer); searchTimer = 0; }
+  }
+  function flushPendingSearch() {
+    if (!searchTimer) return;
+    cancelSearchTimer();
+    applyFilter();
   }
 
   /* ------------------------- 导航 ------------------------- */
@@ -991,7 +1056,8 @@
     A.entries = res.entries || [];
     setPageTitle('文件库');
     const bt = $('#browserTitle'); if (bt) bt.textContent = res.name || res.path || '文件夹';
-    A.search = ''; $('#searchInput').value = ''; $('#btnClearSearch').classList.add('hidden');
+    A.search = ''; cancelSearchTimer(); searchComposing = false;
+    $('#searchInput').value = ''; $('#btnClearSearch').classList.add('hidden');
     clearSelection(true);
     applyFilter();
     renderCrumbs(); renderSidebarActive(); updateNavBtns();
@@ -1043,6 +1109,7 @@
     hideWelcome();
     A.location = { type: 'files', name: '已打开的文件', path: null, parent: null };
     A.entries = entries; A.search = '';
+    cancelSearchTimer(); searchComposing = false;
     setPageTitle('文件库');
     const bt = $('#browserTitle'); if (bt) bt.textContent = '已打开的文件'; $('#searchInput').value = ''; $('#btnClearSearch').classList.add('hidden');
     clearSelection(true);
@@ -2251,6 +2318,11 @@
   }
   function openSettingsModal(tab) {
     UPD.modalOpen = true;
+    if (!window.marked && window.OmniLibs && window.OmniLibs.load) {
+      window.OmniLibs.load('markup').then(function () {
+        if (UPD.state) { UPD.notesKey = null; renderUpdateState(UPD.state); }
+      }).catch(function () {});
+    }
     if (UPD.state && UPD.state.hasUpdate && UPD.state.latestVersion) UPD.promptDismissed = UPD.state.latestVersion;
     syncSettingsPane();
     $('#updateModal').classList.remove('hidden');
@@ -2509,12 +2581,34 @@
     $('#btnUp').addEventListener('click', function () { if (A.location && A.location.parent) navigate(A.location.parent); });
     $('#btnRefresh').addEventListener('click', refreshCurrent);
     // 搜索 / 排序 / 视图
-    $('#searchInput').addEventListener('input', function (e) {
+    $('#searchInput').addEventListener('compositionstart', function () {
+      searchComposing = true;
+      cancelSearchTimer();
+    });
+    $('#searchInput').addEventListener('compositionend', function (e) {
+      searchComposing = false;
       A.search = e.target.value;
       $('#btnClearSearch').classList.toggle('hidden', !A.search);
+      cancelSearchTimer();
       applyFilter();
     });
+    $('#searchInput').addEventListener('input', function (e) {
+      if (searchComposing || e.isComposing) {
+        $('#btnClearSearch').classList.toggle('hidden', !e.target.value);
+        return;
+      }
+      A.search = e.target.value;
+      $('#btnClearSearch').classList.toggle('hidden', !A.search);
+      cancelSearchTimer();
+      if (!A.search.trim()) { applyFilter(); return; }
+      searchTimer = setTimeout(function () {
+        searchTimer = 0;
+        applyFilter();
+      }, SEARCH_DEBOUNCE_MS);
+    });
     $('#btnClearSearch').addEventListener('click', function () {
+      cancelSearchTimer();
+      searchComposing = false;
       A.search = ''; $('#searchInput').value = ''; $('#btnClearSearch').classList.add('hidden'); applyFilter(); $('#searchInput').focus();
     });
     $('#sortSel').addEventListener('change', function (e) {
@@ -2646,8 +2740,8 @@
       e.preventDefault(); $('#searchInput').focus(); $('#searchInput').select(); return;
     }
     if (typing) {
-      if (e.key === 'ArrowDown' && e.target.id === 'searchInput') { moveSelection(1); e.preventDefault(); }
-      else if (e.key === 'ArrowUp' && e.target.id === 'searchInput') { moveSelection(-1); e.preventDefault(); }
+      if (e.key === 'ArrowDown' && e.target.id === 'searchInput') { flushPendingSearch(); moveSelection(1); e.preventDefault(); }
+      else if (e.key === 'ArrowUp' && e.target.id === 'searchInput') { flushPendingSearch(); moveSelection(-1); e.preventDefault(); }
       return;
     }
     if (e.key === 'F2') {
@@ -2749,9 +2843,17 @@
     renderSidebarActive();
     bootMark('sidebar/boot-info');
 
-    const pathsP = window.omni.paths
-      ? window.omni.paths().catch(function () { return null; })
-      : Promise.resolve(null);
+    // 磁盘列表（含 Windows 盘符探测）不占用首屏关键路径：先用启动快照把常用位置画出来，空闲时再补盘符
+    let pathsP = null;
+    let pathsFetchScheduled = false;
+    const startPaths = function () {
+      if (!pathsP) {
+        pathsP = window.omni.paths
+          ? window.omni.paths().catch(function () { return null; })
+          : Promise.resolve(null);
+      }
+      return pathsP;
+    };
     const applyPaths = function (p) {
       if (!p || typeof p !== 'object') return;
       bootMark('paths-applied-start');
@@ -2773,7 +2875,7 @@
     };
     if (!(boot && boot.paths)) {
       // 极少数拿不到启动快照的情况：才等待路径返回
-      try { const p0 = await pathsP; if (p0) { A.paths = p0; if (!A.paths.sep) A.paths.sep = (omni.platform === 'win32' ? '\\' : '/'); renderSidebar(); } } catch (e) {}
+      try { const p0 = await startPaths(); if (p0) { A.paths = p0; if (!A.paths.sep) A.paths.sep = (omni.platform === 'win32' ? '\\' : '/'); renderSidebar(); } } catch (e) {}
     }
 
     const bootPending = (boot && Array.isArray(boot.pendingOpenPaths)) ? boot.pendingOpenPaths.slice() : null;
@@ -2835,10 +2937,17 @@
       updatePreviewNav();
     }
     bootMark(hydratedPath ? 'cached-listing-shown' : 'init-sync-done');
-    if (pathsP && pathsP.then) pathsP.then(applyPaths).catch(function () {});
+    if (pathsP) pathsP.then(applyPaths).catch(function () {});
+    const schedulePathsFetch = function () {
+      if (pathsP || pathsFetchScheduled || !window.omni.paths) return;
+      pathsFetchScheduled = true;
+      const run = function () { startPaths().then(applyPaths).catch(function () {}); };
+      if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 650 });
+      else setTimeout(run, 120);
+    };
 
     if (bootTest) {
-      try { const p = await pathsP; if (p) applyPaths(p); } catch (e) {}
+      try { const p = await startPaths(); if (p) applyPaths(p); } catch (e) {}
       window.OmniTest.run(); return;
     }
 
@@ -2851,7 +2960,7 @@
       // 带文件参数启动：等主进程交接完待打开路径，直接展示文件
       const launchPaths = await readyP;
       bootMark('renderer-ready');
-      if (launchPaths && launchPaths.length) { await openPaths(launchPaths, { external: true }); schedulePreviewPrefetch(); return; }
+      if (launchPaths && launchPaths.length) { await openPaths(launchPaths, { external: true }); schedulePreviewPrefetch(); schedulePathsFetch(); return; }
     } else {
       // 普通启动不等这一次 IPC 往返：让后台刷新上次文件夹和主进程收尾并行进行
       readyP.then(function (paths) { if (paths && paths.length) openPaths(paths, { external: true }); }).catch(function () {});
@@ -2864,6 +2973,7 @@
     }
     if (!ok) { showWelcome(true); }
     schedulePreviewPrefetch();
+    schedulePathsFetch();
     bootMark('init-complete');
   }
   // 对外暴露给测试脚本
@@ -2871,7 +2981,7 @@
     navigate: navigate, selectEntry: selectEntry, openFileInFolder: openFileInFolder, openPaths: openPaths,
     showWelcome: showWelcome, openLightbox: openLightbox, closeLightbox: closeLightbox,
     setView: function (v) { A.view = v; syncViewButtons(); renderList(); },
-    setSearch: function (q) { A.search = q || ''; $('#searchInput').value = A.search; applyFilter(); },
+    setSearch: function (q) { cancelSearchTimer(); A.search = q || ''; $('#searchInput').value = A.search; $('#btnClearSearch').classList.toggle('hidden', !A.search); applyFilter(); },
     setSort: function (key, dir) { A.sort = { key: key, dir: dir }; syncControls(); applyFilter(); },
     setTheme: function (t) { applyTheme(t); },
     materialState: function () { return Object.assign({}, A.material, { pref: materialPref(), active: micaActive() }); },
