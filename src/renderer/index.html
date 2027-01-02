@@ -4,6 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>星阅 AstroRead</title>
+  <script>
+    // 首帧前直接套用启动快照里的主题/材质，避免等脚本初始化造成的明暗/底纹闪烁
+    (function () {
+      try {
+        var boot = window.omni && window.omni.boot;
+        if (!boot || !boot.store) return;
+        var st = boot.store;
+        var pref = st.theme;
+        var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        var mat = boot.materialInfo;
+        var active = !!(st.windowMaterial === 'mica' && mat && mat.supported && mat.transparency !== false);
+        document.documentElement.setAttribute('data-material', active ? 'mica' : 'solid');
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="editor.css">
   <link rel="stylesheet" href="extra-langs.css">

@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.9 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.10 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.9 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.10 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.9) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.10) 下载：
 
-- **`AstroRead-0.10.9-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.9-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.9-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.10-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.10-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.10-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -95,6 +95,12 @@
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
 ## 功能一览
+
+- **启动与首屏加载提速（v0.10.10 新增）**：
+  - **启动快照直达首屏**：预加载阶段一次取回存档（主题、布局、上次文件夹、最近文件）、基础路径、云母材质与开机自启动状态，首屏渲染前不再串行等待 `getStore` → `materialInfo` / `launchInfo` → `paths` → `listDir` 多次 IPC；并在首帧前提前套用主题与云母底纹，避免明暗/材质闪烁
+  - **启动时并行预热**：主进程在创建窗口的同时异步探测磁盘列表，并提前扫描上次打开的文件夹（`warmStartupDir`），渲染进程请求目录时直接复用已完成的扫描结果；磁盘探测从同步 `fs.accessSync` 改为异步并发 + 200ms 超时，网络盘暂不可达也不会卡住启动
+  - **上次文件夹秒开**：最近访问文件夹的列表会在本地保存轻量快照（最多 8 个文件夹 × 600 项），再次启动时首帧先画出上次的文件列表，后台扫描完成后若无变化则原地静默更新、不重绘闪烁
+  - **目录排序复用排序器**：文件列表排序复用同一个 `Intl.Collator`，避免每次刷新/切换目录重复初始化；新增启动探针（`OMNI_STARTUP_PROBE=1`）便于后续回归启动耗时
 
 - **超窄文件栏的「打开」菜单修复（v0.10.9 新增）**：
   - 「打开」下拉菜单改为 `position: fixed` 并按视口钳制坐标：文件列表拖窄到 260 / 170 / 121px 时，菜单会完整显示在按钮下方，不再从左侧溢出面板而被裁掉，只露出右侧快捷键

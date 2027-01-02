@@ -3,8 +3,14 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const invoke = (ch, ...args) => ipcRenderer.invoke(ch, ...args);
 
+// 启动快照一次同步取回（主进程只读内存里的存档与静态路径，耗时在毫秒级），避免首屏渲染前串行等待多次 IPC
+let boot = null;
+try { boot = ipcRenderer.sendSync('app:boot'); } catch (err) { boot = null; }
+
 contextBridge.exposeInMainWorld('omni', {
+  boot: boot,
   platform: process.platform,
+  probe: process.env.OMNI_STARTUP_PROBE === '1',
   win: {
     minimize: () => ipcRenderer.send('win:minimize'),
     toggleMaximize: () => ipcRenderer.send('win:toggleMaximize'),

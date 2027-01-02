@@ -33,6 +33,9 @@ function getWordExtractor() {
 const IS_TEST = !!process.env.OMNI_TEST;
 const SHOT_DIR = process.env.OMNI_SHOT_DIR || path.join(os.tmpdir(), 'omni-shots');
 const IS_WIN = process.platform === 'win32';
+const STARTUP_PROBE = !!process.env.OMNI_STARTUP_PROBE;
+function bootMark(label) { if (STARTUP_PROBE) console.log('[boot] ' + label + ' @' + (process.uptime() * 1000).toFixed(0) + 'ms'); }
+bootMark('main-loaded');
 
 // 让 Windows 上的 Chromium 尽可能启用平台 HEVC 解码（Live Photo 的 MOV 多为 HEVC）
 try { app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport'); } catch (e) {}
@@ -43,6 +46,9 @@ let startupCheckScheduled = false;
 let rendererReady = false;
 let pendingOpenPaths = [];
 let pendingOpenUpdatePanel = false;
+let staticPathsCache = null;
+let drivesProbePromise = null;
+const warmedDirListings = new Map();
 let tray = null;
 let trayUpdateState = null;
 let trayMenuKey = '';
@@ -1173,8 +1179,10 @@ function createWindow() {
   windowMaterialApplied = startMica;
 
   const q = IS_TEST ? ('?test=1' + (process.env.OMNI_TEST_DIR ? '&dir=' + encodeURIComponent(process.env.OMNI_TEST_DIR) : '')) : '';
+  bootMark('window-created');
   win.loadFile(path.join(__dirname, '../renderer/index.html'), { search: q });
   win.webContents.once('did-finish-load', () => {
+    bootMark('did-finish-load');
     if (!startupCheckScheduled && updater && !IS_TEST) {
       startupCheckScheduled = true;
       updater.scheduleStartupCheck(1800);
@@ -1182,6 +1190,7 @@ function createWindow() {
   });
 
   win.once('ready-to-show', () => {
+    bootMark('ready-to-show');
     win.show();
     // 托盘图标稍后创建，不挡窗口首帧显示
     if (!IS_TEST && !tray) setTimeout(createTray, 120);
@@ -1235,7 +1244,7 @@ function createWindow() {
   });
   win.on('restore', () => { updateTrayMenu(); refreshMaterialFromSystem(false); });
 
-  if (IS_TEST) {
+  if (IS_TEST || STARTUP_PROBE) {
     win.webContents.on('console-message', (...args) => {
       let level, message, line, sourceId;
       if (args.length === 1 && args[0] && typeof args[0] === 'object' && 'message' in args[0]) {
@@ -1247,6 +1256,53 @@ function createWindow() {
   }
 }
 
+/* ------------------------------ 启动加速辅助 ------------------------------ */
+function getStaticPaths() {
+  if (staticPathsCache) return staticPathsCache;
+  const out = { platform: process.platform, sep: path.sep, home: app.getPath('home'), appVersion: app.getVersion(), userData: app.getPath('userData') };
+  for (const k of ['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos']) {
+    try { out[k] = app.getPath(k); } catch (e) { out[k] = null; }
+  }
+  staticPathsCache = out;
+  return out;
+}
+function probeDrivesAsync() {
+  if (drivesProbePromise) return drivesProbePromise;
+  if (!IS_WIN) {
+    drivesProbePromise = Promise.resolve([{ path: '/', name: '根目录 /' }]);
+    return drivesProbePromise;
+  }
+  const letters = [];
+  for (let c = 67; c <= 90; c++) letters.push(String.fromCharCode(c));
+  drivesProbePromise = Promise.all(letters.map((L) => new Promise((resolve) => {
+    const p = L + ':\\';
+    let settled = false;
+    let timer = null;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(ok ? { path: p, name: (L === 'C' ? '系统盘 (C:)' : '磁盘 (' + L + ':)') } : null);
+    };
+    timer = setTimeout(() => finish(false), 200);
+    try { fsp.access(p).then(() => finish(true), () => finish(false)); }
+    catch (e) { finish(false); }
+  }))).then((list) => {
+    const drives = list.filter(Boolean);
+    if (!drives.length) drives.push({ path: '/', name: '根目录 /' });
+    return drives;
+  }).catch(() => [{ path: '/', name: '根目录 /' }]);
+  return drivesProbePromise;
+}
+function warmStartupDir(dirPath) {
+  if (!dirPath) return;
+  let key;
+  try { key = path.resolve(dirPath); } catch (e) { return; }
+  if (warmedDirListings.has(key)) return;
+  const promise = listDir(key).catch(() => { warmedDirListings.delete(key); return null; });
+  warmedDirListings.set(key, { at: Date.now(), promise: promise });
+}
+
 /* ------------------------------ IPC ------------------------------ */
 function registerIpc() {
   ipcMain.on('win:minimize', () => { if (win) win.minimize(); });
@@ -1255,6 +1311,7 @@ function registerIpc() {
 
   ipcMain.handle('app:peekOpenPaths', () => pendingOpenPaths.slice());
   ipcMain.handle('app:rendererReady', () => {
+    bootMark('renderer-ready-ipc');
     rendererReady = true;
     const out = pendingOpenPaths.slice();
     pendingOpenPaths = [];
@@ -1264,25 +1321,36 @@ function registerIpc() {
     }
     return out;
   });
-  ipcMain.handle('app:paths', () => {
-    const out = { platform: process.platform, sep: path.sep, home: app.getPath('home'), appVersion: app.getVersion(), userData: app.getPath('userData') };
-    for (const k of ['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos']) {
-      try { out[k] = app.getPath(k); } catch (e) { out[k] = null; }
-    }
-    const drives = [];
-    if (IS_WIN) {
-      for (let c = 67; c <= 90; c++) {
-        const L = String.fromCharCode(c);
-        const p = L + ':\\';
-        try { fs.accessSync(p); drives.push({ path: p, name: (c === 67 ? '系统盘 (C:)' : '磁盘 (' + L + ':)') }); } catch (e) {}
-      }
-    }
-    if (!drives.length) drives.push({ path: '/', name: '根目录 /' });
-    out.drives = drives;
+  ipcMain.handle('app:paths', async () => {
+    const out = Object.assign({}, getStaticPaths());
+    out.drives = await probeDrivesAsync();
     return out;
   });
+  // 预加载阶段同步取一份启动快照：存档、基础路径、材质/自启动信息，让渲染进程无需等待多次 IPC 就能画出首屏
+  ipcMain.on('app:boot', (e) => {
+    try {
+      e.returnValue = {
+        store: store || null,
+        paths: Object.assign({}, getStaticPaths()),
+        materialInfo: currentMaterialInfo(),
+        launchInfo: currentLaunchInfo(),
+        pendingOpenPaths: pendingOpenPaths.slice()
+      };
+    } catch (err) { e.returnValue = null; }
+  });
 
-  ipcMain.handle('fs:listDir', async (e, p) => listDir(p));
+  ipcMain.handle('fs:listDir', async (e, p) => {
+    let key = null;
+    try { key = path.resolve(p); } catch (err) {}
+    const warmed = key ? warmedDirListings.get(key) : null;
+    if (warmed) {
+      warmedDirListings.delete(key);
+      if (Date.now() - warmed.at < 15000) {
+        try { const res = await warmed.promise; if (res) return res; } catch (err) {}
+      }
+    }
+    return listDir(p);
+  });
   ipcMain.handle('fs:listFiles', async (e, paths) => {
     const out = [];
     for (const p of (paths || [])) {
@@ -1398,17 +1466,24 @@ if (!IS_TEST) {
 if (IS_WIN) { try { app.setAppUserModelId('com.astroread.app'); } catch (e) {} }
 
 app.whenReady().then(() => {
+  bootMark('whenReady');
   cleanupArchiveCache();
   loadStore();
+  bootMark('store-loaded');
   applyNativeThemeSource();
   applyLaunchAtLogin(true);
+  bootMark('launch-info-checked');
   registerIpc();
+  bootMark('ipc-registered');
   if (!IS_TEST) {
     const launchPaths = extractOpenPaths(process.argv, process.cwd());
     if (launchPaths.length) deliverOpenPaths(launchPaths);
   }
   // 启动时先异步探测一次 Windows 透明效果，结果将在窗口创建前尽量就绪
   probeTransparencyAsync(false);
+  // 提前探测磁盘列表，并预热上次打开的文件夹，与窗口/渲染进程启动并行，缩短首屏文件列表出现时间
+  try { probeDrivesAsync(); } catch (e) {}
+  if (!IS_TEST && !pendingOpenPaths.length && store && store.lastFolder) warmStartupDir(store.lastFolder);
   createWindow();
   updateTrayMenu();
   try { nativeTheme.on('updated', () => { if (store && store.theme === 'system') applyWindowMaterial(); }); } catch (e) {}
