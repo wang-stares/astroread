@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.6 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.7 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.6 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.7 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.6) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.7) 下载：
 
-- **`AstroRead-0.10.6-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.6-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.6-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.7-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.7-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.7-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -95,6 +95,11 @@
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
 ## 功能一览
+
+- **展开态导航轨瘦身（v0.10.7 新增）**：
+  - 左侧导航轨默认宽度从 68px 收窄到 56px，图标按钮保持 38px 点击区域；顶部 logo 与「收起」按钮改为上下排列，不再并排挤满整行，宽导航模式（≥136px）保持原有横向布局
+  - 布局版本升级为 3：旧版保存的默认 68px 导航轨宽度会自动迁移为 56px，手动拖宽的自定义宽度保留
+  - 导航轨收起阈值从 64px 调整为 48px，可拖到 49px 后再继续拖到底收起；默认三栏布局下右侧预览相应多出 12px 宽度（1480px 窗口下默认预览 964px）
 
 - **折叠状态空隙收紧（v0.10.6 新增）**：
   - 有面板折叠时，折叠条之间、折叠条与相邻预览面板及窗口左右边缘的间距同步收紧：面板间距（含折叠条之间的空隙）从 10px 减到 4px，窗口左右边距从 14px 减到 8px

@@ -1673,7 +1673,7 @@
 
       const base = metric();
       log('LAYOUT_BASE ' + JSON.stringify(base));
-      check('base-all-visible', base.rail.vis && base.browser.vis && base.preview.vis && base.rail.w === 68 && base.browser.w === 412 && base.preview.w === 952);
+      check('base-all-visible', base.rail.vis && base.browser.vis && base.preview.vis && base.rail.w === 56 && base.browser.w === 412 && base.preview.w === 964);
       const styleSig = function (el) {
         const s = getComputedStyle(el);
         return [s.height, s.width, s.paddingLeft, s.paddingRight, s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.borderRadius, s.backgroundColor, s.color, s.fontSize, s.fontWeight, s.gap].join('|');
@@ -1700,7 +1700,7 @@
       check('rail-drag-hint-cleared', metric().hintVis === false && metric().will === '');
       await shot('l01-rail-collapsed');
       document.querySelector('#railReopen').click(); await wait(260);
-      check('rail-reopen-restores', OmniUI.getLayout().railCollapsed === false && OmniUI.getLayout().railW === 68);
+      check('rail-reopen-restores', OmniUI.getLayout().railCollapsed === false && OmniUI.getLayout().railW === 56);
 
       // 文件列表：向左拖到底自动收起
       const midBrowser = await dragSplit('#splitBrowser', 500, 250, 'l02a-browser-drag-hint');
@@ -1727,9 +1727,9 @@
       await dragStrip('#previewReopen', 1400, 1120, 'l03b-preview-expanded-by-drag');
       const previewDragged = metric();
       log('LAYOUT_PREVIEW_EXPAND_DRAG ' + JSON.stringify(previewDragged));
-      check('preview-strip-drag', previewDragged.layout.previewCollapsed === false && previewDragged.preview.vis && previewDragged.preview.w === 314 && previewDragged.layout.browserW === 1050);
+      check('preview-strip-drag', previewDragged.layout.previewCollapsed === false && previewDragged.preview.vis && previewDragged.preview.w === 314 && previewDragged.layout.browserW === 1062);
       OmniUI.resetPanelWidth('browser'); await wait(260);
-      check('browser-reset-after-preview-drag', OmniUI.getLayout().browserW === 412 && metric().preview.w === 952);
+      check('browser-reset-after-preview-drag', OmniUI.getLayout().browserW === 412 && metric().preview.w === 964);
 
       // 从文件列表隐藏条向右拖出
       document.querySelector('#btnCollapseBrowser').click(); await wait(240);
@@ -1744,7 +1744,7 @@
       await dragStrip('#railReopen', 200, 310, 'l04-rail-wide');
       const railDragged = metric();
       log('LAYOUT_RAIL_EXPAND_DRAG ' + JSON.stringify(railDragged));
-      check('rail-strip-drag', railDragged.layout.railCollapsed === false && railDragged.layout.railW > 68 && railDragged.railWide === true);
+      check('rail-strip-drag', railDragged.layout.railCollapsed === false && railDragged.layout.railW > 56 && railDragged.railWide === true);
       await shot('l04-rail-wide');
       OmniUI.resetPanelWidth('rail'); await wait(260);
 
@@ -1788,7 +1788,7 @@
       omni.test.resize(1480, 940); await wait(500);
       OmniUI.setPanelCollapsed('browser', false); OmniUI.setPanelCollapsed('preview', false); await wait(260);
       log('LAYOUT_RESTORED ' + JSON.stringify(metric()));
-      check('restored-default', OmniUI.getLayout().railW === 68 && OmniUI.getLayout().browserW === 412 && metric().preview.w === 952 && metric().rail.vis && metric().browser.vis && metric().preview.vis);
+      check('restored-default', OmniUI.getLayout().railW === 56 && OmniUI.getLayout().browserW === 412 && metric().preview.w === 964 && metric().rail.vis && metric().browser.vis && metric().preview.vis);
 
       // 窄文件栏（横向拖窄 / 小窗口 / 高缩放）：标题、路径、工具栏与列表不能挤压错位，文件名必须始终可见
       await OmniUI.navigate(dir); await wait(420);

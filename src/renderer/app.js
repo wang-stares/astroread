@@ -44,8 +44,8 @@
 
   /* ------------------------- 三栏布局：折叠、展开与无级缩放 ------------------------- */
   const LAYOUT = {
-    version: 2,
-    railCollapseAt: 64, railMax: 208, railWide: 136, railDefault: 68,
+    version: 3,
+    railCollapseAt: 48, railMax: 208, railWide: 136, railDefault: 56,
     browserCollapseAt: 200, browserDefault: 412,
     previewCollapseAt: 240,
     stripW: 34, gap: 10, collapsedGap: 4, pad: 14, collapsedPad: 8, splitterW: 12
@@ -63,9 +63,12 @@
     let bw = num(r.browserW, LAYOUT.browserDefault);
     // v0.7.6 的“最小宽度 320”存档（例如浏览器被卡在 320px）升级后恢复为舒适的默认宽度
     if (legacy && Math.abs(bw - 320) <= 1) bw = LAYOUT.browserDefault;
+    let rw = num(r.railW, LAYOUT.railDefault);
+    // v0.10.6 及更早版本的 68px 默认导航轨存档迁移到新的 56px 默认宽度
+    if (legacy && Math.abs(rw - 68) <= 1) rw = LAYOUT.railDefault;
     A.layout = {
       version: LAYOUT.version,
-      railW: clamp(num(r.railW, LAYOUT.railDefault), LAYOUT.railCollapseAt + 1, LAYOUT.railMax),
+      railW: clamp(rw, LAYOUT.railCollapseAt + 1, LAYOUT.railMax),
       browserW: clamp(bw, LAYOUT.browserCollapseAt + 1, 4096),
       railCollapsed: r.railCollapsed === true,
       browserCollapsed: r.browserCollapsed === true,

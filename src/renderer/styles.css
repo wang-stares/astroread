@@ -5,7 +5,7 @@
 * { box-sizing: border-box; }
 
 :root {
-  --rail-w: 68px;
+  --rail-w: 56px;
   --browser-w: 412px;
   --strip-w: 34px;
   --title-h: 40px;
@@ -296,7 +296,7 @@ body.col-resizing #sidebar { overflow: hidden; }
   border-radius: 22px;
   position: relative; z-index: 6;
 }
-.rail-head { width: 100%; flex: none; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px; }
+.rail-head { width: 100%; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
 .rail-brand {
   width: 32px; height: 32px; border-radius: 10px; flex: none;
   overflow: hidden; border: 1px solid var(--line);
