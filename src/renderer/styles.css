@@ -1699,7 +1699,7 @@ html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .24); }
 .open-menu-btn .ic.chev { width: 11px; height: 11px; opacity: .55; margin-left: 1px; }
 .open-menu-btn[aria-expanded="true"] { background: var(--surface-soft); border-color: var(--line-strong); color: var(--text); }
 .pop-menu {
-  position: absolute; top: calc(100% + 7px); right: 0; min-width: 212px; padding: 6px;
+  position: absolute; top: calc(100% + 7px); right: 0; min-width: 212px; max-width: calc(100vw - 16px); padding: 6px;
   border-radius: 14px; background: var(--surface); border: 1px solid var(--line);
   box-shadow: var(--shadow-pop); z-index: 90;
 }

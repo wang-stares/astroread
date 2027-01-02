@@ -407,11 +407,30 @@
     $('#openMenu').classList.add('hidden');
     $('#btnOpenMenu').setAttribute('aria-expanded', 'false');
   }
+  // 下拉菜单用 fixed 定位并钳在视口内：文件列表拖得很窄时，菜单不会从左侧溢出面板被裁掉。
+  function positionOpenMenu() {
+    const btn = $('#btnOpenMenu'), menu = $('#openMenu');
+    if (!btn || !menu || !OPEN_MENU.open) return;
+    const pad = 8;
+    const r = btn.getBoundingClientRect();
+    const mw = menu.offsetWidth || 212;
+    const mh = menu.offsetHeight || 86;
+    let left = r.left;
+    if (left + mw > window.innerWidth - pad) left = window.innerWidth - pad - mw;
+    if (left < pad) left = pad;
+    let top = r.bottom + 7;
+    if (top + mh > window.innerHeight - pad) top = Math.max(pad, r.top - mh - 7);
+    menu.style.position = 'fixed';
+    menu.style.left = Math.round(left) + 'px';
+    menu.style.top = Math.round(top) + 'px';
+    menu.style.right = 'auto';
+  }
   function toggleOpenMenu(force) {
     const next = typeof force === 'boolean' ? force : !OPEN_MENU.open;
     OPEN_MENU.open = next;
     $('#openMenu').classList.toggle('hidden', !next);
     $('#btnOpenMenu').setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (next) positionOpenMenu();
   }
   function kindLabel(entry) { const m = K.META[entry.kind]; return (m && m.label) || '文件'; }
   function tileMark(entry) { const m = K.META[entry.kind] || K.META.binary; if ((entry.kind === 'binary' || entry.kind === 'archive') && entry.ext) return entry.ext.slice(0, 4).toUpperCase(); if (entry.kind === 'netpbm' && entry.ext) return entry.ext.toUpperCase(); return m.mark; }
@@ -1751,6 +1770,7 @@
     bindUpdateEvents();
     // 打开菜单（浏览文件时随时可用）
     $('#btnOpenMenu').addEventListener('click', function (e) { e.stopPropagation(); toggleOpenMenu(); });
+    window.addEventListener('resize', function () { if (OPEN_MENU.open) positionOpenMenu(); });
     $('#openMenu').addEventListener('click', function (e) {
       const b = e.target.closest('[data-open]'); if (!b) return;
       closeOpenMenu();

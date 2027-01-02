@@ -1870,6 +1870,32 @@
         check('ultra-' + ultraW + '-name-visible', rows.length > 0 && nameRect && nameRect.width >= 55 && nameRect.left >= bRect.left - 1 && nameRect.right <= bRect.right + 1);
         check('ultra-' + ultraW + '-controls-visible', titleRect.width >= 60 && searchInput.width >= 35 && !document.querySelector('#btnOpenMenu').classList.contains('hidden'));
       }
+      // 超窄文件栏里的「打开」下拉菜单：不能用 right:0 向左溢出面板被裁掉，菜单与两项文字必须完整可见
+      for (const menuW of [260, 170, 121]) {
+        OmniUI.setPanelWidth('browser', menuW, { persist: false }); await wait(240);
+        document.querySelector('#btnOpenMenu').click(); await wait(180);
+        const menuEl = document.querySelector('#openMenu');
+        const mr = menuEl.getBoundingClientRect();
+        const items = Array.from(menuEl.querySelectorAll('.pop-item'));
+        const itemInfo = items.map((it) => {
+          const label = it.querySelector('span');
+          const lr = label.getBoundingClientRect();
+          const ir = it.getBoundingClientRect();
+          return { labelW: Math.round(lr.width), labelLeft: Math.round(lr.left), itemLeft: Math.round(ir.left), itemRight: Math.round(ir.right), text: label.textContent };
+        });
+        const menuInfo = {
+          width: menuW, hidden: menuEl.classList.contains('hidden'),
+          left: Math.round(mr.left), right: Math.round(mr.right), top: Math.round(mr.top), bottom: Math.round(mr.bottom),
+          vw: window.innerWidth, vh: window.innerHeight, items: itemInfo
+        };
+        log('OPEN_MENU ' + menuW + ' ' + JSON.stringify(menuInfo));
+        await shot('l09-open-menu-' + menuW);
+        check('open-menu-' + menuW + '-visible', !menuInfo.hidden && mr.width >= 200 && mr.height >= 80);
+        check('open-menu-' + menuW + '-inside-viewport', mr.left >= 7 && mr.right <= window.innerWidth - 7 && mr.top >= 7 && mr.bottom <= window.innerHeight - 7);
+        check('open-menu-' + menuW + '-labels', items.length === 2 && itemInfo.every((it) => it.labelW >= 60 && it.labelLeft >= mr.left && it.itemRight <= mr.right + 1));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(120);
+        check('open-menu-' + menuW + '-closed', menuEl.classList.contains('hidden'));
+      }
       // 超窄网格视图（截图场景）：文件夹卡片与名称也要完整留在栏内，不横向溢出
       OmniUI.setView('grid'); await wait(200);
       for (const ultraW of [170, 140, 121]) {

@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "version": "0.10.8",
-  "tag": "v0.10.8",
-  "title": "星阅 AstroRead v0.10.8（预览版）",
-  "publishedAt": "2027-01-02T08:15:50Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.8",
-  "notes": "星阅 AstroRead v0.10.8 预览版 — 文件列表可拖得更窄：展开态最低宽度从 201px 降到 121px，收窄空间翻倍，并新增 176px 以下的超窄模式。\n\n## 改了什么\n- **文件列表可拖到约 121px**：收起阈值从 200px 降到 120px，展开状态下可从默认 412px 连续拖窄到 121px，再向左拖到底才自动收起；左侧导航与文件列表都展开时，右侧预览最多再多出 80px 宽度。\n- **超窄模式（<176px）**：自动隐藏统计副标题，把「打开」改为图标按钮，路径、搜索、排序与视图切换各占一行；文件列表只保留图标与文件名，隐藏类型、大小和日期，文件夹网格缩为紧凑单列卡片，文件名、搜索框与收起入口仍完整可用且不会横向溢出。\n- **同步适配拖动、键盘调节与持久化**：分隔条的 `aria-valuemin`、拖到阈值以下自动收起、从折叠条向右拖出、窗口缩小时的最小宽度钳制全部改用新的 121px 下限；已保存的布局宽度保持不变，可继续拖窄。\n\n## 兼容性\n- 只调整文件列表的最小宽度与超窄布局；导航轨、预览面板、编辑与预览功能、格式支持和更新逻辑不变。\n- 220px 以上沿用 v0.10.4–v0.10.7 的窄栏布局；旧存档与自定义宽度不会被覆盖。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb）：全部通过，`FAILED_LIST []`、`LAYOUT_FAILED []`、`EDIT_FAILED []`；新增 170 / 140 / 121px 列表与网格视图断言均通过，无横向溢出。\n- 更新器集成测试 `node scripts/test-updater.js` 21 / 21 通过。\n\n## 下载与校验\n- `AstroRead-0.10.8-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111377300 字节，106.2 MB）\n  SHA-256：`9fcbebcbab1346383873248df116d0beb4c6716ce3b2277a63243fa301b5ccfd`\n- `AstroRead-0.10.8-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159502579 字节，152.1 MB）\n  SHA-256：`457eb0f81008749a3db9033eb26f25e92a4583d2f8f6a430f84ee4e0734ec700`\n- `AstroRead-0.10.8-User-Guide.txt`：格式支持、超窄文件栏说明、快捷键与已知边界。（29890 字节）\n  SHA-256：`b221e951efa55777af5a4e58f4392b36a45465f03b1d7e8a2bd561941d252331`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/ZJJVh8B4Wo`）。\n\n## 升级提示\n- 已安装 v0.10.7 及更早版本可直接在应用内检查更新升级。\n- 绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
+  "version": "0.10.9",
+  "tag": "v0.10.9",
+  "title": "星阅 AstroRead v0.10.9（预览版）",
+  "publishedAt": "2027-01-02T08:52:19Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.9",
+  "notes": "星阅 AstroRead v0.10.9 预览版 — 修复文件列表拖窄后「打开」下拉菜单被裁掉、只显示快捷键的问题。\n\n## 改了什么\n- **「打开」菜单完整显示**：下拉菜单改为 `position: fixed` 并按视口钳制坐标，打开时自动出现在「打开」按钮下方（下方放不下则翻到按钮上方）。文件列表拖到 260 / 170 / 121px 时，菜单不再向左溢出文件列表被 `overflow: hidden` 裁掉，两项图标、文字“打开文件… / 打开文件夹…”与右侧快捷键都完整可见。\n- **贴近窗口边缘自动收回**：菜单左 / 右 / 下边超出窗口时自动回退到 8px 安全边距内；窗口缩放时同步重新定位；补充 `max-width: calc(100vw - 16px)` 防止极窄窗口溢出。\n- **补充回归断言**：全量 Electron 界面回归新增 260 / 170 / 121px 三档下拉菜单检查——菜单可见、完整落在视口内、两项文字宽度与边界合格、Esc 可关闭，并生成 `l09-open-menu-*.png` 截图。\n\n## 兼容性\n- 只调整「打开」下拉菜单的定位方式与最宽限制；文件列表超窄模式、布局宽度、预览与编辑功能、格式支持和更新逻辑不变。\n- 点击菜单外部关闭、点击菜单项打开文件 / 文件夹、Esc 关闭等原有交互保持原样。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb）：全部通过，`FAILED_LIST []`；新增 open-menu 260 / 170 / 121 共 12 项断言全部通过，截图 `l09-open-menu-121.png` 中菜单完整显示两项内容。\n\n## 下载与校验\n- `AstroRead-0.10.9-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111365296 字节，106.2 MB）\n  SHA-256：`bd136381c5a1f54063861ddd5c8cca58817160cbe3a3e3b02ae35c0ea2e03ebb`\n- `AstroRead-0.10.9-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159503721 字节，152.1 MB）\n  SHA-256：`915575d279f00ba574a402e319fcd83095da627564ce973ebe66cdfe362b8cef`\n- `AstroRead-0.10.9-User-Guide.txt`：格式支持、超窄文件栏说明、快捷键与已知边界。（30187 字节）\n  SHA-256：`72465a01a3c446e007cec65788dab9de1f9f26c2340de434ee4be50a10bf1806`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/Y7EY9prPS9`）。\n\n## 升级提示\n- 已安装 v0.10.8 及更早版本可直接在应用内检查更新升级；绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
   "mirrors": [
     "https://gh.nxnow.top/",
     "https://gh-proxy.com/",
@@ -15,12 +15,12 @@
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.10.8-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.8/AstroRead-0.10.8-Windows-x64-Setup.exe",
-    "size": 111377300,
-    "sha256": "9fcbebcbab1346383873248df116d0beb4c6716ce3b2277a63243fa301b5ccfd",
+    "name": "AstroRead-0.10.9-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.9/AstroRead-0.10.9-Windows-x64-Setup.exe",
+    "size": 111365296,
+    "sha256": "bd136381c5a1f54063861ddd5c8cca58817160cbe3a3e3b02ae35c0ea2e03ebb",
     "altUrls": [
-      "https://aka.doubaocdn.com/s/ZJJVh8B4Wo"
+      "https://aka.doubaocdn.com/s/Y7EY9prPS9"
     ]
   }
 }
