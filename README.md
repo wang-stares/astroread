@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.12 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.13 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.12 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.13 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.12) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.13) 下载：
 
-- **`AstroRead-0.10.12-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.12-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.12-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.13-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.13-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.13-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -68,7 +68,7 @@
 | --- | --- |
 | ![OFD](docs/screenshots/ofd.png) | ![FB2](docs/screenshots/fb2.png) |
 | 安卓动态照片 | 7Z 压缩包列表 |
-| ![动态照片](docs/screenshots/motion-photo.png) | ![7Z](docs/screenshots/archive-7z.png) |
+| ![动态照片](docs/screenshots/live-photo-android.png) | ![7Z](docs/screenshots/archive-7z.png) |
 | Apple ICNS 图标 | TGA 图片 |
 | ![ICNS](docs/screenshots/icns.png) | ![TGA](docs/screenshots/tga.png) |
 
@@ -94,6 +94,14 @@
 | pcap / pcapng 抓包协议分析 | X12 / EDIFACT 商务报文 |
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
+## v0.10.13 新能力截图
+
+苹果 / 小米 / Google Pixel / OPPO / vivo / 三星 / 荣耀 / 魅族 / 努比亚等手机的实况与动态照片，现在都能在星阅里直接播放：
+
+| Apple 实况（HEIC / JPG + MOV、编辑版配对、LIVP 包） | 小米 / Redmi 动态照片（内嵌 MP4） |
+| --- | --- |
+| ![Apple 实况](docs/screenshots/live-photo-apple.png) | ![小米动态照片](docs/screenshots/live-photo-android.png) |
+
 ## v0.10.12 新能力截图
 
 HTML 元素检查——悬停高亮、点击查看标签 / DOM 路径 / 盒模型 / 计算样式，并可一键切到源码：
@@ -109,6 +117,14 @@ CAD / GIS 等文本型专业格式源码编辑——带行号、保留编码、�
 ![KML 源码编辑](docs/screenshots/source-edit.png)
 
 ## 功能一览
+
+- **全平台 Live Photo / 动态照片播放（v0.10.13 新增）**：
+  - **Apple Live Photo**：支持同名 `.HEIC / .JPG / JPEG` + `.MOV / .MP4 / .M4V` 配对；编辑版 `IMG_E1234.JPG` 也能自动配到 `IMG_1234.MOV`（反之亦然）；新增 `.livp` 压缩包预览——直接解包其中的静态图与 MOV 并在应用内播放
+  - **Android Motion Photo 1.0 与旧 MicroVideo**：解析 XMP 的 `MotionPhoto / MicroVideoOffset / Container:Directory(Item:Length)`，自动定位并裁出尾部内嵌 MP4；支持 **JPEG、HEIC、AVIF** 主图（HEIC 内嵌视频会先裁出主图再解码，避免尾部视频数据干扰）
+  - **主流厂商布局逐家适配**：小米 / Redmi（`MVIMG_*`、`MicroVideo` 与 HyperOS 3 标准 Motion Photo）、Google Pixel、OPPO / 一加 / realme（`OpCamera`、`OLIVE_*`、`cameralbum!` 尾标）、vivo / iQOO（`IMG_LP_*` 同名 JPG+MP4 与 `VCamera`）、三星（`MotionPhoto_Data` 与 `SEFH / SEFT` 目录尾标）、华为 / 荣耀（`v6_f` / `LIVE_` 60 字节尾标）、魅族（`MZCamera`）、努比亚（`nubiaVpfile` 尾标）；按 ISO BMFF 顶层盒链裁剪厂商尾标，不会把尾标或目录数据播进视频
+  - **播放界面更清楚**：图片左上角显示厂商按钮（苹果实况 / 小米动态照片 / Pixel 动态照片 / OPPO 实况 / 三星动态照片 等）与格式标签（如 `HEIC + MOV`、`JPG 内嵌 MP4`），点击播放 / 停止，点击视频画面也能停止，播完自动回到静态图；视频覆盖在图片上方时底部缩放 / 旋转 / 全屏工具条和顶部按钮仍保持可见可用
+  - **打开更快**：JPG 先显示静态画面，后台异步扫描内嵌视频后再出现播放按钮，不再为了检测动态照片阻塞首屏；遇到系统缺少 HEVC 解码能力时保留静态画面并给出提示
+  - **边界如实说明**：动态视频能否播放取决于系统 / Chromium 的编码支持（H.264 正常，部分 HEVC 需系统解码扩展）；图片编辑仍只作用于静态主图，不会重编码实况视频
 
 - **HTML 元素检查与专业格式源码编辑（v0.10.12 新增）**：
   - **HTML 元素检查**：HTML 预览工具栏改为「互动预览 / 元素检查 / 源码 / 刷新预览」；切到「元素检查」后，鼠标悬停页面元素会即时高亮并显示标签，点击即可在右侧面板查看标签名、id / class、可点击的 DOM 路径面包屑、盒模型（margin / border / padding / content）、HTML 属性、40+ 项计算样式（含 `::before` / `::after` 内容）、文本内容、HTML 片段与布局滚动信息；支持「复制选择器」「复制全部信息」，也可直接点「编辑源码」修改页面并保存
@@ -257,7 +273,7 @@ CAD / GIS 等文本型专业格式源码编辑——带行号、保留编码、�
 - **表格**：XLSX / XLSM / XLSB / XLS / XLT / ET、ODS、CSV / TSV（多工作表、合并单元格）
 - **演示**：PPTX / PPTM / PPSX（HTML 幻灯片渲染）、PPT / PPS / DPS（文字提取）、ODP
 - **图片**：JPG / PNG / GIF / WebP / BMP / SVG / ICO / AVIF、HEIC / HEIF（内置 heic2any 解码）、TIFF 多页、PSD / PSB 合成图、相机 RAW（CR2 / CR3 / NEF / ARW / DNG / ORF 等）、TGA、Netpbm（PPM / PGM / PBM / PNM）、Apple ICNS 图标、QOI、Radiance HDR / PIC
-- **实况 / 动态照片**：iPhone 实况照片（同名 HEIC 或 JPG + MOV，可直接播放）；Android 动态照片（JPEG 末尾内嵌 MP4，自动识别并播放动态部分）
+- **实况 / 动态照片**：Apple Live Photo（HEIC / JPG + MOV 配对、`IMG_E` 编辑版配对、`.livp` 压缩包）；Android Motion Photo 1.0 / MicroVideo（JPEG / HEIC / AVIF 内嵌 MP4，支持小米 / Redmi、Google Pixel、OPPO / 一加 / realme、vivo / iQOO、三星、华为 / 荣耀、魅族、努比亚等厂商布局），在图片查看器内直接播放并自动裁掉厂商尾标
 - **影音**：MP4 / MOV / WebM / MKV 等视频；MP3 / WAV / FLAC / M4A 等音频（读取 ID3 封面与标签）
 - **压缩包**：ZIP / APK（JSZip 列表 + APK 图标）；RAR / 7Z / TAR / GZ / BZ2 / XZ / ZSTD / CAB / ISO 等由内置 `7za` 列出目录，`.tar.gz` / `.tar.bz2` / `.tar.xz` 自动展开列出内部文件
 - **设计稿与 3D**：AI / EPS / Sketch / FIG / XD 预览与结构信息；OBJ / STL / PLY / 3MF / glTF / GLB 三维预览

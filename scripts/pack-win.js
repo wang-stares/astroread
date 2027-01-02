@@ -52,6 +52,24 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
 · 绿色版：解压后双击「星阅.exe」即可运行，免安装。
 不需要安装 Office / WPS，也不需要联网。首次打开若 Windows 弹出「已保护你的电脑」提示，点「更多信息 → 仍要运行」即可。
 
+【全平台实况 / 动态照片（v0.10.13 新增）】
+· Apple Live Photo：
+        · 同名静态图 + 视频配对：.HEIC / .JPG / .JPEG 搭配 .MOV / .MP4 / .M4V；
+          编辑版 IMG_E1234.JPG 也能自动配到 IMG_1234.MOV（反向同理）。
+        · 支持 .livp 压缩包：直接解包其中的静态图与 MOV，在应用内播放。
+· Android Motion Photo 1.0 / MicroVideo：
+        · 支持 JPEG、HEIC、AVIF 主图尾部内嵌 MP4，读取 MotionPhoto / Container Directory / MicroVideoOffset，
+          自动裁掉视频末尾的厂商附加数据。
+        · 逐家适配：小米 / Redmi（MVIMG_*、MicroVideo、HyperOS 3 标准 Motion Photo）、Google Pixel、
+          OPPO / 一加 / realme（OpCamera、OLIVE_*、cameralbum! 尾标）、vivo / iQOO（IMG_LP_* 同名 JPG+MP4、VCamera）、
+          三星（MotionPhoto_Data、SEFH / SEFT 目录尾标）、华为 / 荣耀（v6_f / LIVE_ 60 字节尾标）、
+          魅族（MZCamera）、努比亚（nubiaVpfile 尾标）。
+· 播放方式：图片左上角出现厂商按钮（苹果实况 / 小米动态照片 / Pixel 动态照片 / OPPO 实况 / 三星动态照片 等）
+  与格式标签（如 HEIC + MOV、JPG 内嵌 MP4）；点击「播放」开始，点击「停止」或视频画面回到静态图，播完自动停止。
+  视频播放时下方缩放 / 旋转 / 全屏工具条仍可正常使用。
+· 性能与边界：JPG 先显示静态画面，后台扫描到内嵌视频后再出现播放按钮；
+  视频编码由系统 Chromium 解码，H.264 可直接播放，部分 HEVC 需要系统已安装 HEVC 解码扩展，否则会提示并保留静态图。
+
 【HTML 元素检查与专业格式源码编辑（v0.10.12 新增）】
 · HTML 预览工具栏选择「元素检查」：鼠标悬停页面元素会高亮并显示标签，点击即可在右侧查看
   标签名、id/class、DOM 路径（可点击切换祖先）、盒模型、HTML 属性、40+ 计算样式（含 ::before/::after）、
@@ -143,8 +161,10 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
         Radiance HDR / PIC 高动态范围图像（自动曝光 + Reinhard 色调映射）、
         相机 RAW（CR2 / CR3 / NEF / ARW / DNG / ORF 等，提取内嵌预览图）
 · 实况 / 动态照片：
-        · iPhone 实况照片 Live Photo（同名 .HEIC / .JPG + .MOV），图片左上角出现「实况照片」按钮，可直接播放
-        · Android 动态照片（JPEG 末尾内嵌 MP4），自动识别并显示「动态照片」按钮，可直接播放
+        · Apple Live Photo：同名 .HEIC / .JPG / .JPEG + .MOV / .MP4 / .M4V，编辑版 IMG_E*.JPG 自动配对，支持 .livp 压缩包；
+          左上角显示「苹果实况」按钮与格式标签，可直接播放
+        · Android Motion Photo 1.0 / MicroVideo：JPEG / HEIC / AVIF 内嵌 MP4，识别小米 / Redmi、Google Pixel、
+          OPPO / 一加 / realme、vivo / iQOO、三星、华为 / 荣耀、魅族、努比亚等厂商布局并自动裁掉尾标后播放
 · 影音：MP4、MOV、WebM、MKV、AVI、M4V、3GP 等视频；MP3、WAV、FLAC、AAC、M4A、OGG 等音频（带封面显示）
 · 压缩包：ZIP 与 Android APK（查看内含文件与图标，点击条目直接预览）；RAR、7Z、TAR、GZ、BZ2、XZ、ZSTD、CAB、ISO 等
         由内置 7za 组件列出压缩包内容；.tar.gz / .tar.bz2 / .tar.xz 会自动展开列出内部文件
@@ -329,8 +349,10 @@ const USAGE_TEXT = `星阅 AstroRead ${VERSION} · 使用说明
 · 从 v0.4.0 或 v0.7.7–v0.7.9 升级：请先手动安装一次 v0.7.10 或更新版本的安装程序（旧版内置更新器线路已失效或安装启动逻辑有缺陷），之后的自动更新会使用新版下载器。
 
 【小提示】
-· iPhone 实况照片需要文件名相同的 .MOV（如 IMG_2048.HEIC + IMG_2048.MOV，或 IMG_2048.JPG + IMG_2048.MOV）；
-  若电脑缺少 HEVC 解码器，会保留静态画面并提示，可用系统播放器打开视频部分。
+· Apple 实况照片支持同名配对（如 IMG_2048.HEIC + IMG_2048.MOV、IMG_2048.JPG + IMG_2048.MOV），也支持编辑版
+  IMG_E2048.JPG 自动配到 IMG_2048.MOV，以及包含静态图和 MOV 的 .livp 压缩包；若系统缺少 HEVC 解码扩展，会保留静态画面并提示。
+· Android 动态照片会在图片左上角标注识别出的厂商与格式（如「小米动态照片 · JPG 内嵌 MP4」）；
+  HEIC / AVIF 主图内嵌视频会先裁出主图再解码，不影响静态画质。
 · 旧版二进制 .doc / .ppt 的版式非常复杂，星阅会提取全部文字供快速阅读；需要完整版式请用 Office / WPS 打开。
 · OFD 会渲染页面中的文字与图片；复杂矢量路径（如部分电子发票的表格线）暂不绘制。
 · 漫画、设计稿与 3D 边界：AI 只渲染 PDF 兼容层第 1 页，EPS 仅显示内嵌 TIFF；Sketch / FIG / XD 显示文件内嵌预览与可提取结构；

@@ -8,6 +8,7 @@ const { pathToFileURL, fileURLToPath } = require('url');
 const { spawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const Kinds = require('../shared/kinds.js');
+const LivePhoto = require('../shared/livephoto.js');
 const { createUpdater } = require('./updater.js');
 
 /* 文本编码 / 文件类型 / .doc 解析这几个依赖在启动阶段用不到，改为首次使用时才 require，
@@ -328,19 +329,50 @@ function baseEntry(p, st, name) {
   };
 }
 
+const LIVE_PAIR_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'jfif', 'pjpeg', 'pjp', 'heic', 'heif', 'hif', 'heics', 'heifs', 'avci']);
 function findLivePair(dirPath, name, nameMap) {
+  const ext = Kinds.extOf(name).toLowerCase();
+  if (!LIVE_PAIR_IMAGE_EXTS.has(ext)) return null;
   const stem = name.replace(/\.[^.]+$/, '');
-  const tries = ['.mov', '.MOV', '.mp4'];
-  for (const t of tries) {
-    const key = (stem + t).toLowerCase();
-    const actual = nameMap ? (nameMap.get(key) || null) : null;
-    if (nameMap) {
-      if (actual) return actual;
-    } else {
-      try { if (fs.existsSync(path.join(dirPath, stem + t))) return stem + t; } catch (e) {}
+  // Apple 编辑版常见 IMG_E1234.JPG 配 IMG_1234.MOV；也兼容 IMG_1234.JPG 配 IMG_E1234.MOV
+  const stems = [stem];
+  const em = /^IMG_E(.+)$/i.exec(stem);
+  if (em) stems.push('IMG_' + em[1]);
+  else {
+    const pm = /^IMG_(.+)$/i.exec(stem);
+    if (pm) stems.push('IMG_E' + pm[1]);
+  }
+  const lm = /^(.+?)[_-](?:live|motion)$/i.exec(stem);
+  if (lm) stems.push(lm[1]);
+  let localMap = nameMap;
+  if (!localMap) {
+    try { localMap = new Map(fs.readdirSync(dirPath).map(n => [n.toLowerCase(), n])); } catch (e) { localMap = new Map(); }
+  }
+  const videoExts = ['.mov', '.mp4', '.m4v'];
+  for (const s of stems) {
+    for (const ve of videoExts) {
+      const actual = localMap.get((s + ve).toLowerCase());
+      if (actual && actual.toLowerCase() !== name.toLowerCase()) return actual;
     }
   }
   return null;
+}
+function attachLivePair(e, dirPath, name, nameMap) {
+  try {
+    const mv = findLivePair(dirPath, name, nameMap);
+    if (!mv) return;
+    const mp = path.join(dirPath, mv);
+    const meta = LivePhoto.pairMeta(name, mv) || {};
+    e.live = {
+      path: mp,
+      url: safeUrl(mp),
+      name: mv,
+      pair: true,
+      vendor: meta.vendor || 'paired',
+      label: meta.label || '动态照片',
+      format: meta.format || '视频配对'
+    };
+  } catch (err) {}
 }
 
 
@@ -393,13 +425,7 @@ async function listDir(dirPath) {
           const ex = String(e.ext || '').toLowerCase();
           if (ex === 'ts' || ex === 'mts' || ex === 'cts') await refineByContent(e);
         }
-        if (!e.isDir && (e.kind === 'image' || e.kind === 'heic')) {
-          const mov = findLivePair(dirPath, name, nameMap);
-          if (mov) {
-            const mp = path.join(dirPath, mov);
-            e.live = { path: mp, url: safeUrl(mp), name: mov };
-          }
-        }
+        if (!e.isDir && (e.kind === 'image' || e.kind === 'heic')) attachLivePair(e, dirPath, name, nameMap);
         return e;
       } catch (err) { return null; }
     }));
@@ -449,14 +475,8 @@ async function statFile(filePath) {
       }
     } catch (err) {}
     if (e.kind === 'image' || e.kind === 'heic') {
-      try {
-        const dir = path.dirname(filePath);
-        const mov = findLivePair(dir, name, null);
-        if (mov) {
-          const mp = path.join(dir, mov);
-          e.live = { path: mp, url: safeUrl(mp), name: mov };
-        }
-      } catch (err) {}
+      const dir = path.dirname(filePath);
+      attachLivePair(e, dir, name, null);
     }
   }
   e.mime = e.mime || 'inode/directory';

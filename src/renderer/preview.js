@@ -170,6 +170,7 @@
           else await renderImage(entry, body, token, opts);
           break;
         case 'heic': await renderHeic(entry, body, token, opts); break;
+        case 'livp': await renderLivp(entry, body, token, opts); break;
         case 'tiff': await renderTiff(entry, body, token, opts); break;
         case 'psd': await renderPsd(entry, body, token, opts); break;
         case 'raw': await renderRaw(entry, body, token, opts); break;
@@ -2631,7 +2632,7 @@
     tr.appendChild(infoChip);
 
     let target = null, zoom = 1, rot = 0, tx = 0, ty = 0, oneZoom = 1, nw = 0, nh = 0;
-    let videoEl = null, liveBtn = null;
+    let videoEl = null, liveBtn = null, liveFormatChip = null, liveCfg = null;
 
     function apply() {
       if (target) target.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + zoom + ') rotate(' + rot + 'deg)';
@@ -2677,31 +2678,87 @@
       tl.appendChild(chip);
     }
 
-    if (cfg.live) {
-      const liveLabel = cfg.live.label || '实况照片';
-      liveBtn = document.createElement('button');
-      liveBtn.className = 'live-btn';
-      liveBtn.title = '播放' + liveLabel + '视频';
-      liveBtn.innerHTML = '<span class="live-dot"></span>' + esc(liveLabel);
-      liveBtn.addEventListener('click', toggleLive);
-      tl.appendChild(liveBtn);
+    function liveExtraText(live) {
+      if (!live) return '';
+      return ' · ' + (live.label || '实况照片') + (live.format ? ' · ' + live.format : '');
     }
-    function toggleLive() {
-      if (videoEl) { try { videoEl.pause(); } catch (e) {} videoEl.remove(); videoEl = null; liveBtn.classList.remove('on'); return; }
-      videoEl = document.createElement('video');
-      videoEl.className = 'live-video';
-      videoEl.src = cfg.live.url;
-      videoEl.loop = true; videoEl.autoplay = true; videoEl.playsInline = true; videoEl.muted = false;
-      stage.appendChild(videoEl);
-      liveBtn.classList.add('on');
-      videoEl.play().catch(function () {});
-      videoEl.addEventListener('error', function () {
-        if (videoEl) { videoEl.remove(); videoEl = null; }
-        liveBtn.classList.remove('on');
-        toast('当前环境无法解码' + (cfg.live.label || '实况') + '视频（可能是 HEVC 编码），已保留静态画面');
+    function updateLiveControls() {
+      if (!liveBtn || !liveCfg) return;
+      const playing = !!videoEl;
+      liveBtn.classList.toggle('on', playing);
+      liveBtn.title = (playing ? '停止播放' : '播放') + (liveCfg.label || '实况照片') + (liveCfg.format ? '（' + liveCfg.format + '）' : '');
+      liveBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+      liveBtn.innerHTML = '<span class="live-dot"></span><span class="live-label">' + esc(liveCfg.label || '实况照片') + '</span><span class="live-act">' + (playing ? '停止' : '播放') + '</span>';
+      if (liveCfg.format) {
+        if (!liveFormatChip) { liveFormatChip = document.createElement('span'); liveFormatChip.className = 'img-chip live-format-chip'; tl.appendChild(liveFormatChip); }
+        liveFormatChip.textContent = liveCfg.format;
+      } else if (liveFormatChip) { liveFormatChip.remove(); liveFormatChip = null; }
+    }
+    function stopLive() {
+      if (!videoEl) { updateLiveControls(); return; }
+      const v = videoEl; videoEl = null;
+      try { v.pause(); } catch (e) {}
+      try { v.removeAttribute('src'); if (typeof v.load === 'function') v.load(); } catch (e) {}
+      try { v.remove(); } catch (e) {}
+      stage.classList.remove('live-playing');
+      updateLiveControls();
+    }
+    function playLive() {
+      if (!liveCfg || !liveCfg.url) return;
+      stopLive();
+      const v = document.createElement('video');
+      videoEl = v;
+      v.className = 'live-video';
+      v.src = liveCfg.url;
+      v.loop = false; v.autoplay = true; v.playsInline = true; v.muted = false; v.controls = false;
+      v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+      v.preload = 'auto';
+      let failed = false;
+      function fail() {
+        if (failed) return; failed = true;
+        if (videoEl === v) {
+          const lv = liveCfg;
+          stopLive();
+          toast('当前环境无法解码' + (lv.label || '实况') + '视频（可能是 HEVC 编码），已保留静态画面');
+        }
+      }
+      v.addEventListener('error', fail);
+      v.addEventListener('ended', function () { if (videoEl === v) stopLive(); });
+      v.addEventListener('click', function (e) { e.stopPropagation(); if (videoEl === v) stopLive(); });
+      stage.appendChild(v);
+      stage.classList.add('live-playing');
+      updateLiveControls();
+      const p = v.play();
+      if (p && p.catch) p.catch(function (err) {
+        if (videoEl !== v) return;
+        if (err && (err.name === 'NotSupportedError' || v.error)) fail();
       });
-      onCleanup(function () { try { videoEl && videoEl.pause(); } catch (e) {} });
     }
+    function toggleLive() { if (videoEl) stopLive(); else playLive(); }
+    function setLive(live) {
+      if (videoEl) stopLive();
+      liveCfg = live || null;
+      if (!liveCfg) {
+        if (liveBtn) { liveBtn.remove(); liveBtn = null; }
+        if (liveFormatChip) { liveFormatChip.remove(); liveFormatChip = null; }
+        return;
+      }
+      if (!liveBtn) {
+        liveBtn = document.createElement('button');
+        liveBtn.className = 'live-btn';
+        liveBtn.type = 'button';
+        liveBtn.addEventListener('click', toggleLive);
+        tl.appendChild(liveBtn);
+      }
+      updateLiveControls();
+    }
+    onCleanup(function () {
+      if (!videoEl) return;
+      const v = videoEl; videoEl = null;
+      try { v.pause(); } catch (e) {}
+      try { v.remove(); } catch (e) {}
+    });
+    if (cfg.live) setLive(cfg.live);
 
     // 控件
     stage.querySelectorAll('[data-img]').forEach(function (btn) {
@@ -2749,69 +2806,116 @@
     });
 
     body.appendChild(stage);
-    return { stage: stage, setContent: setContent, reset: reset, refreshInfo: refreshInfo, topLeft: tl };
+    return { stage: stage, setContent: setContent, reset: reset, refreshInfo: refreshInfo, topLeft: tl, setLive: setLive, stopLive: stopLive };
   }
 
-  // 安卓动态照片（Motion Photo）：JPEG 尾部内嵌 MP4，形如 ....ftyp 的 ISO BMFF 盒
-  function findMotionPhotoMp4(u) {
-    if (!u || u.length < 8192 || u[0] !== 0xFF || u[1] !== 0xD8) return null;
-    const start = 2048;
-    const brands = { isom: 1, iso2: 1, mp41: 1, mp42: 1, avc1: 1, 'qt  ': 1, msnv: 1, dash: 1, 'M4V ': 1, '3gp4': 1, '3gp5': 1, '3g2a': 1, mmp4: 1 };
-    let i = start;
-    while (i < u.length - 12) {
-      const f = u.indexOf(0x66, i);
-      if (f < 0 || f >= u.length - 12) break;
-      i = f + 1;
-      if (u[f + 1] !== 0x74 || u[f + 2] !== 0x79 || u[f + 3] !== 0x70) continue;
-      const b = f - 4;
-      if (b < 0) continue;
-      const size = ((u[b] << 24) | (u[b + 1] << 16) | (u[b + 2] << 8) | u[b + 3]) >>> 0;
-      if (size < 8 || size > 4096) continue;
-      const brand = String.fromCharCode(u[f + 4], u[f + 5], u[f + 6], u[f + 7]);
-      if (!brands[brand]) continue;
-      if (u.length - b < 8192) continue;
-      return u.subarray(b);
-    }
-    return null;
+  /* ------------------------- Live Photo / 动态照片 ------------------------- */
+  function pairLiveInfo(live) {
+    if (!live || !live.url) return null;
+    const V = (window.LivePhoto && window.LivePhoto.VENDORS) || {};
+    const v = V[live.vendor] || null;
+    return {
+      url: live.url,
+      label: live.label || (v && v.label) || '实况照片',
+      vendor: live.vendor || 'apple',
+      vendorName: live.vendorName || (v && v.name) || '',
+      format: live.format || '实况视频',
+      pair: true,
+      name: live.name || '',
+      path: live.path || ''
+    };
+  }
+  function liveMetaExtra(live) {
+    if (!live) return '';
+    return ' · ' + (live.label || '实况照片') + (live.format ? ' · ' + live.format : '');
+  }
+  function makeEmbeddedLive(u, info) {
+    const mime = info.mime || 'video/mp4';
+    const url = addBlob(URL.createObjectURL(new Blob([u.slice(info.start, info.end)], { type: mime })));
+    return {
+      url: url, label: info.label, vendor: info.vendor, vendorName: info.vendorName,
+      format: info.format, motion: true, mime: mime, offset: info.offset, length: info.length
+    };
+  }
+  function detectEmbeddedLive(u, entry) {
+    if (!window.LivePhoto || typeof window.LivePhoto.detect !== 'function') return null;
+    try { return window.LivePhoto.detect(u, entry.ext, entry.name); } catch (e) { return null; }
   }
 
   async function renderImage(entry, body, token, opts) {
     const isSvg = entry.ext === 'svg';
-    let live = entry.live || null;
-    let motion = false;
-    if (!live && /^(jpg|jpeg|jfif|pjpeg|pjp)$/i.test(entry.ext || '') && entry.size > 60 * 1024 && entry.size < 260 * 1024 * 1024) {
-      try {
-        const res = await omni.readBuffer(entry.path, { maxBytes: 260 * 1024 * 1024 });
-        check(token);
-        const mp4 = findMotionPhotoMp4(u8(res.data));
-        if (mp4) {
-          const url = addBlob(URL.createObjectURL(new Blob([mp4], { type: 'video/mp4' })));
-          live = { url: url, label: '动态照片', motion: true };
-          motion = true;
-        }
-      } catch (e) { /* 扫描失败不影响静态图显示 */ }
-    }
-    opts.setExtra('' + (live ? (motion ? ' · 含动态照片视频' : ' · 含实况视频') : ''));
-    body.innerHTML = '';
+    const ext = String(entry.ext || '').toLowerCase();
+    const isAvif = ext === 'avif';
+    let live = pairLiveInfo(entry.live);
+    let src = entry.url;
     const imgEditable = !isSvg && !entry._virtual && window.AstroEdit && window.AstroEdit.canEditImage && window.AstroEdit.canEditImage(entry);
-    openImageStage(body, opts, {
-      src: entry.url, plain: isSvg, sizeText: fmtSize(entry.size), live: live,
+
+    // AVIF 主图也可能内嵌 MP4：先检测，显示时裁出主图部分，避免尾部视频字节干扰浏览器解码
+    if (!live && isAvif && entry.size > 32 * 1024 && entry.size < 300 * 1024 * 1024) {
+      try {
+        const res = await omni.readBuffer(entry.path, { maxBytes: 300 * 1024 * 1024 });
+        check(token);
+        const u = u8(res.data);
+        const info = detectEmbeddedLive(u, entry);
+        if (info) {
+          const imgBlob = new Blob([u.slice(0, info.imageEnd || info.start)], { type: 'image/avif' });
+          src = addBlob(URL.createObjectURL(imgBlob));
+          live = makeEmbeddedLive(u, info);
+        }
+      } catch (e) { if (e && e.cancelled) throw e; }
+    }
+
+    function updateExtra() {
+      opts.setExtra((imgEditable ? ' · 可编辑图片' : '') + liveMetaExtra(live));
+    }
+    updateExtra();
+    body.innerHTML = '';
+    const stage = openImageStage(body, opts, {
+      src: src, plain: isSvg, sizeText: fmtSize(entry.size), live: live,
       lbEntry: entry,
       onEdit: imgEditable ? function () {
         window.AstroEdit.openImageEditor(entry, body, token, opts, editApi).catch(function (e) { toast('无法进入图片编辑：' + ((e && e.message) || e)); });
       } : null,
       onError: function () { throw new Error('图片解码失败，可能文件已损坏'); }
     });
-    if (imgEditable) opts.setExtra(' · 可编辑图片');
     check(token);
+
+    // JPEG / 动态照片：先显示静态画面，再在后台扫描内嵌视频（不阻塞首屏）；支持 Motion Photo / MicroVideo 及各厂商布局
+    if (!live && /^(jpg|jpeg|jfif|pjpeg|pjp)$/i.test(ext) && entry.size > 32 * 1024 && entry.size < 300 * 1024 * 1024) {
+      (async function () {
+        try {
+          const res = await omni.readBuffer(entry.path, { maxBytes: 300 * 1024 * 1024 });
+          if (!alive(token)) return;
+          const u = u8(res.data);
+          const info = detectEmbeddedLive(u, entry);
+          if (!info || !alive(token)) return;
+          const lv = makeEmbeddedLive(u, info);
+          if (!alive(token)) return;
+          live = lv;
+          stage.setLive(lv);
+          updateExtra();
+          if (opts.setLiveBadge) opts.setLiveBadge(lv.label);
+        } catch (e) { /* 扫描失败不影响静态图显示 */ }
+      })();
+    }
   }
 
   /* ------------------------- HEIC ------------------------- */
   async function renderHeic(entry, body, token, opts) {
     setVeilText(body, '正在解码 HEIC / HEIF 图片…');
-    const res = await omni.readBuffer(entry.path);
+    const res = await omni.readBuffer(entry.path, { maxBytes: 400 * 1024 * 1024 });
     check(token);
-    const blob = new Blob([u8(res.data)], { type: 'image/heic' });
+    const u = u8(res.data);
+    let live = pairLiveInfo(entry.live);
+    let imgBytes = u;
+    if (!live) {
+      const info = detectEmbeddedLive(u, entry);
+      if (info) {
+        imgBytes = u.slice(0, info.imageEnd || info.start);
+        live = makeEmbeddedLive(u, info);
+      }
+    }
+    const blob = new Blob([imgBytes], { type: 'image/heic' });
     let out;
     try {
       if (!window.heic2any) throw new Error('解码组件未加载');
@@ -2824,11 +2928,72 @@
     const url = addBlob(URL.createObjectURL(out));
     body.innerHTML = '';
     openImageStage(body, opts, {
-      src: url, sizeText: fmtSize(entry.size), badge: 'HEIC → JPEG', live: entry.live || null,
+      src: url, sizeText: fmtSize(entry.size), badge: 'HEIC → JPEG', live: live,
       lbEntry: entry, overrideSrc: url,
       onError: function () { toast('HEIC 解码结果无法显示'); }
     });
-    opts.setExtra(' · 已转为 JPEG 显示');
+    opts.setExtra(liveMetaExtra(live) + ' · 已转为 JPEG 显示');
+    if (live && live.motion && opts.setLiveBadge) opts.setLiveBadge(live.label);
+  }
+
+  /* ------------------------- Apple LIVP 包 ------------------------- */
+  async function renderLivp(entry, body, token, opts) {
+    setVeilText(body, '正在解包 Apple Live Photo（LIVP）…');
+    const res = await omni.readBuffer(entry.path, { maxBytes: 400 * 1024 * 1024 });
+    check(token);
+    if (!window.JSZip) throw new Error('压缩组件未加载');
+    let zip;
+    try { zip = await window.JSZip.loadAsync(toAB(res.data)); } catch (e) {
+      throw new Error('LIVP 解析失败：不是有效的 Live Photo 压缩包');
+    }
+    const all = Object.keys(zip.files).filter(function (n) { return !zip.files[n].dir; });
+    function fsize(n) { const d = zip.files[n]._data || {}; return d.uncompressedSize || 0; }
+    const imgCands = all.filter(function (n) { return /\.(heic|heif|hif|jpg|jpeg|png|avif|webp)$/i.test(n); }).sort(function (a, b) { return fsize(b) - fsize(a); });
+    const vidCands = all.filter(function (n) { return /\.(mov|mp4|m4v)$/i.test(n); }).sort(function (a, b) { return fsize(b) - fsize(a); });
+    if (!imgCands.length) throw new Error('LIVP 包中没有可显示的静态图');
+    const imgName = imgCands[0];
+    const imgExt = (imgName.split('.').pop() || '').toLowerCase();
+    const imgBytes = await zip.file(imgName).async('uint8array');
+    check(token);
+    let imageBlob, badge;
+    if (/^(heic|heif|hif)$/.test(imgExt)) {
+      if (!window.heic2any && window.OmniLibs) { try { await window.OmniLibs.load('heic2any'); } catch (e) {} }
+      check(token);
+      let out;
+      try {
+        if (!window.heic2any) throw new Error('解码组件未加载');
+        out = await window.heic2any({ blob: new Blob([imgBytes], { type: 'image/heic' }), toType: 'image/jpeg', quality: 0.93 });
+      } catch (e) {
+        throw new Error('LIVP 中的 HEIC 主图解码失败：' + ((e && e.message) || e));
+      }
+      check(token);
+      if (Array.isArray(out)) out = out[0];
+      imageBlob = out; badge = 'LIVP · HEIC → JPEG';
+    } else {
+      const mime = imgExt === 'png' ? 'image/png' : imgExt === 'webp' ? 'image/webp' : imgExt === 'avif' ? 'image/avif' : 'image/jpeg';
+      imageBlob = new Blob([imgBytes], { type: mime }); badge = 'LIVP · ' + imgExt.toUpperCase();
+    }
+    const imageUrl = addBlob(URL.createObjectURL(imageBlob));
+    let live = null;
+    if (vidCands.length) {
+      const vidName = vidCands[0];
+      const vidExt = (vidName.split('.').pop() || '').toLowerCase();
+      const vidBytes = await zip.file(vidName).async('uint8array');
+      check(token);
+      const mime = (vidExt === 'mov' || vidExt === 'qt') ? 'video/quicktime' : 'video/mp4';
+      const vUrl = addBlob(URL.createObjectURL(new Blob([vidBytes], { type: mime })));
+      const meta = (window.LivePhoto && window.LivePhoto.pairMeta && window.LivePhoto.pairMeta(imgName, vidName)) || { vendor: 'apple', label: '苹果实况', format: imgExt.toUpperCase() + ' + MOV' };
+      live = { url: vUrl, label: meta.label || '苹果实况', vendor: meta.vendor || 'apple', format: meta.format || 'LIVP', pair: true, package: true };
+    }
+    body.innerHTML = '';
+    openImageStage(body, opts, {
+      src: imageUrl, sizeText: fmtSize(entry.size), badge: badge, live: live,
+      lbEntry: entry, overrideSrc: imageUrl,
+      onError: function () { toast('LIVP 主图无法显示'); }
+    });
+    opts.setExtra(' · Apple Live Photo 包' + (live ? ' · ' + live.format : ''));
+    if (live && opts.setLiveBadge) opts.setLiveBadge(live.label);
+    check(token);
   }
 
   /* ------------------------- TIFF ------------------------- */

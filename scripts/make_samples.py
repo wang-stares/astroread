@@ -600,10 +600,105 @@ if z7 and platform.system() == 'Linux':
     except Exception as e:
         log('7z 样本生成跳过:', e)
 
-# 安卓动态照片（JPEG + 尾部内嵌 MP4）
+# 动态照片 / Live Photo 样本：Apple 配对与 LIVP、Android Motion Photo / MicroVideo 及主流厂商单文件布局
 mp4_src = OUT / '演示视频.mp4'
+mov_src = OUT / 'IMG_2048.MOV'
+heic_src = OUT / '风景.heic'
 if mp4_src.exists() and mp4_src.stat().st_size < 60 * 1024 * 1024:
-    (OUT / '动态照片.jpg').write_bytes((OUT / 'photo.jpg').read_bytes() + mp4_src.read_bytes())
+    photo_b = (OUT / 'photo.jpg').read_bytes()
+    mp4_b = mp4_src.read_bytes()
+    L = len(mp4_b)
+    (OUT / '动态照片.jpg').write_bytes(photo_b + mp4_b)
+
+    def _inject_xmp(jpg, xml):
+        payload = b'http://ns.adobe.com/xap/1.0/\x00' + xml.encode('utf-8')
+        seg = b'\xff\xe1' + struct.pack('>H', len(payload) + 2) + payload
+        return jpg[:2] + seg + jpg[2:]
+
+    def _xmp(wrap_body, extra_ns=''):
+        return ('<?xpacket begin="\ufeff"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+                '<rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" '
+                'xmlns:Container="http://ns.google.com/photos/1.0/container/" '
+                'xmlns:Item="http://ns.google.com/photos/1.0/container/item/" ' + extra_ns + '>'
+                + wrap_body + '</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>')
+
+    # 小米 / Redmi 旧款 MicroVideo
+    xm = _xmp(f'<GCamera:MicroVideo>1</GCamera:MicroVideo><GCamera:MicroVideoOffset>{L}</GCamera:MicroVideoOffset>')
+    (OUT / 'MVIMG_20260101_120000.jpg').write_bytes(_inject_xmp(photo_b, xm) + mp4_b)
+
+    # Google Pixel 标准 Motion Photo 1.0（Container:Directory + Item:Length）
+    xml = ('<?xpacket begin="\ufeff"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+           '<rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/">'
+           f'<GCamera:MotionPhoto>1</GCamera:MotionPhoto><GCamera:MotionPhotoVersion>1</GCamera:MotionPhotoVersion>'
+           f'<Container:Directory><rdf:Seq>'
+           f'<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="{len(photo_b)}"/></rdf:li>'
+           f'<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="video/mp4" Item:Semantic="MotionPhoto" Item:Length="{L}"/></rdf:li>'
+           f'</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>')
+    (OUT / 'PXL_20260101_120000.MP.jpg').write_bytes(_inject_xmp(photo_b, xml) + mp4_b)
+
+    # OPPO / 一加 / realme：OpCamera + cameralbum! 尾标
+    xm = _xmp(f'<GCamera:MotionPhoto>1</GCamera:MotionPhoto><OpCamera:VideoLength>{L}</OpCamera:VideoLength><OpCamera:MotionPhotoOwner>oplus</OpCamera:MotionPhotoOwner>',
+              'xmlns:OpCamera="http://ns.oplus.com/photos/1.0/camera/" ')
+    (OUT / 'OPPO_20260101_120000.jpg').write_bytes(_inject_xmp(photo_b, xm) + mp4_b + b'cameralbum!')
+
+    # Samsung：JPEG + MP4 + SEFH/SEFT 目录尾标
+    trailer = bytearray(60)
+    trailer[0:4] = b'SEFH'
+    struct.pack_into('<I', trailer, 4, 101)
+    struct.pack_into('<I', trailer, 8, 1)
+    struct.pack_into('<I', trailer, 20, 32)
+    struct.pack_into('<I', trailer, len(trailer) - 8, len(trailer) - 8)
+    trailer[-4:] = b'SEFT'
+    xm = ('<?xpacket begin="\ufeff"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+          '<rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/">'
+          f'<GCamera:MotionPhoto>1</GCamera:MotionPhoto><GCamera:MotionPhotoVersion>1</GCamera:MotionPhotoVersion>'
+          f'<Container:Directory><rdf:Seq><rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="video/mp4" Item:Semantic="MotionPhoto" Item:Length="{L}"/></rdf:li></rdf:Seq></Container:Directory>'
+          '</rdf:Description></rdf:RDF></x:xmpmeta>')
+    (OUT / 'Samsung_20260101_120000.jpg').write_bytes(_inject_xmp(photo_b, xm) + mp4_b + bytes(trailer))
+
+    # 华为 / 荣耀：60 字节 LIVE_ 尾标
+    tail = bytearray(60)
+    tail[0:20] = b'v6_f_vendor_tail_000'
+    live_tag = f'LIVE_{L}'.encode()
+    tail[40:60] = live_tag + b' ' * (20 - len(live_tag))
+    xm = _xmp('<GCamera:MotionPhoto>1</GCamera:MotionPhoto>')
+    (OUT / 'HONOR_20260101_120000.jpg').write_bytes(_inject_xmp(photo_b, xm) + mp4_b + bytes(tail))
+
+    # 努比亚：64 位 JPEG 长度 + UTF-16BE nubiaVpfile 尾标
+    (OUT / 'nubia_20260101_120000.jpg').write_bytes(photo_b + mp4_b + struct.pack('<Q', len(photo_b)) + 'nubiaVpfile'.encode('utf-16-be'))
+
+    # 魅族：MZCamera XMP 单文件
+    xm = _xmp(f'<MZCamera:MotionPhoto>1</MZCamera:MotionPhoto><MZCamera:VideoLength>{L}</MZCamera:VideoLength>',
+              'xmlns:MZCamera="http://ns.meizu.com/photos/1.0/camera/" ')
+    (OUT / 'Meizu_20260101_120000.jpg').write_bytes(_inject_xmp(photo_b, xm) + mp4_b)
+
+    # vivo / iQOO：同名 IMG_LP_*.jpg + *.mp4 双文件
+    xm = _xmp('<GCamera:MotionPhoto>1</GCamera:MotionPhoto><VCamera:VideoLength>1</VCamera:VideoLength>',
+              'xmlns:VCamera="http://ns.vivo.com/photos/1.0/camera/" ')
+    (OUT / 'IMG_LP_20260101_120000.jpg').write_bytes(_inject_xmp(photo_b, xm))
+    (OUT / 'IMG_LP_20260101_120000.mp4').write_bytes(mp4_b)
+
+    # Apple 编辑版命名（IMG_E1234.JPG 配 IMG_1234.MOV）
+    (OUT / 'IMG_E2048.JPG').write_bytes(photo_b)
+
+    # Apple HEIC + MOV 配对
+    if heic_src.exists() and mov_src.exists():
+        (OUT / 'IMG_3000.HEIC').write_bytes(heic_src.read_bytes())
+        (OUT / 'IMG_3000.MOV').write_bytes(mov_src.read_bytes())
+        # Apple .livp 压缩包（metadata.plist + 静态图 + MOV）
+        with zipfile.ZipFile(OUT / 'IMG_4000.livp', 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('metadata.plist', '<plist><dict><key>format</key><string>livp</string></dict></plist>')
+            z.writestr('IMG_4000.jpg', photo_b)
+            z.writestr('IMG_4000.mov', mov_src.read_bytes())
+        # 典型的 Apple LIVP：HEIC 主图 + MOV
+        with zipfile.ZipFile(OUT / 'IMG_4001.livp', 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('metadata.plist', '<plist><dict><key>format</key><string>livp</string></dict></plist>')
+            z.writestr('IMG_4001.HEIC', heic_src.read_bytes())
+            z.writestr('IMG_4001.mov', mov_src.read_bytes())
+
+    # HEIC 主图尾部内嵌 MP4（Android 12+ 标准 Motion Photo；文件名使用 Pixel 的 *_MP.heic）
+    if heic_src.exists():
+        (OUT / 'PXL_20260101_MP.heic').write_bytes(heic_src.read_bytes() + mp4_b)
 
 
 # HTML 互动预览与源码编辑样本

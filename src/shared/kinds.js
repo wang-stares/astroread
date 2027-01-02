@@ -36,6 +36,7 @@
   add('netpbm', 'ppm pgm pbm pnm');
   add('icns', 'icns');
   add('heic', 'heic heif hif heics heifs avci');
+  add('livp', 'livp');
   add('tiff', 'tif tiff');
   add('psd', 'psd psb');
   add('raw', 'cr2 cr3 crw nef nrw arw srf sr2 dng orf raf rw2 pef x3f 3fr iiq erf mef mos mrw rwl rwz kdc dcr');
@@ -97,6 +98,7 @@
     netpbm:   { label: 'Netpbm 图片',         grad: ['#0e7490', '#22d3ee'], mark: 'PPM' },
     icns:     { label: 'Apple 图标',          grad: ['#0e7490', '#67e8f9'], mark: 'ICNS' },
     heic:     { label: 'HEIF 图片',           grad: ['#0e7490', '#67e8f9'], mark: 'HEIC' },
+    livp:     { label: 'Apple Live Photo 包',  grad: ['#0f766e', '#34d399'], mark: 'LIVP' },
     tiff:     { label: 'TIFF 图片',           grad: ['#0e7490', '#2dd4bf'], mark: 'TIFF' },
     psd:      { label: 'Photoshop 文档',      grad: ['#1d4ed8', '#3b82f6'], mark: 'PSD' },
     raw:      { label: '相机 RAW',            grad: ['#3f4a5c', '#94a3b8'], mark: 'RAW' },
@@ -194,7 +196,7 @@
     const m = {
       jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
       bmp: 'image/bmp', svg: 'image/svg+xml', ico: 'image/x-icon', avif: 'image/avif',
-      heic: 'image/heic', heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff', psd: 'image/vnd.adobe.photoshop',
+      heic: 'image/heic', heif: 'image/heif', livp: 'application/x-apple-live-photo', tif: 'image/tiff', tiff: 'image/tiff', psd: 'image/vnd.adobe.photoshop',
       pdf: 'application/pdf', zip: 'application/zip', rar: 'application/vnd.rar', '7z': 'application/x-7z-compressed',
       mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg',
       mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo',

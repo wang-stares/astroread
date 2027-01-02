@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "version": "0.10.12",
-  "tag": "v0.10.12",
-  "title": "星阅 AstroRead v0.10.12（预览版）",
-  "publishedAt": "2027-01-02T12:14:10Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.12",
-  "notes": "星阅 AstroRead v0.10.12 预览版 — HTML 元素检查上线，Office / WPS 与 CAD、测绘等行业文本格式都能在应用里直接改。\n\n## 改了什么\n- **HTML 元素检查**：HTML 预览工具栏改为「互动预览 / 元素检查 / 源码 / 刷新预览」。切到「元素检查」后，鼠标悬停页面元素会即时高亮并显示标签；点击元素即可在右侧面板查看标签名、id / class、可点击的 DOM 路径面包屑、盒模型（margin / border / padding / content）、HTML 属性、40+ 项计算样式（含 `::before` / `::after` 内容）、文本内容、HTML 片段与布局滚动信息。支持「复制选择器」「复制全部信息」，也可直接点「编辑源码」修改页面并保存；左右分栏在窄窗口自动改为上下布局。\n- **WPS / Office 直接编辑增强**：`.wps / .dps / .et` 改为读取文件内容自动识别现代 OOXML 与旧版二进制，不再只看扩展名；现代 `.wps / .dps / .et` 可直接编辑并原地写回，`.xls / .et` 表格按文件头判断并保留原格式保存。DOCX / PPTX / WPS 演示支持双击预览中的文字直接跳到对应编辑框；保存后预览同步刷新。\n- **旧版二进制 Office 可编辑提取**：旧版 `.doc / .wps / .ppt / .dps` 打开后进入可编辑纸张 / 大纲，修改后可一键「另存为 .docx / .pptx」，在所在文件夹生成不冲突的「(编辑版)」副本，原文件保持不变。旧版 `.ppt / .dps` 提取文字时过滤二进制误读（避免把乱码当正文），按每页 1 个标题 + 最多 6 行正文重排为简洁副本。\n- **CAD / 测绘 / 行业文本格式源码编辑**：KML / GPX / GeoJSON / GML / WKT / PRJ / CPG / DXF / SFZ 等测绘与 GIS，PTS / XYZ 点云，PDB / ENT / MOL / SDF 分子结构，OFX / QFX / QIF / MT940 / MT942 金融，HL7 医疗，G-code、Gerber / Excellon PCB、IFC / STEP / STP、OBJ / glTF / STL / PLY、EPS / AI、FB2、EDI / X12 / EDIFACT 等文本型专业格式，预览顶部新增「编辑源码」入口：带行号、行数 / 字符统计、编码保留、未保存标记，保存后自动刷新预览；读取前会做文件头与 NUL / 控制字符嗅探，二进制内容会被拒绝进入源码编辑，避免误保存损坏文件。\n- **TXT 与常见文本默认直接编辑**：TXT、Markdown、代码 / 配置（JSON、YAML、XML、INI 等）、字幕（SRT、VTT、ASS）、日志、EML 等保持打开即可编辑保存；CSV / TSV / XLSX / XLS / ODS、DOCX / WPS 文字（.wps）/ ODT / RTF、PPTX / ODP / DPS、SVG、图片（旋转 / 翻转 / 滤镜）、PDF（页面整理另存）沿用原有编辑工作台。\n- **边界说明**：旧版二进制 Office 不能原地改写，只另存新副本；DWG、SHP、LAS / LAZ、EPUB / MOBI、压缩包、音视频等二进制格式保持只读预览，不做表面支持的“直接编辑”。\n\n## 兼容性\n- 不改存档字段、布局、设置项与更新协议；v0.10.11 及更早版本可直接在应用内升级。\n- 新源码编辑器只针对 UTF-8 / UTF-16 等文本内容生效，遇到二进制、PDF 文件头或超 16MB 的文本会给出提示并留在预览模式；原有预览、编辑保存、行业格式、窄栏布局、云母材质、开机自启动与更新器逻辑保持通过回归。\n- `.wps / .dps / .et` 现代格式写回时保留原 ZIP 结构与格式；旧版二进制只读提取，不覆盖原文件。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb，重建 `_edit` 21 个编辑样本）：全部通过，`EDIT_FAILED []`、`LAYOUT_FAILED []`、`FAILED_LIST []`、`INDUSTRY_FAILS []`、`EXIT=0`；22 项编辑保存检查全部通过，其中包括新增的 `html-inspector`、`kml-source-edit`、`wps-docx-direct-edit`、`wps-dps-direct-edit`、`wps-et-xlsx-edit`、`legacy-xls-edit`、`wps-et-legacy-edit`、`legacy-doc-save-copy`、`legacy-ppt-save-copy`。\n- 旧版 `.ppt` 提取去噪抽样验证：样本输出干净的中文标题 / 正文大纲，不再夹杂二进制误读乱码；另存的 `.pptx` 可被解析为 1 页并包含编辑后的文字。\n- 更新器测试：`node scripts/test-updater.js` 通过 21/21。\n\n## 下载与校验\n- `AstroRead-0.10.12-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111379786 字节，106.2 MB）\n  SHA-256：`5a3266dbeba85efa401e623b7371de2cf22d5023c43d601e9bb98ed41cf8a62a`\n- `AstroRead-0.10.12-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159536817 字节，152.1 MB）\n  SHA-256：`4cf5c34520c730c12377ea1645a8dad8cb68ba54458b27e3c8851602f526e37b`\n- `AstroRead-0.10.12-User-Guide.txt`：格式支持、快捷键与已知边界说明。（33171 字节）\n  SHA-256：`d3fcfbc2eba5079635cac4fdd148473126881d70d026d5b4463117bba438fa95`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/O0nVwWcEUG`）。\n\n## 升级提示\n- 已安装 v0.10.11 及更早版本可直接在应用内检查更新升级；绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
+  "version": "0.10.13",
+  "tag": "v0.10.13",
+  "title": "星阅 AstroRead v0.10.13（预览版）",
+  "publishedAt": "2027-01-02T12:58:24Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.13",
+  "notes": "星阅 AstroRead v0.10.13 预览版 — 苹果、小米等国内外主流手机厂商的 Live Photo / 动态照片都能在应用里直接播放。\n\n## 改了什么\n- **Apple Live Photo**：支持同名 `.HEIC / .JPG / .JPEG` 搭配 `.MOV / .MP4 / .M4V` 配对；编辑版 `IMG_E1234.JPG` 会自动配到 `IMG_1234.MOV`（反向同理）；新增 `.livp` 压缩包预览，直接解包其中的静态图（JPG 或 HEIC）与 MOV 并在应用内播放。\n- **Android Motion Photo 1.0 与旧 MicroVideo**：读取 XMP 中的 `MotionPhoto`、`MicroVideoOffset` 与标准 `Container:Directory` 的 `Item:Length`，自动定位并从主图尾部裁出内嵌视频；支持 JPEG、HEIC、AVIF 主图（HEIC 内嵌动态照片先裁出主图再解码，避免尾部视频字节干扰）。\n- **主流厂商布局逐家适配与尾标裁切**：\n  - 小米 / Redmi：`MVIMG_*`、旧 `MicroVideo` 与 HyperOS 3 标准 Motion Photo；\n  - Google Pixel：Motion Photo 1.0（`PXL_*` 等）；\n  - OPPO / 一加 / realme：`OpCamera` XMP、`OLIVE_*` 命名与 `cameralbum!` 尾标；\n  - vivo / iQOO：`IMG_LP_*` 同名 JPG + MP4 双文件与 `VCamera` 单文件；\n  - 三星：`MotionPhoto_Data` 与 `SEFH / SEFT` 目录尾标；\n  - 华为 / 荣耀：`v6_f` / `LIVE_` 60 字节尾标；\n  - 魅族：`MZCamera` XMP；努比亚：`nubiaVpfile` UTF-16BE 尾标。\n  解析时按 ISO BMFF 顶层盒链找到视频真实结束位置，只播放有效视频数据，不把厂商尾标或目录数据混进视频。\n- **播放体验**：图片左上角显示对应的厂商按钮（苹果实况 / 小米动态照片 / Pixel 动态照片 / OPPO 实况 / 三星动态照片 / 荣耀动态照片 / 魅族动态照片 / 努比亚动态照片 / vivo 动态照片 等）与格式标签（如 `HEIC + MOV`、`JPG 内嵌 MP4`）；点击播放 / 停止，点击视频画面也能停止，播放结束自动回到静态图。视频播放期间顶部按钮和底部缩放 / 旋转 / 全屏工具条保持可见可用（修复此前视频盖住工具条的问题）。\n- **打开更快**：JPG 先显示静态画面，再在后台异步扫描内嵌视频与添加播放按钮，不为动态照片检测阻塞首屏；遇到系统缺少 HEVC 解码能力时保留静态画面并给出提示。\n- **边界说明**：动态视频能否播放取决于系统 / Chromium 的编码支持（H.264 正常，部分 HEVC 需系统已安装解码扩展）；图片编辑仍只作用于静态主图，不会重编码实况视频。\n\n## 兼容性\n- 不改存档字段、布局、设置项与更新协议；v0.10.12 及更早版本可直接在应用内升级。\n- 现有预览、编辑保存、行业格式、窄栏布局、云母材质、开机自启动与更新器逻辑保持通过回归。\n- `.livp` 作为新的图片包类型识别，不影响已有 `.zip` 或图片文件打开方式。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb，重建 `_edit` 21 个编辑样本）：全部通过，`FAILED_LIST []`、`EDIT_FAILED []`、`LAYOUT_FAILED []`、`INDUSTRY_FAILS []`、`LIVE_FAILED []`、`EXIT=0`。\n- Live Photo 专项 14 项逐项播放断言全部 `ok:true`：Apple `.JPG + MOV`、编辑版 `IMG_E*.JPG` 配对、Apple `.HEIC + MOV`、`LIVP`（JPG 主图与 HEIC 主图两种）、Android 通用动态照片、小米、Pixel、OPPO、三星、荣耀、努比亚、魅族、vivo 同名双文件、HEIC 内嵌 Motion Photo；每项均核对厂商标签、格式、LIVE 徽标、视频就绪与画面尺寸、工具条位于视频上方，以及点击视频可停止。\n- 更新器测试：`node scripts/test-updater.js` 通过 21/21。\n\n## 下载与校验\n- `AstroRead-0.10.13-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111400486 字节，106.2 MB）\n  SHA-256：`776637a8cdbe755dd5b536d073b43df72c6890bb48536693cabf0d90be6ef79b`\n- `AstroRead-0.10.13-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159548379 字节，152.2 MB）\n  SHA-256：`a12e27f6815a3a5d0b10d231bdeb4b6f6fa66beb133d9bd671bce1dcc1c39ba4`\n- `AstroRead-0.10.13-User-Guide.txt`：格式支持、快捷键与已知边界说明。（35347 字节）\n  SHA-256：`cfc111871b65d35cc955bef418183614e8f2ef02ba7615a56bf43222b4c535c3`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/hF5HSIWJ3f`）。\n\n## 升级提示\n- 已安装 v0.10.12 及更早版本可直接在应用内检查更新升级；绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
   "mirrors": [
     "https://gh.nxnow.top/",
     "https://gh-proxy.com/",
@@ -15,12 +15,12 @@
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.10.12-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.12/AstroRead-0.10.12-Windows-x64-Setup.exe",
-    "size": 111379786,
-    "sha256": "5a3266dbeba85efa401e623b7371de2cf22d5023c43d601e9bb98ed41cf8a62a",
+    "name": "AstroRead-0.10.13-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.13/AstroRead-0.10.13-Windows-x64-Setup.exe",
+    "size": 111400486,
+    "sha256": "776637a8cdbe755dd5b536d073b43df72c6890bb48536693cabf0d90be6ef79b",
     "altUrls": [
-      "https://aka.doubaocdn.com/s/O0nVwWcEUG"
+      "https://aka.doubaocdn.com/s/hF5HSIWJ3f"
     ]
   }
 }

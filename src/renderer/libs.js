@@ -37,7 +37,8 @@
     /* 体积较大的基础库也改为按需加载：写回 Markdown、ZIP 容器分析、预览引擎本身 */
     jszip: { files: ['../../node_modules/jszip/dist/jszip.min.js'] },
     turndown: { files: ['../../node_modules/turndown/dist/turndown.js', '../../node_modules/turndown-plugin-gfm/dist/turndown-plugin-gfm.js'] },
-    preview: { files: ['preview.js'] },
+    livephoto: { files: ['../shared/livephoto.js'] },
+    preview: { files: ['preview.js'], deps: ['livephoto'] },
 
     /* 应用自身的业务模块也改为按需加载：首屏只留界面框架（app.js） */
     editor: { files: ['editor.js'] },
@@ -159,6 +160,10 @@
         add('jszip');
         break;
       case 'heic':
+        add('heic2any');
+        break;
+      case 'livp':
+        add('jszip');
         add('heic2any');
         break;
       case 'tiff':

@@ -1158,7 +1158,7 @@
     const dot = document.createElement('span'); dot.className = 'dot'; dot.style.setProperty('--bc', meta.grad[0]);
     b.appendChild(dot); b.appendChild(document.createTextNode(entry.isDir ? '文件夹' : (meta.label || '文件')));
     badges.appendChild(b);
-    if (entry.live) { const lb = document.createElement('span'); lb.className = 'badge live'; lb.innerHTML = '<span class="dot"></span>LIVE 实况'; badges.appendChild(lb); }
+    if (entry.live) { const lb = document.createElement('span'); lb.className = 'badge live'; lb.innerHTML = '<span class="dot"></span>LIVE ' + esc(entry.live.label || '实况'); badges.appendChild(lb); }
     if (entry._virtual) { const vb = document.createElement('span'); vb.className = 'badge'; vb.textContent = '压缩包内文件'; badges.appendChild(vb); }
     const parts = [];
     if (!entry.isDir) parts.push(fmtSize(entry.size));
@@ -1167,6 +1167,13 @@
     $('#pvMeta').textContent = A.metaBase;
   }
   function setExtra(text) { $('#pvMeta').textContent = (A.metaBase || '') + (text || ''); }
+  function setLiveBadge(label) {
+    const badges = $('#pvBadges'); if (!badges || badges.querySelector('.badge.live')) return;
+    const lb = document.createElement('span'); lb.className = 'badge live';
+    const dot = document.createElement('span'); dot.className = 'dot';
+    lb.appendChild(dot); lb.appendChild(document.createTextNode('LIVE ' + (label || '实况')));
+    badges.appendChild(lb);
+  }
   function updatePreviewNav() {
     const navFiles = A.filtered.filter(function (e) { return !e.isDir; });
     const idx = navFiles.findIndex(function (e) { return e.path === A.selectedPath; });
@@ -1194,7 +1201,7 @@
       if (seq !== A.seq) return;
       if (!P) throw new Error('预览组件加载失败');
       await P.render(vEntry, $('#pvBody'), {
-        seq: seq, setExtra: setExtra, textSize: A.textSize,
+        seq: seq, setExtra: setExtra, setLiveBadge: setLiveBadge, textSize: A.textSize,
         navigate: function (p) { navigate(p); },
         openPathInApp: function (p) { openFileInFolder(p); },
         openLightbox: function (e, src) { openLightbox(e, src); },
@@ -1227,7 +1234,7 @@
       if (seq !== A.seq) return true;
       if (!P) throw new Error('预览组件加载失败');
       await P.render(entry, $('#pvBody'), {
-        seq: seq, setExtra: setExtra, textSize: A.textSize,
+        seq: seq, setExtra: setExtra, setLiveBadge: setLiveBadge, textSize: A.textSize,
         navigate: function (p) { navigate(p); },
         openPathInApp: function (p) { openFileInFolder(p); },
         openLightbox: function (e, src) { openLightbox(e, src); },

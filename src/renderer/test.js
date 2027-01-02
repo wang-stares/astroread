@@ -228,7 +228,7 @@
 
     // 3b. 安卓动态照片：JPEG 尾部内嵌 MP4
     await OmniUI.openFileInFolder(dir + '/动态照片.jpg');
-    await wait(1300);
+    await wait(1800);
     await inspect('动态照片.jpg');
     const mBtn = document.querySelector('.live-btn');
     log('MOTION_BTN ' + (mBtn ? mBtn.textContent.trim() : 'none'));
@@ -242,6 +242,72 @@
       if (mv) mBtn.click();
       await wait(300);
     }
+
+    // 3b-2. Live Photo / 动态照片专项：Apple 配对 / HEIC / LIVP，小米、Pixel、OPPO、三星、荣耀、努比亚、魅族、vivo 与内嵌 HEIC
+    const liveFails = [];
+    async function liveCase(file, c) {
+      c = c || {};
+      await OmniUI.openFileInFolder(dir + '/' + file);
+      const deadline = Date.now() + (c.wait || 2400);
+      let btn = null;
+      while (Date.now() < deadline) {
+        btn = document.querySelector('.live-btn');
+        if (btn) break;
+        await wait(100);
+      }
+      await wait(250);
+      btn = document.querySelector('.live-btn');
+      const labelEl = btn ? btn.querySelector('.live-label') : null;
+      const label = labelEl ? labelEl.textContent.trim() : (btn ? btn.textContent.trim() : '');
+      const formatEl = document.querySelector('.live-format-chip');
+      const format = formatEl ? formatEl.textContent.trim() : '';
+      const badge = document.querySelector('#pvBadges .badge.live');
+      const badgeText = badge ? badge.textContent.trim() : '';
+      let video = null, toolbarOnTop = false, stopped = false;
+      if (btn) {
+        btn.click();
+        await wait(1100);
+        const v = document.querySelector('.live-video');
+        if (v) {
+          video = { readyState: v.readyState, duration: isFinite(v.duration) ? Math.round(v.duration * 100) / 100 : null, paused: v.paused, err: v.error ? v.error.code : null, w: v.videoWidth, h: v.videoHeight };
+          const tb = document.querySelector('.img-toolbar');
+          if (tb) {
+            const r = tb.getBoundingClientRect();
+            const topEl = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            toolbarOnTop = !!(topEl && topEl.closest('.img-toolbar'));
+          }
+          await shot(c.shot || ('live-' + file.replace(/\W+/g, '-').toLowerCase()));
+          const v2 = document.querySelector('.live-video');
+          if (v2) { v2.click(); await wait(220); }
+          stopped = !document.querySelector('.live-video') && !!document.querySelector('.live-btn');
+        }
+      }
+      const ok = !!btn &&
+        (!c.label || label.indexOf(c.label) >= 0) &&
+        (!c.format || format.indexOf(c.format) >= 0) &&
+        !!badge && !!badgeText &&
+        (!c.play || !!(video && video.readyState >= 2 && video.err == null && video.w > 0 && toolbarOnTop && stopped));
+      const rec = { file: file, label: label, format: format, badge: badgeText, video: video, toolbarOnTop: toolbarOnTop, stopped: stopped, ok: ok };
+      log('LIVE_CASE ' + JSON.stringify(rec));
+      if (!ok) liveFails.push(rec);
+    }
+    await liveCase('IMG_E2048.JPG', { label: '苹果实况', format: 'JPG + MOV', play: true, wait: 1600 });
+    await liveCase('IMG_3000.HEIC', { label: '苹果实况', format: 'HEIC + MOV', play: true, wait: 5600, shot: 'l05-heic-live-playing' });
+    await liveCase('IMG_4000.livp', { label: '苹果实况', format: 'JPG + MOV', play: true, wait: 3200, shot: 'l06-livp-playing' });
+    await liveCase('IMG_4001.livp', { label: '苹果实况', format: 'HEIC + MOV', play: true, wait: 5600, shot: 'l06b-livp-heic-playing' });
+    await liveCase('动态照片.jpg', { label: 'Android 动态照片', format: 'JPG 内嵌 MP4', play: true });
+    await liveCase('MVIMG_20260101_120000.jpg', { label: '小米动态照片', format: 'JPG 内嵌 MP4', play: true, shot: 'l07-xiaomi-playing' });
+    await liveCase('PXL_20260101_120000.MP.jpg', { label: 'Pixel 动态照片', format: 'JPG 内嵌 MP4', play: true });
+    await liveCase('OPPO_20260101_120000.jpg', { label: 'OPPO 实况', format: 'JPG 内嵌 MP4', play: true, shot: 'l08-oppo-playing' });
+    await liveCase('Samsung_20260101_120000.jpg', { label: '三星动态照片', format: 'JPG 内嵌 MP4', play: true, shot: 'l09-samsung-playing' });
+    await liveCase('HONOR_20260101_120000.jpg', { label: '荣耀动态照片', format: 'JPG 内嵌 MP4', play: true, shot: 'l10-honor-playing' });
+    await liveCase('nubia_20260101_120000.jpg', { label: '努比亚动态照片', format: 'JPG 内嵌 MP4', play: true });
+    await liveCase('Meizu_20260101_120000.jpg', { label: '魅族动态照片', format: 'JPG 内嵌 MP4', play: true });
+    await liveCase('IMG_LP_20260101_120000.jpg', { label: 'vivo 动态照片', format: 'JPG + MP4', play: true, wait: 1600 });
+    await liveCase('PXL_20260101_MP.heic', { label: 'Pixel 动态照片', format: 'HEIC 内嵌 MP4', play: true, wait: 5600, shot: 'l11-heic-embedded-playing' });
+    log('LIVE_FAILED ' + JSON.stringify(liveFails.map(function (x) { return x.file; })));
+    log('LIVE_FAIL_DETAIL ' + JSON.stringify(liveFails));
+    results.push({ name: 'Live Photo 专项', ok: liveFails.length === 0 });
 
     // 3c. 新格式结构检查：OFD / FB2 / 7za 压缩包列表
     await OmniUI.openFileInFolder(dir + '/电子发票样例.ofd');
