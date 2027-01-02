@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "version": "0.10.3",
-  "tag": "v0.10.3",
-  "title": "星阅 AstroRead v0.10.3（预览版）",
-  "publishedAt": "2027-01-02T03:20:14Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.3",
-  "notes": "星阅 AstroRead v0.10.3 预览版 — 更新提速：镜像源扩充到 6 个，加入自有 CDN 高速直链与 4 线程并发分段下载。\n\n## 更新为什么慢、为什么连不上\n- v0.10.2 及更早版本内置的 3 个镜像里，`ghproxy.net` 在用户网络下连接被重置，`gh-proxy.org` / `gh-proxy.com` 下载安装包时速度只有约 0.19 MB/s 或直接卡住；GitHub 官方下载地址超时，所以经常要等好几分钟甚至换源失败。\n- 这次按用户 Windows 网络的实测结果重新筛选并扩充线路，同时增加了“不走 GitHub 代理”的自建 CDN 直链和多线程下载。\n\n## 更新线路扩充\n- **内置镜像 3 个 → 6 个（按实测可用性排序）**：`gh.nxnow.top`（首选）、`gh-proxy.com`、`gh.monlor.com`、`github.ednovas.xyz`、`gh-proxy.org`、`ghproxy.net`（最后兜底）。\n- **清单 CDN 节点 2 个 → 5 个**：quantil / fastly / testingcf / gcore / cdn 的 jsDelivr 静态清单全部并行请求，旧缓存仍然不会遮蔽新版本。\n- **GitHub API 镜像 2 个 → 5 个**：新增 gh.nxnow.top、gh.monlor.com、github.ednovas.xyz 等，全部为 Pre-release 时也能检查到最新版本。\n- 移除了已失效或拒绝访问的 ghfast.top、github.moeyy.xyz、ghproxy.cc、ghproxy.cfd、slink.ltd、gh.h233.eu.org 等线路；每个镜像的清单请求从 raw / github 两种合并为实测可用的 raw 一种，减少检查时的并发连接数。\n\n## 新增的高速直连方式\n- **更新清单新增 `asset.altUrls` 备用直链**：本次安装包已上传到自有 CDN（`aka.doubaocdn.com`），清单里同时写入 GitHub Release 主地址与 CDN 直链；新版客户端会优先使用 CDN 直链，浏览器下载按钮也直接走 CDN。\n- 只信任 GitHub Release 地址、`aka.doubaocdn.com` 与本地测试地址；安装包仍统一校验文件大小、PE 文件头和 SHA-256，校验失败自动清除并换源重下。\n- **4 线程并发分段下载**：8 MB 以上的安装包且线路支持 Range 时，按 2 MB 分块、最多 4 路并发下载；暂停、断线或换源时已完成分块保存在 `.chunks` 目录，继续下载只补缺失分块；合并后仍走原有校验与安装流程。\n- **探测与换源更快**：源探测提前收尾时间 900ms → 500ms；过慢判定 6 秒 / 96KB → 5 秒 / 64KB，卡住或很慢的线路会更早被跳过。\n\n## 用户网络实测（Windows / curl，2 MB Range）\n| 线路 | 结果 |\n| --- | --- |\n| 自有 CDN `aka.doubaocdn.com` | 2 MB 0.79s，约 2.66 MB/s；4 路并发 16 MB 共 2.71s，约 6.2 MB/s |\n| `gh.nxnow.top` 清单 / 安装包 | 清单约 0.70s；2 MB 2.50s，约 0.84 MB/s |\n| `gh.monlor.com` | 2 MB 6.80s，约 0.31 MB/s（偶发连接重置） |\n| `github.ednovas.xyz` | 2 MB 11.02s，约 0.19 MB/s |\n| `gh-proxy.org` | 2 MB 11.16s，约 0.19 MB/s |\n| `gh-proxy.com` | 清单 0.20s 最快；安装包 2 MB 15s 无数据（保留为检查与候选源，实际下载会自动跳过） |\n| `ghproxy.net` / 官方直连 | 连接被重置 / 超时 |\n\n## 兼容旧版客户端\n- 清单的 `mirrors` 字段仍控制在最多 6 个且 `asset.url` 仍为 GitHub Release 地址，v0.9.4–v0.10.2 可以直接读取新增的可用镜像完成升级（旧版不支持 CDN 直链与 4 线程并发，本次升级到 v0.10.3 会走扩展后的代理镜像；安装 v0.10.3 之后，后续更新才会启用 CDN 直链和 4 线程下载）。\n- 旧版客户端继续使用它们原有的安全校验；新版只是增加清单字段与下载方式，不改变安装流程。\n\n## 验证结果\n- 更新器集成测试 `node scripts/test-updater.js`：21 / 21 通过（新增：清单 `altUrls` 过滤非法地址并优先直连、4 路并发分段下载、多线程分段暂停后只补缺失分块）。\n- 全量 Electron 界面回归（Linux xvfb）：99 项 `RESULT` 全部通过，`failed=true` 0 项，`INDUSTRY_FAILS []`、`EDIT_FAILED []`、`LAYOUT_FAILED []`、`FAILED_LIST []`。\n- 构建确认：安装包与绿色版内 `app.asar` 已包含新版更新器（`aka.doubaocdn.com`、`PARALLEL_MIN_BYTES` 等），可执行文件版本 0.10.3。\n\n## 下载与校验\n- `AstroRead-0.10.3-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111353514 字节，106.2 MB）\n  SHA-256：`b44cad16bb7e31c3c62b74aba537299eaf59ef1e7bd977636aeda7174091529a`\n- `AstroRead-0.10.3-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159497728 字节，152.1 MB）\n  SHA-256：`d57c775d9c34bead619a3e4e91bdabaa623c4922fdfb7ba0d2bb46e2f2288607`\n- `AstroRead-0.10.3-User-Guide.txt`：格式支持、更新提速说明、快捷键与已知边界。（27116 字节）\n  SHA-256：`836d034b5f377ae2e8dd9666a9fdfa0fb90bfad1bb1777e356eacb18c66650e3`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/pBUKfBL4G0`）。\n\n## 升级提示\n- v0.9.4 起应用内更新使用无终端助手并显示标准 Windows 安装向导；如仍在使用 v0.9.2 / v0.9.3，请先手动安装一次新版安装程序。\n- 绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
+  "version": "0.10.4",
+  "tag": "v0.10.4",
+  "title": "星阅 AstroRead v0.10.4（预览版）",
+  "publishedAt": "2027-01-02T04:10:46Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.4",
+  "notes": "星阅 AstroRead v0.10.4 预览版 — 界面显示修复：修复窄文件列表面板里文件名消失、表头竖排挤压、日期裁切与工具栏错位。\n\n## 修了什么\n- **窄面板标题区不再挤压**：标题与统计信息占满整行并按需换行，打开 / 刷新 / 收起按钮单独一行排列；统计信息（项目数、文件夹数、大小）不再被截成“11 个项目 · 7 ...”。\n- **路径栏与搜索栏恢复完整宽度**：路径栏和搜索框各占一行，显示完整路径与占位文字；排序下拉框与网格 / 列表切换并排显示、宽度充足。面板宽度小于 300px 时路径只保留当前文件夹，避免上级目录挤占空间。\n- **窄面板列表改为两行条目**：第一行显示文件图标、文件名与大小，第二行显示类型与修改日期；文件名始终可见（过长时以省略号收尾），不再出现只有图标和“文件夹 / 源代码”而文件名完全看不到的情况，也不会出现表头“名称”竖排、日期列被裁切或横向溢出。\n- **极窄宽度自动精简**：面板宽度小于 300px 时自动隐藏修改日期、收起路径中的上级目录，优先保留文件名、类型和大小；把面板拖宽后自动恢复原来的表格表头与单行列表布局。\n\n## 兼容性\n- 只调整渲染层样式与窄栏布局，不改变文件解析、预览、编辑和更新逻辑；宽屏默认布局与已保存的面板宽度保持不变。\n- 面板宽度阈值：小于 380px 进入窄栏双行布局；小于 300px 进入极窄模式（隐藏日期、仅显示当前文件夹）。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb）：全部通过，`FAILED_LIST []`、`LAYOUT_FAILED []`、`EDIT_FAILED []`。\n- 新增窄文件列表专项检查：360 / 256 / 220px 三档宽度均验证文件名可见（宽度分别约 221 / 164 / 128px）、行与控件无横向溢出、表头隐藏、360px 显示日期、256px 及以下隐藏日期，窗口恢复后回到默认布局。\n\n## 下载与校验\n- `AstroRead-0.10.4-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111369920 字节，106.2 MB）\n  SHA-256：`f8ac6ef77a80f5c0bddcf70489ef5ae383b82599e1737ee2d94f26987715b2f6`\n- `AstroRead-0.10.4-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159502254 字节，152.1 MB）\n  SHA-256：`233dffa3343620472299680a492fba2f1145c3aa22c4e752d4aa0adeab0b0648`\n- `AstroRead-0.10.4-User-Guide.txt`：格式支持、窄栏显示说明、快捷键与已知边界。（27805 字节）\n  SHA-256：`9a2164bc7ede4eee5667283dd4f6bede3d4472f7c8c08256602b22396ec1b7d7`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/CrarreRJ8V`）。\n\n## 升级提示\n- 已安装 v0.10.3 及更早版本可直接在应用内检查更新升级；v0.9.2 / v0.9.3 请先手动安装一次新版安装程序。\n- 绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
   "mirrors": [
     "https://gh.nxnow.top/",
     "https://gh-proxy.com/",
@@ -15,12 +15,12 @@
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.10.3-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.3/AstroRead-0.10.3-Windows-x64-Setup.exe",
-    "size": 111353514,
-    "sha256": "b44cad16bb7e31c3c62b74aba537299eaf59ef1e7bd977636aeda7174091529a",
+    "name": "AstroRead-0.10.4-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.4/AstroRead-0.10.4-Windows-x64-Setup.exe",
+    "size": 111369920,
+    "sha256": "f8ac6ef77a80f5c0bddcf70489ef5ae383b82599e1737ee2d94f26987715b2f6",
     "altUrls": [
-      "https://aka.doubaocdn.com/s/pBUKfBL4G0"
+      "https://aka.doubaocdn.com/s/CrarreRJ8V"
     ]
   }
 }

@@ -135,6 +135,7 @@
     shell.classList.toggle('preview-collapsed', l.previewCollapsed);
     const br = browser.getBoundingClientRect(), pr = preview.getBoundingClientRect();
     browser.classList.toggle('browser-narrow', !l.browserCollapsed && br.width > 0 && br.width < 380);
+    browser.classList.toggle('browser-tiny', !l.browserCollapsed && br.width > 0 && br.width < 300);
     preview.classList.toggle('pv-compact', !l.previewCollapsed && pr.width > 0 && pr.width < 480);
     const syncBtn = function (id, expanded, panel) {
       const b = $(id); if (!b) return;

@@ -1790,6 +1790,54 @@
       log('LAYOUT_RESTORED ' + JSON.stringify(metric()));
       check('restored-default', OmniUI.getLayout().railW === 68 && OmniUI.getLayout().browserW === 412 && metric().preview.w === 952 && metric().rail.vis && metric().browser.vis && metric().preview.vis);
 
+      // 窄文件栏（横向拖窄 / 小窗口 / 高缩放）：标题、路径、工具栏与列表不能挤压错位，文件名必须始终可见
+      await OmniUI.navigate(dir); await wait(420);
+      OmniUI.setView('list'); await wait(220);
+      for (const narrowW of [360, 256, 220]) {
+        OmniUI.setPanelWidth('browser', narrowW, { persist: false }); await wait(280);
+        const bEl = document.querySelector('#browser');
+        const bRect = bEl.getBoundingClientRect();
+        const rows = Array.from(document.querySelectorAll('#fileList .frow'));
+        const first = rows[0];
+        const rowRect = first ? first.getBoundingClientRect() : null;
+        const nameEl = first ? first.querySelector('.c-name') : null;
+        const nameRect = nameEl ? nameEl.getBoundingClientRect() : null;
+        const kindEl = first ? first.querySelector('.c-kind') : null;
+        const kindRect = kindEl ? kindEl.getBoundingClientRect() : null;
+        const sizeEl = first ? first.querySelector('.c-size') : null;
+        const sizeRect = sizeEl ? sizeEl.getBoundingClientRect() : null;
+        const dateEl = first ? first.querySelector('.c-date') : null;
+        const dateRect = dateEl ? dateEl.getBoundingClientRect() : null;
+        const titleEl = document.querySelector('#browserTitle');
+        const titleRect = titleEl.getBoundingClientRect();
+        const searchInput = document.querySelector('#searchInput').getBoundingClientRect();
+        const crumbsEl = document.querySelector('#crumbs');
+        const crumbsRect = crumbsEl.getBoundingClientRect();
+        const headEl = document.querySelector('#browserHead');
+        const info = {
+          width: Math.round(bRect.width), cls: bEl.className, rows: rows.length,
+          nameW: nameRect ? Math.round(nameRect.width) : 0, titleW: Math.round(titleRect.width),
+          searchW: Math.round(searchInput.width), crumbsW: Math.round(crumbsRect.width),
+          dateDisplay: dateEl ? getComputedStyle(dateEl).display : 'none',
+          listHeadDisplay: getComputedStyle(document.querySelector('#listHead')).display,
+          headOverflow: headEl.scrollWidth - headEl.clientWidth,
+          browserOverflow: bEl.scrollWidth - bEl.clientWidth,
+          rowH: rowRect ? Math.round(rowRect.height) : 0
+        };
+        log('LAYOUT_NARROW ' + narrowW + ' ' + JSON.stringify(info));
+        await shot('l08-browser-narrow-' + narrowW);
+        check('narrow-' + narrowW + '-classes', bEl.classList.contains('browser-narrow') && bEl.classList.contains('browser-tiny') === (narrowW < 300));
+        check('narrow-' + narrowW + '-no-overflow', info.browserOverflow <= 1 && info.headOverflow <= 1);
+        check('narrow-' + narrowW + '-name-visible', rows.length > 0 && nameRect && nameRect.width >= 60 && nameRect.left >= bRect.left - 1 && nameRect.right <= bRect.right + 1 && first.querySelector('.c-name').textContent.length > 0);
+        check('narrow-' + narrowW + '-row-inside', rowRect && rowRect.left >= bRect.left - 1 && rowRect.right <= bRect.right + 1 && (!dateEl || dateRect.right <= bRect.right + 1) && (!kindRect || kindRect.right <= bRect.right + 1) && (!sizeRect || sizeRect.right <= bRect.right + 1));
+        check('narrow-' + narrowW + '-header-controls', titleRect.width >= 100 && searchInput.width >= 100 && crumbsRect.width >= 100 && info.listHeadDisplay === 'none');
+        if (narrowW === 256) check('narrow-256-date-hidden', info.dateDisplay === 'none');
+        if (narrowW === 360) check('narrow-360-date-visible', info.dateDisplay !== 'none');
+      }
+      OmniUI.setView('grid');
+      OmniUI.resetPanelWidth('browser'); await wait(300);
+      check('narrow-reset', OmniUI.getLayout().browserW === 412 && !document.querySelector('#browser').classList.contains('browser-narrow'));
+
       // 外部入口打开文件（桌面 / 资源管理器 / 二次启动 / 拖放）：左侧导航与文件列表默认折叠，预览铺满；不改写已保存布局
       const storeBeforeExt = await omni.getStore();
       const extOpened = await OmniUI.openPaths([dir + '/说明.md'], { external: true });

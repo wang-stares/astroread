@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.3 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.4 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.3 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.4 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.3) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.4) 下载：
 
-- **`AstroRead-0.10.3-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.3-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.3-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.4-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.4-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.4-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -95,6 +95,12 @@
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
 ## 功能一览
+
+- **窄文件列表面板显示修复（v0.10.4 新增）**：
+  - 文件列表拖窄、小窗口或高缩放下，标题、统计信息与操作按钮自动换行，不再互相挤压截断；路径栏独占一行（极窄时只显示当前文件夹），搜索框独占一行，排序与视图切换均保留完整宽度
+  - 窄面板下列表改为两行条目：第一行显示文件名与大小，第二行显示类型与修改日期，文件名始终完整可见（过长时以省略号收尾），不再出现表头挤成竖排、文件名消失或日期被裁切
+  - 面板极窄（小于 300px）时自动隐藏修改日期并收起路径中的上级目录，优先保证文件名、类型、大小可读；面板拖回宽屏后恢复原有表格布局
+  - 补充窄栏 360 / 256 / 220px 自动化布局回归（文件名可见、无横向溢出、表头隐藏、日期按宽度显示或隐藏）
 
 - **更新更稳更快：镜像扩充 + 自建 CDN 直链 + 多线程下载（v0.10.3 新增）**：
   - **内置镜像源从 3 个扩充到 6 个（按 2027-01-02 用户 Windows 网络实测排序）**：首选 `gh.nxnow.top`（清单约 0.7 秒、安装包分块实测约 0.84 MB/s），新增 `gh.monlor.com`、`github.ednovas.xyz`，保留 `gh-proxy.com`、`gh-proxy.org` 与 `ghproxy.net` 兜底；移除了已失效或拒绝访问的线路
