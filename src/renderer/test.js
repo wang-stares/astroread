@@ -1696,7 +1696,7 @@
       // 导航轨：向左拖到底自动收起，不卡在最小宽度
       await dragSplit('#splitRail', 300, 220, 'l01a-rail-drag-hint');
       log('LAYOUT_DRAG_RAIL_COLLAPSED ' + JSON.stringify(metric()));
-      check('rail-drag-collapse', OmniUI.getLayout().railCollapsed === true && metric().railStrip.vis && metric().railStrip.w === 46);
+      check('rail-drag-collapse', OmniUI.getLayout().railCollapsed === true && metric().railStrip.vis && metric().railStrip.w === 34);
       check('rail-drag-hint-cleared', metric().hintVis === false && metric().will === '');
       await shot('l01-rail-collapsed');
       document.querySelector('#railReopen').click(); await wait(260);
@@ -1707,7 +1707,7 @@
       log('LAYOUT_DRAG_BROWSER_MID ' + JSON.stringify(midBrowser));
       log('LAYOUT_DRAG_BROWSER_COLLAPSED ' + JSON.stringify(metric()));
       check('browser-drag-hint', midBrowser.hintVis === true && midBrowser.will === 'will-hide-browser' && /隐藏文件列表/.test(midBrowser.hintText));
-      check('browser-drag-collapse', OmniUI.getLayout().browserCollapsed === true && metric().browserStrip.vis && metric().browserStrip.w === 46);
+      check('browser-drag-collapse', OmniUI.getLayout().browserCollapsed === true && metric().browserStrip.vis && metric().browserStrip.w === 34);
       await shot('l02-browser-collapsed');
       document.querySelector('#browserReopen').click(); await wait(260);
       check('browser-reopen-restores', OmniUI.getLayout().browserCollapsed === false && OmniUI.getLayout().browserW === 412);
@@ -1717,7 +1717,7 @@
       log('LAYOUT_DRAG_PREVIEW_MID ' + JSON.stringify(midPreview));
       log('LAYOUT_PREVIEW_COLLAPSED ' + JSON.stringify(metric()));
       check('preview-drag-hint', midPreview.hintVis === true && midPreview.will === 'will-hide-preview' && /隐藏预览/.test(midPreview.hintText));
-      check('preview-drag-collapse', OmniUI.getLayout().previewCollapsed === true && metric().previewStrip.vis && metric().previewStrip.w === 46);
+      check('preview-drag-collapse', OmniUI.getLayout().previewCollapsed === true && metric().previewStrip.vis && metric().previewStrip.w === 34);
       await shot('l03-preview-collapsed');
       document.querySelector('#previewReopen').click(); await wait(300);
       check('preview-reopen-restores', OmniUI.getLayout().previewCollapsed === false && metric().preview.vis && OmniUI.getLayout().browserW === 412);
@@ -1727,7 +1727,7 @@
       await dragStrip('#previewReopen', 1400, 1120, 'l03b-preview-expanded-by-drag');
       const previewDragged = metric();
       log('LAYOUT_PREVIEW_EXPAND_DRAG ' + JSON.stringify(previewDragged));
-      check('preview-strip-drag', previewDragged.layout.previewCollapsed === false && previewDragged.preview.vis && previewDragged.preview.w === 326 && previewDragged.layout.browserW === 1038);
+      check('preview-strip-drag', previewDragged.layout.previewCollapsed === false && previewDragged.preview.vis && previewDragged.preview.w === 314 && previewDragged.layout.browserW === 1050);
       OmniUI.resetPanelWidth('browser'); await wait(260);
       check('browser-reset-after-preview-drag', OmniUI.getLayout().browserW === 412 && metric().preview.w === 952);
 
@@ -1852,7 +1852,7 @@
       await shot('l07-external-open-focused');
       check('external-open-file-ok', extOpened === true && document.querySelector('#pvName').textContent === '说明.md' && !!document.querySelector('#pvBody').children.length);
       check('external-open-left-collapsed', extMetric.layout.railCollapsed === true && extMetric.layout.browserCollapsed === true && extMetric.layout.previewCollapsed === false && extMetric.rail.vis === false && extMetric.browser.vis === false && extMetric.railStrip.vis && extMetric.browserStrip.vis);
-      check('external-open-preview-fills', extMetric.preview.vis && extMetric.preview.w === extMetric.shellW - 28 - 46 - 46 - 20 && extMetric.preview.w > 1300);
+      check('external-open-preview-fills', extMetric.preview.vis && extMetric.preview.w === extMetric.shellW - 28 - 34 - 34 - 20 && extMetric.preview.w > 1300);
       check('external-open-not-persisted', !!(storeBeforeExt && storeAfterExt) && JSON.stringify(storeBeforeExt.layout) === JSON.stringify(storeAfterExt.layout));
       document.querySelector('#railReopen').click(); await wait(260);
       check('external-open-rail-can-reopen', OmniUI.getLayout().railCollapsed === false && OmniUI.getLayout().browserCollapsed === true && metric().rail.vis && metric().preview.w > 900);

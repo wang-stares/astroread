@@ -48,7 +48,7 @@
     railCollapseAt: 64, railMax: 208, railWide: 136, railDefault: 68,
     browserCollapseAt: 200, browserDefault: 412,
     previewCollapseAt: 240,
-    stripW: 46, gap: 10, splitterW: 12
+    stripW: 34, gap: 10, splitterW: 12
   };
   A.layout = { version: LAYOUT.version, railW: LAYOUT.railDefault, browserW: LAYOUT.browserDefault, railCollapsed: false, browserCollapsed: false, previewCollapsed: false };
   let layoutSyncRaf = 0;

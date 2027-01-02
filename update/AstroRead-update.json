@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "version": "0.10.4",
-  "tag": "v0.10.4",
-  "title": "星阅 AstroRead v0.10.4（预览版）",
-  "publishedAt": "2027-01-02T04:10:46Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.4",
-  "notes": "星阅 AstroRead v0.10.4 预览版 — 界面显示修复：修复窄文件列表面板里文件名消失、表头竖排挤压、日期裁切与工具栏错位。\n\n## 修了什么\n- **窄面板标题区不再挤压**：标题与统计信息占满整行并按需换行，打开 / 刷新 / 收起按钮单独一行排列；统计信息（项目数、文件夹数、大小）不再被截成“11 个项目 · 7 ...”。\n- **路径栏与搜索栏恢复完整宽度**：路径栏和搜索框各占一行，显示完整路径与占位文字；排序下拉框与网格 / 列表切换并排显示、宽度充足。面板宽度小于 300px 时路径只保留当前文件夹，避免上级目录挤占空间。\n- **窄面板列表改为两行条目**：第一行显示文件图标、文件名与大小，第二行显示类型与修改日期；文件名始终可见（过长时以省略号收尾），不再出现只有图标和“文件夹 / 源代码”而文件名完全看不到的情况，也不会出现表头“名称”竖排、日期列被裁切或横向溢出。\n- **极窄宽度自动精简**：面板宽度小于 300px 时自动隐藏修改日期、收起路径中的上级目录，优先保留文件名、类型和大小；把面板拖宽后自动恢复原来的表格表头与单行列表布局。\n\n## 兼容性\n- 只调整渲染层样式与窄栏布局，不改变文件解析、预览、编辑和更新逻辑；宽屏默认布局与已保存的面板宽度保持不变。\n- 面板宽度阈值：小于 380px 进入窄栏双行布局；小于 300px 进入极窄模式（隐藏日期、仅显示当前文件夹）。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb）：全部通过，`FAILED_LIST []`、`LAYOUT_FAILED []`、`EDIT_FAILED []`。\n- 新增窄文件列表专项检查：360 / 256 / 220px 三档宽度均验证文件名可见（宽度分别约 221 / 164 / 128px）、行与控件无横向溢出、表头隐藏、360px 显示日期、256px 及以下隐藏日期，窗口恢复后回到默认布局。\n\n## 下载与校验\n- `AstroRead-0.10.4-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111369920 字节，106.2 MB）\n  SHA-256：`f8ac6ef77a80f5c0bddcf70489ef5ae383b82599e1737ee2d94f26987715b2f6`\n- `AstroRead-0.10.4-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159502254 字节，152.1 MB）\n  SHA-256：`233dffa3343620472299680a492fba2f1145c3aa22c4e752d4aa0adeab0b0648`\n- `AstroRead-0.10.4-User-Guide.txt`：格式支持、窄栏显示说明、快捷键与已知边界。（27805 字节）\n  SHA-256：`9a2164bc7ede4eee5667283dd4f6bede3d4472f7c8c08256602b22396ec1b7d7`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/CrarreRJ8V`）。\n\n## 升级提示\n- 已安装 v0.10.3 及更早版本可直接在应用内检查更新升级；v0.9.2 / v0.9.3 请先手动安装一次新版安装程序。\n- 绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
+  "version": "0.10.5",
+  "tag": "v0.10.5",
+  "title": "星阅 AstroRead v0.10.5（预览版）",
+  "publishedAt": "2027-01-02T04:31:08Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.5",
+  "notes": "星阅 AstroRead v0.10.5 预览版 — 侧栏折叠条收窄：导航栏、文件列表、预览面板折叠后的「展开」竖条更窄更轻。\n\n## 改了什么\n- **折叠后的「展开导航 / 展开列表 / 展开预览」竖条宽度从 46px 收窄到 34px**，图标由 18px 调整为 16px，文字字号、字距与图标间距同步收紧；垂直文字仍保持单列显示，点击展开与向右（或向左）拖出调宽的手感区域都保留。\n- **左侧两栏同时折叠时合计少占 24px 宽度**（两条共从 92px 降到 68px，另含间距），预览区相应变宽；展开后的导航栏、文件列表与预览面板宽度和默认布局不变。\n- 右侧预览面板折叠条同步收窄，三个折叠条保持统一的圆角卡片样式。\n\n## 兼容性\n- 只修改折叠条宽度、图标与间距常量以及对应布局计算；折叠/展开、拖出调宽、双击恢复默认、外部打开默认折叠等行为不变，已保存的面板宽度不受影响。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb）：全部通过，`FAILED_LIST []`、`LAYOUT_FAILED []`、`EDIT_FAILED []`；更新器集成测试 `node scripts/test-updater.js` 21 / 21 通过。\n- 折叠条专项检查更新：导航栏、文件列表、预览面板折叠宽度均验证为 34px；从折叠条拖出展开（预览 314px / 文件列表 1050px、导航栏进入宽导航）与外部打开后预览铺满宽度（1340 → 1364px）均已验证。\n\n## 下载与校验\n- `AstroRead-0.10.5-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111356499 字节，106.2 MB）\n  SHA-256：`ceae55db21d538232a6ea1015809b58600f152f11eaeeac6f1abbfcec5252fd9`\n- `AstroRead-0.10.5-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159500181 字节，152.1 MB）\n  SHA-256：`69e94ed75e9706813c93befcbb56f8b546c2c8f2c7958e45bb0668de8f2344e3`\n- `AstroRead-0.10.5-User-Guide.txt`：格式支持、窄栏与折叠条说明、快捷键与已知边界。（28188 字节）\n  SHA-256：`f1fab85f8d3bbd1a8b52d2cc490c4cfb5eb635d0460600f2566fc306e0656582`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/OZtPGYJrtT`）。\n\n## 升级提示\n- 已安装 v0.10.4 及更早版本可直接在应用内检查更新升级；v0.9.2 / v0.9.3 请先手动安装一次新版安装程序。\n- 绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
   "mirrors": [
     "https://gh.nxnow.top/",
     "https://gh-proxy.com/",
@@ -15,12 +15,12 @@
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.10.4-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.4/AstroRead-0.10.4-Windows-x64-Setup.exe",
-    "size": 111369920,
-    "sha256": "f8ac6ef77a80f5c0bddcf70489ef5ae383b82599e1737ee2d94f26987715b2f6",
+    "name": "AstroRead-0.10.5-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.5/AstroRead-0.10.5-Windows-x64-Setup.exe",
+    "size": 111356499,
+    "sha256": "ceae55db21d538232a6ea1015809b58600f152f11eaeeac6f1abbfcec5252fd9",
     "altUrls": [
-      "https://aka.doubaocdn.com/s/CrarreRJ8V"
+      "https://aka.doubaocdn.com/s/OZtPGYJrtT"
     ]
   }
 }

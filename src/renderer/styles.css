@@ -7,7 +7,7 @@
 :root {
   --rail-w: 68px;
   --browser-w: 412px;
-  --strip-w: 46px;
+  --strip-w: 34px;
   --title-h: 40px;
   --gap: 10px;
   --radius: 20px;
@@ -239,15 +239,15 @@ input, select { font-family: inherit; }
   border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--surface); color: var(--text2);
   box-shadow: var(--shadow-card);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
   padding: 0; position: relative; z-index: 5;
   cursor: pointer; touch-action: none;
   transition: background .14s, color .14s, border-color .14s, box-shadow .14s;
 }
 .collapsed-strip:hover { background: var(--accent-softer); color: var(--accent); border-color: var(--accent-line); }
-.collapsed-strip .ic { width: 18px; height: 18px; }
+.collapsed-strip .ic { width: 16px; height: 16px; }
 .collapsed-strip .cs-label {
-  writing-mode: vertical-rl; font-size: 12px; font-weight: 650; letter-spacing: 1.5px;
+  writing-mode: vertical-rl; font-size: 11.5px; font-weight: 650; letter-spacing: 1.2px;
   color: var(--text2); line-height: 1;
 }
 .collapsed-strip:hover .cs-label { color: var(--accent-text); }
