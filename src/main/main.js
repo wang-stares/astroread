@@ -482,6 +482,13 @@ async function statFile(filePath) {
   }
   e.atimeMs = st.atimeMs;
   e.ctimeMs = st.ctimeMs;
+  // 文件属性页所需的磁盘 / 权限信息（只读，不改变文件）
+  e.mode = st.mode;
+  e.nlink = Number(st.nlink) || 1;
+  e.ino = Number(st.ino) || 0;
+  e.blksize = Number(st.blksize) || 0;
+  e.blocks = Number(st.blocks) || 0;
+  e.readonly = (st.mode & 0o222) === 0;
   e.mime = e.mime || 'inode/directory';
   return e;
 }

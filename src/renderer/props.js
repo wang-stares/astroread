@@ -1,6 +1,6 @@
 /* 星阅 AstroRead — 文件属性（按需加载）
- * 统一提供所有格式的基础属性；图片额外读取尺寸与 EXIF，文本读取编码/行数/字符数，
- * 音视频读取时长与画面尺寸，文件夹统计条目。所有读取都在本机完成，不上传任何内容。
+ * 统一提供所有格式的基础信息与 EXIF；更细的按格式解析位于 props-detail.js。
+ * 所有读取都在本机完成，不上传任何内容，也不会把重解析放进首屏。
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -13,11 +13,6 @@
     if (typeof window !== 'undefined' && window.Kinds) K = window.Kinds;
     else if (typeof require === 'function') K = require('../shared/kinds.js');
   } catch (e) {}
-
-  var IMAGE_KINDS = { image: 1, heic: 1, livp: 1, tiff: 1, psd: 1, raw: 1, qoi: 1, hdr: 1, tga: 1, netpbm: 1, icns: 1 };
-  var TEXT_KINDS = { text: 1, code: 1, markdown: 1, csv: 1 };
-  var MAX_EXIF_BYTES = 2 * 1024 * 1024;
-  var MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
   function omniApi() {
     if (typeof window !== 'undefined' && window.omni) return window.omni;
@@ -66,6 +61,9 @@
     if (!s || s === '—' || s === '未知') return;
     rows.push({ label: label, value: s });
   }
+  function section(sections, id, title, icon, rows) {
+    if (rows && rows.length) sections.push({ id: id, title: title, icon: icon || 'i-info', rows: rows });
+  }
 
   /* ----------------------------- EXIF 解析 ----------------------------- */
   function u16(dv, off, le) { return dv.getUint16(off, le); }
@@ -82,6 +80,34 @@
       try { return new TextDecoder('utf-8').decode(new Uint8Array(bytes)).replace(/\0+$/g, '').trim(); } catch (e) {}
     }
     return String.fromCharCode.apply(null, bytes).trim();
+  }
+  function decodeUndefinedBytes(v) {
+    if (Array.isArray(v)) return new Uint8Array(v);
+    if (typeof v === 'number') return new Uint8Array([v]);
+    return null;
+  }
+  function decodeUserComment(v) {
+    var u = decodeUndefinedBytes(v);
+    if (!u || !u.length) return '';
+    var prefix = '';
+    for (var i = 0; i < 8 && i < u.length; i++) prefix += String.fromCharCode(u[i]);
+    var body = u.subarray(8);
+    if (!body.length) return '';
+    var enc = 'utf-8';
+    if (prefix.indexOf('UNICODE') === 0) {
+      var be = body.length >= 2 && body[0] === 0 && body[1] !== 0;
+      enc = be ? 'utf-16be' : 'utf-16le';
+      if (body[0] === 0xff && body[1] === 0xfe) { body = body.subarray(2); enc = 'utf-16le'; }
+      else if (body[0] === 0xfe && body[1] === 0xff) { body = body.subarray(2); enc = 'utf-16be'; }
+    } else if (prefix.indexOf('ASCII') !== 0 && u[0] !== 0) {
+      body = u;
+    }
+    try {
+      if (typeof TextDecoder !== 'undefined') return new TextDecoder(enc).decode(body).replace(/\0+$/g, '').trim();
+    } catch (e) {}
+    var out = '';
+    for (var j = 0; j < body.length; j++) if (body[j]) out += String.fromCharCode(body[j]);
+    return out.trim();
   }
   function readTagValue(dv, valueOff, type, count, le) {
     if (!count || count < 0 || count > 200000) return null;
@@ -159,19 +185,34 @@
     var ifd0 = readIfd(dv, u32(dv, 4, le), le);
     var out = {};
     var txt = function (k, tag) { if (typeof ifd0[tag] === 'string' && ifd0[tag]) out[k] = ifd0[tag]; };
-    txt('make', 0x010f); txt('model', 0x0110); txt('software', 0x0131);
+    txt('imageDescription', 0x010e);
+    txt('make', 0x010f); txt('model', 0x0110); txt('software', 0x0131); txt('hostComputer', 0x013c);
     txt('dateTime', 0x0132); txt('artist', 0x013b); txt('copyright', 0x8298);
     if (ifd0[0x0112] != null) out.orientation = ifd0[0x0112];
+    if (ifd0[0x011a]) out.xResolution = ifd0[0x011a];
+    if (ifd0[0x011b]) out.yResolution = ifd0[0x011b];
+    if (ifd0[0x0128] != null) out.resolutionUnit = ifd0[0x0128];
     var exif = ifd0[0x8769] ? readIfd(dv, ifd0[0x8769], le) : {};
     if (exif[0x829a]) out.exposureTime = exif[0x829a];
     if (exif[0x829d]) out.fNumber = exif[0x829d];
     if (exif[0x8822] != null) out.exposureProgram = exif[0x8822];
     if (exif[0x8827] != null) out.iso = exif[0x8827];
+    if (exif[0x8830] != null) out.sensitivityType = exif[0x8830];
+    if (exif[0x9201]) out.shutterSpeedValue = exif[0x9201];
+    if (exif[0x9202]) out.apertureValue = exif[0x9202];
+    if (exif[0x9203]) out.brightnessValue = exif[0x9203];
+    if (exif[0x9205]) out.maxAperture = exif[0x9205];
+    if (exif[0x9206]) out.subjectDistance = exif[0x9206];
+    if (exif[0x9214] != null) out.subjectArea = exif[0x9214];
+    if (exif[0x9286] != null) { var uc = decodeUserComment(exif[0x9286]); if (uc) out.userComment = uc; }
     txt = function (k, tag) { if (typeof exif[tag] === 'string' && exif[tag]) out[k] = exif[tag]; };
     txt('dateTimeOriginal', 0x9003); txt('dateTimeDigitized', 0x9004);
-    txt('lensMake', 0xa433); txt('lensModel', 0xa434);
+    txt('offsetTime', 0x9010); txt('offsetTimeOriginal', 0x9011); txt('offsetTimeDigitized', 0x9012);
+    txt('lensMake', 0xa433); txt('lensModel', 0xa434); txt('lensSerial', 0xa435);
+    txt('cameraOwner', 0xa430); txt('bodySerial', 0xa431); txt('imageUniqueID', 0xa420);
     if (exif[0x9204]) out.exposureBias = exif[0x9204];
     if (exif[0x9207] != null) out.metering = exif[0x9207];
+    if (exif[0x9208] != null) out.lightSource = exif[0x9208];
     if (exif[0x9209] != null) out.flash = exif[0x9209];
     if (exif[0x920a]) out.focalLength = exif[0x920a];
     if (exif[0xa405] != null) out.focalLength35 = exif[0xa405];
@@ -179,6 +220,17 @@
     if (exif[0xa001] != null) out.colorSpace = exif[0xa001];
     if (exif[0xa002] != null) out.pixelX = exif[0xa002];
     if (exif[0xa003] != null) out.pixelY = exif[0xa003];
+    if (exif[0xa217] != null) out.sensingMethod = exif[0xa217];
+    if (exif[0xa401] != null) out.customRendered = exif[0xa401];
+    if (exif[0xa402] != null) out.exposureMode = exif[0xa402];
+    if (exif[0xa404]) out.digitalZoom = exif[0xa404];
+    if (exif[0xa406] != null) out.sceneCaptureType = exif[0xa406];
+    if (exif[0xa407] != null) out.gainControl = exif[0xa407];
+    if (exif[0xa408] != null) out.contrast = exif[0xa408];
+    if (exif[0xa409] != null) out.saturation = exif[0xa409];
+    if (exif[0xa40a] != null) out.sharpness = exif[0xa40a];
+    if (exif[0xa40c] != null) out.subjectDistanceRange = exif[0xa40c];
+    if (exif[0xa432] != null) out.lensSpec = exif[0xa432];
     var gps = ifd0[0x8825] ? readIfd(dv, ifd0[0x8825], le) : {};
     var lat = gpsDms(gps[0x0002]), lon = gpsDms(gps[0x0004]);
     if (Number.isFinite(lat) && Number.isFinite(lon)) {
@@ -190,6 +242,24 @@
         if (Number.isFinite(alt)) out.altitude = (gps[0x0005] === 1 ? -alt : alt);
       }
       if (typeof gps[0x001d] === 'string') out.gpsDate = gps[0x001d];
+      if (Array.isArray(gps[0x0007]) && gps[0x0007].length >= 3) {
+        var hh = ratValue(gps[0x0007][0]), mm = ratValue(gps[0x0007][1]), ss = ratValue(gps[0x0007][2]);
+        if (Number.isFinite(hh) && Number.isFinite(mm) && Number.isFinite(ss)) {
+          var pp = function (x) { return String(Math.floor(x)).padStart(2, '0'); };
+          out.gpsTime = pp(hh) + ':' + pp(mm) + ':' + pp(ss);
+        }
+      }
+      var sp = ratValue(gps[0x000d]);
+      if (Number.isFinite(sp)) {
+        var sr = String(gps[0x000c] || 'K').toUpperCase().charAt(0);
+        out.gpsSpeed = { value: sp, unit: sr === 'M' ? 'mph' : (sr === 'N' ? '节' : 'km/h') };
+      }
+      var dir = ratValue(gps[0x0011]);
+      if (Number.isFinite(dir)) out.gpsDirection = dir;
+      if (gps[0x0009] != null) out.gpsStatus = gps[0x0009] === 1 ? '已定位' : '未定位';
+      if (gps[0x000a] != null) out.gpsMeasureMode = gps[0x000a] === 3 ? '3D 定位' : (gps[0x000a] === 2 ? '2D 定位' : '');
+      if (gps[0x001f]) { var herr = ratValue(gps[0x001f]); if (Number.isFinite(herr)) out.gpsHError = herr; }
+      if (typeof gps[0x001c] === 'string') out.gpsArea = gps[0x001c];
     }
     return out;
   }
@@ -225,19 +295,39 @@
     if (!s) return '';
     return s.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3');
   }
+  function mapLookup(map, v) { return (v != null && map[v]) ? map[v] : ''; }
   function exifRows(exif) {
     var rows = [];
     if (!exif) return rows;
+    if (exif.imageDescription) pushRow(rows, '图像描述', exif.imageDescription);
     var make = String(exif.make || '').trim(), model = String(exif.model || '').trim();
     var camera = '';
     if (make && model) camera = model.toLowerCase().indexOf(make.toLowerCase()) >= 0 ? model : make + ' ' + model;
     else camera = model || make;
     pushRow(rows, '相机', camera);
     var lens = String(exif.lensModel || exif.lensMake || '').trim();
+    if (exif.lensMake && exif.lensModel && exif.lensModel.indexOf(exif.lensMake) < 0) lens = exif.lensMake + ' ' + exif.lensModel;
     pushRow(rows, '镜头', lens);
+    if (exif.lensSpec && Array.isArray(exif.lensSpec)) {
+      var nums = exif.lensSpec.map(function (x) { return ratValue(x); }).filter(function (x) { return Number.isFinite(x); });
+      if (nums.length === 3 && nums[0] && nums[1]) pushRow(rows, '镜头规格', trimNum(nums[0], 1) + '-' + trimNum(nums[1], 1) + ' mm · f/' + trimNum(nums[2], 1));
+      else if (nums.length === 4 && nums[0] && nums[1]) pushRow(rows, '镜头规格', trimNum(nums[0], 1) + '-' + trimNum(nums[1], 1) + ' mm · f/' + trimNum(nums[2], 1) + '-' + trimNum(nums[3], 1));
+    }
+    pushRow(rows, '相机序列号', exif.bodySerial);
+    pushRow(rows, '镜头序列号', exif.lensSerial);
     var shotAt = exif.dateTimeOriginal || exif.dateTimeDigitized || exif.dateTime;
-    if (shotAt) pushRow(rows, '拍摄时间', prettifyExifDate(shotAt));
+    if (shotAt) {
+      var dtext = prettifyExifDate(shotAt);
+      var tz = exif.offsetTimeOriginal || exif.offsetTimeDigitized || exif.offsetTime;
+      if (tz && tz !== '   :  ') dtext += '（' + tz.trim() + '）';
+      pushRow(rows, '拍摄时间', dtext);
+    }
+    if (exif.dateTimeDigitized && exif.dateTimeOriginal && exif.dateTimeDigitized !== exif.dateTimeOriginal) pushRow(rows, '数字化时间', prettifyExifDate(exif.dateTimeDigitized));
     var exp = ratValue(exif.exposureTime);
+    if (!(Number.isFinite(exp) && exp > 0) && exif.shutterSpeedValue) {
+      var apex = ratValue(exif.shutterSpeedValue);
+      if (Number.isFinite(apex)) exp = Math.pow(2, -apex);
+    }
     if (Number.isFinite(exp) && exp > 0) {
       if (exp < 1) {
         var inv = 1 / exp;
@@ -246,7 +336,13 @@
       } else pushRow(rows, '快门速度', trimNum(exp, 1) + ' 秒');
     }
     var fn = ratValue(exif.fNumber);
+    if (!(Number.isFinite(fn) && fn > 0) && exif.apertureValue) {
+      var av = ratValue(exif.apertureValue);
+      if (Number.isFinite(av)) fn = Math.pow(2, av / 2);
+    }
     if (Number.isFinite(fn) && fn > 0) pushRow(rows, '光圈', 'f/' + trimNum(fn, 1));
+    var maxAp = exif.maxAperture ? ratValue(exif.maxAperture) : NaN;
+    if (Number.isFinite(maxAp)) { var mf = Math.pow(2, maxAp / 2); if (Number.isFinite(mf) && mf > 0) pushRow(rows, '最大光圈', 'f/' + trimNum(mf, 1)); }
     if (exif.iso != null) pushRow(rows, 'ISO', Array.isArray(exif.iso) ? exif.iso.join(' / ') : exif.iso);
     var fl = ratValue(exif.focalLength);
     if (Number.isFinite(fl) && fl > 0) {
@@ -257,207 +353,137 @@
     var bias = ratValue(exif.exposureBias);
     if (Number.isFinite(bias)) pushRow(rows, '曝光补偿', (bias > 0 ? '+' : '') + trimNum(bias, 1) + ' EV');
     var epMap = { 0: '未定义', 1: '手动', 2: '程序自动', 3: '光圈优先', 4: '快门优先', 5: '创意程序', 6: '运动模式', 7: '人像模式', 8: '风景模式' };
-    if (exif.exposureProgram != null && epMap[exif.exposureProgram]) pushRow(rows, '曝光程序', epMap[exif.exposureProgram]);
+    pushRow(rows, '曝光程序', mapLookup(epMap, exif.exposureProgram));
+    var emMap = { 0: '自动曝光', 1: '手动曝光', 2: '自动包围曝光' };
+    pushRow(rows, '曝光模式', mapLookup(emMap, exif.exposureMode));
     var mtMap = { 0: '未知', 1: '平均测光', 2: '中央重点测光', 3: '点测光', 4: '多点测光', 5: '评价测光', 6: '局部测光' };
-    if (exif.metering != null && mtMap[exif.metering]) pushRow(rows, '测光模式', mtMap[exif.metering]);
-    if (exif.flash != null) pushRow(rows, '闪光灯', (Number(exif.flash) & 1) ? '闪光' : '未闪光');
+    pushRow(rows, '测光模式', mapLookup(mtMap, exif.metering));
+    var lsMap = { 0: '未知', 1: '日光', 2: '荧光灯', 3: '钨丝灯', 4: '闪光灯', 9: '晴天', 10: '阴天', 11: '阴影', 12: '日光色荧光灯', 13: '日光白荧光灯', 14: '冷白荧光灯', 15: '白荧光灯', 17: '标准光 A', 18: '标准光 B', 19: '标准光 C', 20: 'D55', 21: 'D65', 22: 'D75', 23: 'D50', 24: 'ISO 影棚灯', 255: '其他' };
+    if (exif.lightSource != null) pushRow(rows, '光源', lsMap[exif.lightSource] || String(exif.lightSource));
+    if (exif.flash != null) {
+      var fv = Number(exif.flash), fls = [];
+      fls.push((fv & 1) ? '闪光' : '未闪光');
+      var frm = (fv >> 1) & 3, frmMap = { 0: '', 2: '未检测到返回光', 3: '检测到返回光' };
+      if (frmMap[frm]) fls.push(frmMap[frm]);
+      var fm = (fv >> 3) & 3, fmMap = { 1: '强制闪光', 2: '强制关闭', 3: '自动' };
+      if (fmMap[fm]) fls.push(fmMap[fm]);
+      if (fv & 0x20) fls.push('无闪光功能');
+      if (fv & 0x40) fls.push('防红眼');
+      pushRow(rows, '闪光灯', fls.filter(Boolean).join('，'));
+    }
+    if (exif.subjectDistance) {
+      var sd = ratValue(exif.subjectDistance);
+      if (Number.isFinite(sd) && sd > 0) pushRow(rows, '主体距离', trimNum(sd, 2) + ' 米');
+    }
+    if (exif.digitalZoom) {
+      var dz = ratValue(exif.digitalZoom);
+      if (Number.isFinite(dz) && dz > 0) pushRow(rows, '数字变焦', trimNum(dz, 2) + '×');
+    }
     if (exif.whiteBalance != null) pushRow(rows, '白平衡', Number(exif.whiteBalance) === 0 ? '自动' : '手动');
     if (exif.colorSpace != null) pushRow(rows, '色彩空间', Number(exif.colorSpace) === 1 ? 'sRGB' : (Number(exif.colorSpace) === 65535 ? '未校准' : String(exif.colorSpace)));
     var oriMap = { 1: '正常', 2: '水平翻转', 3: '旋转 180°', 4: '垂直翻转', 5: '水平翻转并旋转 270°', 6: '顺时针旋转 90°', 7: '水平翻转并旋转 90°', 8: '逆时针旋转 90°' };
-    if (exif.orientation != null && oriMap[exif.orientation]) pushRow(rows, '方向', oriMap[exif.orientation]);
+    pushRow(rows, '方向', mapLookup(oriMap, exif.orientation));
+    var crMap = { 0: '标准处理', 1: '自定义处理' }; pushRow(rows, '自定义处理', mapLookup(crMap, exif.customRendered));
+    var scMap = { 0: '标准', 1: '人像', 2: '风景', 3: '微距', 4: '夜景', 5: '其他' }; pushRow(rows, '场景类型', mapLookup(scMap, exif.sceneCaptureType));
+    var gcMap = { 0: '无增益', 1: '低增益', 2: '高增益', 3: '弱光模式', 4: '低增益（弱光）' }; pushRow(rows, '增益控制', mapLookup(gcMap, exif.gainControl));
+    var csMap = { 0: '标准', 1: '柔和', 2: '强烈' };
+    pushRow(rows, '对比度', mapLookup(csMap, exif.contrast));
+    pushRow(rows, '饱和度', mapLookup(csMap, exif.saturation));
+    pushRow(rows, '锐度', mapLookup(csMap, exif.sharpness));
+    var sdrMap = { 0: '未知', 1: '微距', 2: '近景', 3: '远景' }; pushRow(rows, '主体距离范围', mapLookup(sdrMap, exif.subjectDistanceRange));
+    var stMap = { 1: '未定义', 2: '芯片感光面', 3: '彩色滤光片阵列', 4: '彩色滤光片阵列', 5: 'CMOS', 7: '三线传感器', 8: '四线传感器' }; pushRow(rows, '感光方式', mapLookup(stMap, exif.sensingMethod));
+    if (exif.xResolution || exif.yResolution) {
+      var xu = ratValue(exif.xResolution), yu = ratValue(exif.yResolution);
+      var unit = exif.resolutionUnit === 2 ? '英寸' : (exif.resolutionUnit === 3 ? '厘米' : '');
+      var resTxt = (Number.isFinite(xu) ? trimNum(xu, 1) : '?') + ' × ' + (Number.isFinite(yu) ? trimNum(yu, 1) : '?') + (unit ? ' / ' + unit : '');
+      pushRow(rows, '分辨率', resTxt);
+    }
     if (exif.software) pushRow(rows, '处理软件', String(exif.software).trim());
     if (exif.artist) pushRow(rows, '作者', String(exif.artist).trim());
+    if (exif.cameraOwner) pushRow(rows, '相机所有者', String(exif.cameraOwner).trim());
+    if (exif.copyright) pushRow(rows, '版权', String(exif.copyright).trim());
+    if (exif.hostComputer) pushRow(rows, '主机', String(exif.hostComputer).trim());
+    if (exif.imageUniqueID) pushRow(rows, '唯一图像 ID', String(exif.imageUniqueID).trim());
+    if (exif.userComment) pushRow(rows, '用户备注', exif.userComment);
     if (exif.gps) {
       var lat = exif.gps.lat, lon = exif.gps.lon;
       pushRow(rows, 'GPS 坐标', Math.abs(lat).toFixed(6) + '°' + (lat >= 0 ? 'N' : 'S') + ', ' + Math.abs(lon).toFixed(6) + '°' + (lon >= 0 ? 'E' : 'W'));
       if (exif.altitude != null && Number.isFinite(exif.altitude)) pushRow(rows, '海拔', trimNum(exif.altitude, 1) + ' 米');
-      if (exif.gpsDate) pushRow(rows, 'GPS 日期', prettifyExifDate(exif.gpsDate));
+      if (exif.gpsDate) pushRow(rows, 'GPS 日期', prettifyExifDate(exif.gpsDate) + (exif.gpsTime ? ' ' + exif.gpsTime + ' UTC' : ''));
+      if (exif.gpsSpeed) pushRow(rows, '移动速度', trimNum(exif.gpsSpeed.value, 1) + ' ' + exif.gpsSpeed.unit);
+      if (exif.gpsDirection != null) pushRow(rows, '拍摄朝向', trimNum(exif.gpsDirection, 1) + '°');
+      if (exif.gpsStatus) pushRow(rows, '定位状态', exif.gpsStatus + (exif.gpsMeasureMode ? ' · ' + exif.gpsMeasureMode : ''));
+      if (exif.gpsHError) pushRow(rows, '水平定位误差', trimNum(exif.gpsHError, 1) + ' 米');
+      if (exif.gpsArea) pushRow(rows, 'GPS 区域信息', exif.gpsArea);
     }
     return rows;
   }
 
-  /* ----------------------------- 图片与媒体探测 ----------------------------- */
-  function loadImageDims(url, timeoutMs) {
-    return new Promise(function (resolve) {
-      if (!url) { resolve(null); return; }
-      var img = new Image();
-      var done = false;
-      var finish = function (v) { if (done) return; done = true; clearTimeout(timer); img.onload = img.onerror = null; resolve(v); };
-      var timer = setTimeout(function () { finish(null); }, timeoutMs || 4500);
-      img.onload = function () { var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height; finish(w && h ? { w: w, h: h } : null); };
-      img.onerror = function () { finish(null); };
-      try { img.src = url; } catch (e) { finish(null); }
-    });
-  }
-  async function probeHeicDims(st) {
-    var omni = omniApi();
-    if (!omni || !st.path || !st.size || st.size > 100 * 1024 * 1024) return null;
+  function getDetail() {
     try {
-      if (!window.heic2any && window.OmniLibs && window.OmniLibs.load) { try { await window.OmniLibs.load('heic2any'); } catch (e) {} }
-      if (!window.heic2any) return null;
-      var r = await omni.readBuffer(st.path, { maxBytes: 100 * 1024 * 1024 });
-      var blob = new Blob([r.data], { type: 'image/heic' });
-      var out = await window.heic2any({ blob: blob, toType: 'image/jpeg', quality: 0.85 });
-      if (Array.isArray(out)) out = out[0];
-      var url = URL.createObjectURL(out);
-      var dims = await loadImageDims(url, 4000);
-      try { URL.revokeObjectURL(url); } catch (e) {}
-      return dims;
-    } catch (e) { return null; }
-  }
-  async function probeImageDims(st, virtual) {
-    var dims = null;
-    if (st.url && st.kind !== 'livp') dims = await loadImageDims(st.url, 4500);
-    if (dims) return dims;
-    if (st.kind === 'heic' && !virtual) {
-      dims = await probeHeicDims(st);
-      if (dims) return dims;
-    }
-    // 某些格式（TIFF / PSD / RAW / LIVP）由预览引擎转成 canvas / blob 后显示；若当前预览正是该文件，借用已解码尺寸
-    try {
-      if (typeof document !== 'undefined' && document.querySelector('#pvName') && document.querySelector('#pvName').textContent === st.name) {
-        var img = document.querySelector('#pvBody .img-canvas img, #pvBody .img-canvas canvas');
-        if (img) {
-          if (img.tagName === 'CANVAS' && img.width && img.height) return { w: img.width, h: img.height };
-          if (img.naturalWidth && img.naturalHeight) return { w: img.naturalWidth, h: img.naturalHeight };
-        }
-      }
+      if (typeof globalThis !== 'undefined' && globalThis.AstroPropsDetail) return globalThis.AstroPropsDetail;
+      if (typeof window !== 'undefined' && window.AstroPropsDetail) return window.AstroPropsDetail;
+      if (typeof require === 'function') return require('./props-detail.js');
     } catch (e) {}
     return null;
   }
-  async function readExifFromFile(st, virtual) {
-    var omni = omniApi();
-    if (!omni || !st.path || virtual || st.kind === 'livp') return null;
-    try {
-      var r = await omni.readBuffer(st.path, { maxBytes: MAX_EXIF_BYTES });
-      if (!r || !r.data) return null;
-      var block = findExifBlock(r.data);
-      return block ? parseExif(block) : null;
-    } catch (e) { return null; }
-  }
-  function probeMediaMeta(st) {
-    return new Promise(function (resolve) {
-      if (typeof document === 'undefined' || !st.url) { resolve(null); return; }
-      var isVideo = st.kind === 'video';
-      var el = document.createElement(isVideo ? 'video' : 'audio');
-      var done = false;
-      var finish = function (v) { if (done) return; done = true; clearTimeout(timer); el.onloadedmetadata = el.onerror = null; try { el.removeAttribute('src'); el.load(); } catch (e) {} resolve(v); };
-      var timer = setTimeout(function () { finish(null); }, 5000);
-      el.preload = 'metadata';
-      el.onloadedmetadata = function () {
-        finish({ duration: el.duration, w: el.videoWidth || 0, h: el.videoHeight || 0 });
-      };
-      el.onerror = function () { finish(null); };
-      try { el.src = st.url; } catch (e) { finish(null); }
-    });
-  }
 
-  /* ----------------------------- 分格式属性 ----------------------------- */
-  async function addImageSections(sections, st, virtual) {
-    var rows = [];
-    var ext = String(st.ext || '').toLowerCase();
-    var meta = (K && K.META && K.META[st.kind]) || null;
-    var fmtName = ext === 'svg' ? 'SVG 矢量图' : ((meta && meta.label) || '图片') + (ext ? '（.' + ext + '）' : '');
-    pushRow(rows, '格式', fmtName);
-    if (st.mime && st.mime !== 'application/octet-stream') pushRow(rows, 'MIME', st.mime);
-    var dims = await probeImageDims(st, virtual);
-    if (dims && dims.w && dims.h) {
-      pushRow(rows, '尺寸', dims.w + ' × ' + dims.h + ' 像素');
-      pushRow(rows, '宽高比', aspectText(dims.w, dims.h));
-      pushRow(rows, '总像素', trimNum(dims.w * dims.h / 1000000, 1) + ' MP');
+  function basicInfo(st, isDir, virtual) {
+    var basic = [];
+    pushRow(basic, '名称', st.name || '');
+    var ext = st.ext ? String(st.ext) : '';
+    var meta = null;
+    try { meta = (K && K.META && K.META[st.kind]) || null; } catch (e) {}
+    var typeLabel = isDir ? '文件夹' : ((meta && meta.label) || '文件');
+    pushRow(basic, '类型', typeLabel + (!isDir && st.mime && st.mime !== 'inode/directory' ? ' · ' + st.mime : ''));
+    if (!isDir) {
+      if (Number.isFinite(Number(st.size))) pushRow(basic, '大小', fmtSize(st.size) + '（' + Number(st.size).toLocaleString() + ' 字节）');
+      pushRow(basic, '扩展名', ext ? '.' + ext : '无');
     } else {
-      pushRow(rows, '尺寸', '未能读取（可先打开预览解码）');
+      pushRow(basic, '大小', '文件夹（自动统计）');
     }
-    if (st.live) {
-      var liveLabel = st.live.label || '实况照片';
-      var liveFmt = st.live.format || '';
-      pushRow(rows, '实况照片', liveLabel + (liveFmt ? ' · ' + liveFmt : ''));
-      if (st.live.name) {
-        var pairText = st.live.name;
-        if (st.live.path) {
-          try {
-            var omni = omniApi();
-            if (omni) { var ps = await omni.stat(st.live.path); if (ps && Number.isFinite(ps.size)) pairText += '（' + fmtSize(ps.size) + '）'; }
-          } catch (e) {}
-        }
-        pushRow(rows, '配对视频', pairText);
-      } else if (st.live.motion) {
-        pushRow(rows, '动态部分', '内嵌在图片文件中');
+    var location = virtual ? (st._displayPath || st.path || '') : dirOf(st.path || '');
+    if (virtual) pushRow(basic, '位置', location);
+    else if (location) pushRow(basic, '所在文件夹', location);
+    if (!virtual && st.path) pushRow(basic, '完整路径', st.path);
+    if (Number.isFinite(Number(st.mtimeMs))) pushRow(basic, '修改时间', fmtDateTime(st.mtimeMs));
+    if (!virtual) {
+      if (Number.isFinite(Number(st.birthtimeMs))) pushRow(basic, '创建时间', fmtDateTime(st.birthtimeMs));
+      if (Number.isFinite(Number(st.ctimeMs))) pushRow(basic, '元数据变更', fmtDateTime(st.ctimeMs));
+      if (Number.isFinite(Number(st.atimeMs))) pushRow(basic, '访问时间', fmtDateTime(st.atimeMs));
+      var attrs = [];
+      if (st.hidden) attrs.push('隐藏文件');
+      if (st.readonly === true) attrs.push('只读');
+      if (st.readonly === false) attrs.push('可读写');
+      if (attrs.length) pushRow(basic, '属性', attrs.join(' · '));
+      if (Number.isFinite(Number(st.blocks)) && Number.isFinite(Number(st.blksize)) && st.blocks > 0) {
+        var alloc = Number(st.blocks) * 512;
+        pushRow(basic, '占用磁盘空间', fmtSize(alloc) + '（' + alloc.toLocaleString() + ' 字节）');
+      }
+      if (Number.isFinite(Number(st.blksize)) && st.blksize > 0) pushRow(basic, '存储块大小', Number(st.blksize).toLocaleString() + ' 字节');
+      if (Number.isFinite(Number(st.nlink)) && st.nlink > 1) pushRow(basic, '硬链接数', String(st.nlink));
+      if (Number.isFinite(Number(st.ino)) && st.ino > 0) pushRow(basic, '文件索引号', String(st.ino));
+      if (st.mode != null) {
+        var om = omniApi();
+        if (om && om.platform !== 'win32' && Number.isFinite(Number(st.mode))) pushRow(basic, '权限', '0' + (Number(st.mode) & 0o777).toString(8));
       }
     }
-    if (st.kind === 'livp') pushRow(rows, '说明', 'Apple Live Photo 打包文件（主图 + 配对视频）');
-    sections.push({ id: 'image', title: '图像属性', icon: 'i-image', rows: rows });
+    if (virtual) pushRow(basic, '说明', '压缩包内条目，按只读方式预览');
+    if (st.sniffed) pushRow(basic, '识别方式', '扩展名未知，按文件内容识别');
+    if (st.live) pushRow(basic, '实况照片', (st.live.label || '实况照片') + (st.live.format ? ' · ' + st.live.format : ''));
+    return basic;
+  }
 
-    var exif = await readExifFromFile(st, virtual);
-    var exRows = exif ? exifRows(exif) : [];
-    if (exRows.length) sections.push({ id: 'exif', title: '拍摄信息 · EXIF', icon: 'i-image', rows: exRows });
-    else if (IMAGE_KINDS[st.kind] && st.kind !== 'livp') rows.push({ label: 'EXIF', value: '未检测到拍摄信息（可能是截图或已去除）' });
-  }
-  async function addTextSections(sections, st, virtual) {
-    var omni = omniApi();
-    if (!omni || virtual) return;
-    var res;
-    try { res = await omni.readText(st.path, { maxBytes: MAX_TEXT_BYTES }); } catch (e) { return; }
-    if (!res) return;
-    var text = String(res.text || '');
-    var rows = [];
-    pushRow(rows, '编码', res.encoding || 'UTF-8');
-    var noTail = text.replace(/\r\n|\r|\n$/, '');
-    var lines = noTail ? noTail.split(/\r\n|\r|\n/).length : 0;
-    pushRow(rows, '行数', lines.toLocaleString());
-    pushRow(rows, '字符数', text.length.toLocaleString());
-    var crlf = (text.match(/\r\n/g) || []).length;
-    var rest = text.replace(/\r\n/g, '');
-    var lf = (rest.match(/\n/g) || []).length;
-    var cr = (rest.match(/\r/g) || []).length;
-    var eol = '无换行';
-    if (crlf && !lf && !cr) eol = 'Windows (CRLF)';
-    else if (!crlf && lf && !cr) eol = 'Unix (LF)';
-    else if (!crlf && !lf && cr) eol = 'Mac (CR)';
-    else if (crlf + lf + cr > 0) eol = '混合换行';
-    pushRow(rows, '换行符', eol);
-    if (res.truncated) pushRow(rows, '统计范围', '仅前 2 MB');
-    if (st.kind === 'markdown') {
-      var hs = (text.match(/^#{1,6}\s+.*$/gm) || []).length;
-      pushRow(rows, '标题', hs.toLocaleString() + ' 个');
-    }
-    if (st.kind === 'code' && /^(html?|xhtml)$/i.test(st.ext || '')) {
-      var tm = text.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-      if (tm) {
-        var title = tm[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-        pushRow(rows, '页面标题', title);
-      }
-    }
-    sections.push({ id: 'text', title: '文本属性', icon: 'i-text', rows: rows });
-  }
-  async function addMediaSections(sections, st) {
-    var rows = [];
-    var meta = await probeMediaMeta(st);
-    if (meta) {
-      if (Number.isFinite(meta.duration) && meta.duration > 0) pushRow(rows, '时长', fmtDuration(meta.duration) + '（' + trimNum(meta.duration, 1) + ' 秒）');
-      if (st.kind === 'video' && meta.w && meta.h) {
-        pushRow(rows, '画面尺寸', meta.w + ' × ' + meta.h + ' 像素');
-        pushRow(rows, '宽高比', aspectText(meta.w, meta.h));
-      }
-    } else {
-      pushRow(rows, '媒体信息', '当前系统解码器无法读取时长与画面尺寸');
-    }
-    if (rows.length) sections.push({ id: 'media', title: '媒体属性', icon: st.kind === 'video' ? 'i-video' : 'i-music', rows: rows });
-  }
-  async function addPdfSection(sections, st, virtual) {
-    var omni = omniApi();
-    if (!omni || virtual) return;
+  function kindLabelOf(e) {
     try {
-      var r = await omni.readBuffer(st.path, { maxBytes: 32 });
-      var s = '';
-      var u = r.data instanceof Uint8Array ? r.data : new Uint8Array(r.data);
-      for (var i = 0; i < u.length && i < 16; i++) s += String.fromCharCode(u[i]);
-      var m = s.match(/%PDF-(\d\.\d)/);
-      if (m) sections.push({ id: 'doc', title: '文档属性', icon: 'i-doc', rows: [{ label: 'PDF 版本', value: 'PDF ' + m[1] }] });
-    } catch (e) {}
+      if (!e) return '其他';
+      if (e.isDir) return '文件夹';
+      var m = K && K.META && K.META[e.kind];
+      return (m && m.label) || '其他文件';
+    } catch (err) { return '其他'; }
   }
 
-  async function collect(entry) {
+  async function collect(entry, onProgress) {
     var omni = omniApi();
     var virtual = !!entry._virtual;
     var st = Object.assign({}, entry);
@@ -470,49 +496,51 @@
     var ext = st.ext ? String(st.ext) : '';
     var subtitle = typeLabel + (ext ? ' · ' + ext.toUpperCase() : '') + (virtual ? ' · 压缩包内' : '');
     var grad = isDir ? ['#4f7dff', '#7aa2ff'] : (meta.grad || ['#64748b', '#94a3b8']);
-    var basic = [];
-    pushRow(basic, '名称', st.name || '');
-    var typeText = isDir ? '文件夹' : typeLabel + (st.mime ? ' · ' + st.mime : '');
-    pushRow(basic, '类型', typeText);
-    if (isDir) {
-      pushRow(basic, '大小', '—');
-    } else {
-      if (Number.isFinite(Number(st.size))) pushRow(basic, '大小', fmtSize(st.size) + '（' + Number(st.size).toLocaleString() + ' 字节）');
-      pushRow(basic, '扩展名', ext ? '.' + ext : '无');
+    var basic = basicInfo(st, isDir, virtual);
+
+    var out = {
+      name: st.name || '', path: st.path || '', isDir: isDir, virtual: virtual,
+      kind: st.kind || '', ext: ext, typeLabel: typeLabel, subtitle: subtitle,
+      mark: isDir ? 'folder' : (typeof st.kind === 'string' ? meta.mark : '?'), grad: grad,
+      size: st.size, mime: st.mime || '', sections: [{ id: 'basic', title: '基本信息', icon: isDir ? 'i-folder' : 'i-info', rows: basic }]
+    };
+    function emit() {
+      if (typeof onProgress === 'function') { try { onProgress(out); } catch (e) {} }
     }
-    var location = virtual ? (st._displayPath || st.path || '') : dirOf(st.path || '');
-    if (virtual) pushRow(basic, '位置', location);
-    else if (location) pushRow(basic, '所在文件夹', location);
-    if (Number.isFinite(Number(st.mtimeMs))) pushRow(basic, '修改时间', fmtDateTime(st.mtimeMs));
-    if (!virtual) {
-      if (Number.isFinite(Number(st.birthtimeMs))) pushRow(basic, '创建时间', fmtDateTime(st.birthtimeMs));
-      if (Number.isFinite(Number(st.atimeMs))) pushRow(basic, '访问时间', fmtDateTime(st.atimeMs));
-      if (st.hidden) pushRow(basic, '属性', '隐藏文件');
-    }
-    if (virtual) pushRow(basic, '说明', '压缩包内条目，按只读方式预览');
-    if (st.live) pushRow(basic, '实况照片', (st.live.label || '实况照片') + (st.live.format ? ' · ' + st.live.format : ''));
     if (isDir && !virtual && omni) {
       try {
         var lr = await omni.listDir(st.path);
         var ens = (lr && lr.entries) || [];
-        var dirs = ens.filter(function (x) { return x.isDir; }).length;
-        pushRow(basic, '包含', ens.length.toLocaleString() + ' 项（' + dirs + ' 个文件夹，' + (ens.length - dirs) + ' 个文件）');
+        var dirs = 0, files = 0, totalBytes = 0, kinds = {};
+        ens.forEach(function (x) {
+          if (x && x.isDir) dirs++;
+          else {
+            files++;
+            if (x && Number.isFinite(Number(x.size))) totalBytes += Number(x.size);
+            var lbl = kindLabelOf(x);
+            kinds[lbl] = (kinds[lbl] || 0) + 1;
+          }
+        });
+        pushRow(basic, '包含', ens.length.toLocaleString() + ' 项（' + dirs + ' 个文件夹，' + files + ' 个文件）');
+        if (totalBytes > 0) pushRow(basic, '直接子项大小', fmtSize(totalBytes) + '（' + totalBytes.toLocaleString() + ' 字节）');
+        var topKinds = Object.keys(kinds).sort(function (a, b) { return kinds[b] - kinds[a]; }).slice(0, 5).map(function (k) { return k + ' ' + kinds[k]; });
+        if (topKinds.length) pushRow(basic, '子项类型', topKinds.join(' · '));
       } catch (e) {}
     }
-    var sections = [{ id: 'basic', title: '基本信息', icon: isDir ? 'i-folder' : 'i-info', rows: basic }];
-    if (!isDir) {
-      if (IMAGE_KINDS[st.kind]) { try { await addImageSections(sections, st, virtual); } catch (e) {} }
-      else if (TEXT_KINDS[st.kind]) { try { await addTextSections(sections, st, virtual); } catch (e) {} }
-      else if (st.kind === 'audio' || st.kind === 'video') { try { await addMediaSections(sections, st); } catch (e) {} }
-      else if (st.kind === 'pdf') { try { await addPdfSection(sections, st, virtual); } catch (e) {} }
+    emit();
+
+    var detail = getDetail();
+    if (!isDir && detail && typeof detail.collect === 'function') {
+      try {
+        await detail.collect(out.sections, st, virtual, emit, { basic: basic, out: out });
+      } catch (e) {
+        out.sections.push({ id: 'detail-error', title: '详细信息', icon: 'i-info', rows: [{ label: '提示', value: '部分格式信息读取失败：' + ((e && e.message) || e) }] });
+      }
     }
-    return {
-      name: st.name || '', path: st.path || '', isDir: isDir, virtual: virtual,
-      kind: st.kind || '', ext: ext, typeLabel: typeLabel, subtitle: subtitle,
-      mark: isDir ? 'folder' : (typeof st.kind === 'string' ? meta.mark : '?'), grad: grad,
-      size: st.size, mime: st.mime || '', sections: sections
-    };
+    emit();
+    return out;
   }
+
   function toText(data) {
     if (!data) return '';
     var lines = [];
@@ -535,6 +563,11 @@
     exifRows: exifRows,
     aspectText: aspectText,
     fmtSize: fmtSize,
-    fmtDuration: fmtDuration
+    fmtDateTime: fmtDateTime,
+    fmtDuration: fmtDuration,
+    trimNum: trimNum,
+    pushRow: pushRow,
+    section: section,
+    omniApi: omniApi
   };
 });

@@ -2009,59 +2009,100 @@ html[data-theme="light"] .upd-modal { background: rgba(24, 24, 20, .24); }
 
 /* ============================================================
    文件属性弹窗（所有格式通用）
+   性能约束：不在全屏遮罩上使用 backdrop-filter，不使用半透明面板，
+   避免鼠标移动/滚动时触发整窗模糊重合成导致指针不跟手。
    ============================================================ */
-.props-modal { z-index: 240; }
+.props-modal {
+  z-index: 240;
+  --props-bg: #ffffff;
+  --props-panel: #f6f6f3;
+  --props-panel-h: #eef0f5;
+  --props-head-a: #f4f6fb;
+  --props-line: rgba(24, 24, 20, .09);
+  --props-text: #171715;
+  --props-text2: #54544e;
+  --props-text3: #8e8e85;
+  --props-accent: #2454c7;
+}
+html[data-theme="dark"] .props-modal {
+  --props-bg: #1b1b1f;
+  --props-panel: #232327;
+  --props-panel-h: #2a2a30;
+  --props-head-a: #202127;
+  --props-line: rgba(255, 255, 255, .09);
+  --props-text: #f2f2ee;
+  --props-text2: #a9a9a2;
+  --props-text3: #7d7d77;
+  --props-accent: #93b3ff;
+}
+.props-modal.confirm-modal {
+  background: rgba(8, 10, 16, .58);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.props-open #welcome,
+body.props-open #lightbox {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.props-open .panel *,
+body.props-open #welcome *,
+body.props-open #lightbox * {
+  animation-play-state: paused !important;
+}
 .props-dialog {
-  width: min(620px, 100%); max-height: min(84vh, 780px); display: flex; flex-direction: column;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
-  box-shadow: var(--shadow-pop); overflow: hidden;
-  animation: updIn .16s cubic-bezier(.2, .8, .2, 1) both;
+  width: min(640px, 100%); max-height: min(84vh, 800px); display: flex; flex-direction: column;
+  background: var(--props-bg) !important; border: 1px solid var(--props-line); border-radius: 20px;
+  box-shadow: 0 12px 34px -12px rgba(0, 0, 0, .28), 0 2px 8px rgba(0, 0, 0, .10);
+  overflow: hidden; animation: none; contain: layout style;
 }
 .props-head {
   flex: none; display: flex; align-items: center; gap: 13px; padding: 18px 18px 14px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 8%, var(--surface)) 0%, var(--surface) 64%);
-  border-bottom: 1px solid var(--line);
+  background: linear-gradient(135deg, var(--props-head-a) 0%, var(--props-bg) 64%);
+  border-bottom: 1px solid var(--props-line);
 }
 .props-icon {
   width: 46px; height: 46px; border-radius: 14px; flex: none; overflow: hidden;
   display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .2px;
   background: linear-gradient(140deg, #64748b, #94a3b8);
-  box-shadow: 0 8px 18px -10px rgba(15, 23, 42, .55);
+  box-shadow: 0 4px 10px -6px rgba(15, 23, 42, .35);
 }
 .props-icon .ic { width: 22px; height: 22px; }
 .props-head-text { flex: 1; min-width: 0; }
-.props-eyebrow { font-size: 9.5px; font-weight: 750; letter-spacing: 1.6px; color: var(--accent-text); }
-.props-title { margin: 2px 0 2px; font-size: 16px; font-weight: 760; letter-spacing: -.01em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.props-sub { margin: 0; font-size: 11.5px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.props-eyebrow { font-size: 9.5px; font-weight: 750; letter-spacing: 1.6px; color: var(--props-accent); }
+.props-title { margin: 2px 0 2px; font-size: 16px; font-weight: 760; letter-spacing: -.01em; color: var(--props-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.props-sub { margin: 0; font-size: 11.5px; color: var(--props-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .props-x { flex: none; }
 .props-body {
-  flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 16px;
-  display: flex; flex-direction: column; gap: 10px; background: var(--surface);
+  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 16px 16px;
+  display: flex; flex-direction: column; gap: 10px; background: var(--props-bg) !important;
 }
-.props-sec { flex: none; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-soft); overflow: hidden; }
+.props-sec { flex: none; border: 1px solid var(--props-line); border-radius: 14px; background: var(--props-panel) !important; overflow: hidden; }
 .props-sec-h {
   display: flex; align-items: center; gap: 7px; padding: 9px 12px 8px;
-  font-size: 11.5px; font-weight: 700; color: var(--text2);
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  font-size: 11.5px; font-weight: 700; color: var(--props-text2);
+  border-bottom: 1px solid var(--props-line);
+  background: var(--props-panel-h) !important;
 }
-.props-sec-h .ic { width: 13px; height: 13px; color: var(--accent-text); }
+.props-sec-h .ic { width: 13px; height: 13px; color: var(--props-accent); }
 .props-grid { margin: 0; padding: 4px 12px 6px; }
 .props-row {
-  display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; align-items: start;
-  padding: 6px 0; border-bottom: 1px dashed color-mix(in srgb, var(--line) 76%, transparent);
+  display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; align-items: start;
+  padding: 6px 0; border-bottom: 1px dashed var(--props-line);
 }
 .props-row:last-child { border-bottom: 0; }
-.props-row dt { font-size: 11.5px; color: var(--text3); line-height: 1.55; }
-.props-row dd { margin: 0; font-size: 12px; color: var(--text); line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; user-select: text; }
-.props-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 170px; color: var(--text3); font-size: 12px; }
+.props-row dt { font-size: 11.5px; color: var(--props-text3); line-height: 1.55; }
+.props-row dd { margin: 0; font-size: 12px; color: var(--props-text); line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; user-select: text; }
+.props-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 170px; color: var(--props-text3); font-size: 12px; }
+.props-progress { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 0 2px; color: var(--props-text3); font-size: 11.5px; }
+.props-progress-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--props-accent); opacity: .7; }
 .props-error { padding: 8px 11px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 11.5px; line-height: 1.55; overflow-wrap: anywhere; }
-.props-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 11px 16px 13px; border-top: 1px solid var(--line); background: var(--surface); }
+.props-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 11px 16px 13px; border-top: 1px solid var(--props-line); background: var(--props-bg) !important; }
 .props-foot .strip-spacer { flex: 1; min-width: 6px; }
 .props-foot .btn .ic { width: 13px; height: 13px; margin-right: 4px; }
 @media (max-width: 520px) {
   .props-dialog { max-height: 88vh; }
-  .props-row { grid-template-columns: 76px minmax(0, 1fr); gap: 8px; }
+  .props-row { grid-template-columns: 82px minmax(0, 1fr); gap: 8px; }
 }
 
 /* 阅读模式（退出编辑后的干净纸面） */

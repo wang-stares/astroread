@@ -1370,7 +1370,7 @@
   const FILEOP = { resolver: null };
   const REN = { entry: null, busy: false };
   const FILE_OPS = { open: false };
-  const PROPS = { open: false, entry: null, seq: 0, data: null, loading: false };
+  const PROPS = { open: false, entry: null, seq: 0, data: null, loading: false, partialSig: '' };
   const FOP_BUSY_CODES = { EBUSY: 1, EPERM: 1, EACCES: 1 };
 
   function waitMs(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
@@ -1473,7 +1473,7 @@
       iconEl.innerHTML = isDir ? '<svg class="ic"><use href="#i-folder"/></svg>' : esc(tileMark(entry));
     }
   }
-  function renderPropsData(data) {
+  function renderPropsData(data, partial) {
     const el = $('#propsIcon');
     if (el) {
       const grad = Array.isArray(data.grad) ? data.grad : ['#64748b', '#94a3b8'];
@@ -1483,8 +1483,9 @@
     $('#propsTitle').textContent = data.name || '文件属性';
     $('#propsTitle').title = data.name || '';
     $('#propsSub').textContent = data.subtitle || '';
-    $('#propsBody').innerHTML = (data.sections || []).map(propsSectionHtml).join('');
-    $('#propsCopy').disabled = false;
+    const secs = (data.sections || []).map(propsSectionHtml).join('');
+    $('#propsBody').innerHTML = partial ? (secs + '<div class="props-progress"><span class="props-progress-dot"></span>正在读取更多格式信息…</div>') : secs;
+    $('#propsCopy').disabled = !!partial;
     $('#propsLocate').disabled = !!data.virtual || !data.path;
   }
   function renderPropsFallback(entry, err) {
@@ -1509,12 +1510,13 @@
     if (!entry) return false;
     closeContextMenu(); closeFileOpsMenu(); closeOpenMenu();
     const seq = ++PROPS.seq;
-    PROPS.open = true; PROPS.entry = entry; PROPS.data = null; PROPS.loading = true;
+    PROPS.open = true; PROPS.entry = entry; PROPS.data = null; PROPS.loading = true; PROPS.partialSig = '';
     propsHeader(entry);
     $('#propsBody').innerHTML = '<div class="props-loading"><div class="spinner"></div><span>正在读取属性…</span></div>';
     $('#propsCopy').disabled = true;
     $('#propsLocate').disabled = true;
     $('#propsModal').classList.remove('hidden');
+    document.body.classList.add('props-open');
     setTimeout(function () { try { $('#propsClose').focus({ preventScroll: true }); } catch (e) {} }, 30);
     try {
       if (!window.AstroProps) {
@@ -1523,10 +1525,17 @@
       }
       if (seq !== PROPS.seq || !PROPS.open) return false;
       if (!window.AstroProps) throw new Error('属性组件加载失败');
-      const data = await window.AstroProps.collect(entry);
+      const data = await window.AstroProps.collect(entry, function (part) {
+        if (seq !== PROPS.seq || !PROPS.open || !PROPS.loading || !part) return;
+        const sig = (part.sections || []).map(function (s) { return (s.id || s.title) + ':' + ((s.rows || []).length); }).join('|');
+        if (sig === PROPS.partialSig) return;
+        PROPS.partialSig = sig;
+        PROPS.data = part;
+        renderPropsData(part, true);
+      });
       if (seq !== PROPS.seq || !PROPS.open) return false;
       PROPS.data = data; PROPS.loading = false;
-      renderPropsData(data);
+      renderPropsData(data, false);
       return true;
     } catch (e) {
       if (seq !== PROPS.seq || !PROPS.open) return false;
@@ -1537,8 +1546,9 @@
   }
   function closePropsModal() {
     if (!PROPS.open) return;
-    PROPS.open = false; PROPS.seq++; PROPS.entry = null; PROPS.data = null; PROPS.loading = false;
+    PROPS.open = false; PROPS.seq++; PROPS.entry = null; PROPS.data = null; PROPS.loading = false; PROPS.partialSig = '';
     $('#propsModal').classList.add('hidden');
+    document.body.classList.remove('props-open');
   }
 
   /* 把最近打开记录、文件名与 URL 同步到操作后的新路径；删除时移除对应项 */

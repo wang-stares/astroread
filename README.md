@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.15 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.16 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.15 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.16 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.15) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.16) 下载：
 
-- **`AstroRead-0.10.15-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.15-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.15-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.16-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.16-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.16-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -94,6 +94,16 @@
 | pcap / pcapng 抓包协议分析 | X12 / EDIFACT 商务报文 |
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
+## v0.10.16 新能力截图
+
+文件属性大幅增强——基础信息补充路径、时间、属性、磁盘占用与索引等文件系统字段，各格式按类型解析更深层的结构、编码与元数据；采用先显示基础信息、再渐进补齐详细分区的加载方式，属性弹窗改为纯色面板并移除全屏模糊，滚动与鼠标更跟手：
+
+| 图片详细属性 | 文件夹详细属性 |
+| --- | --- |
+| ![图片详细属性](docs/screenshots/props-detail-image.png) | ![文件夹详细属性](docs/screenshots/props-folder.png) |
+
+![视频详细属性](docs/screenshots/props-detail-video.png)
+
 ## v0.10.15 新能力截图
 
 编辑退出与未保存确认——图片编辑新增「返回预览」按钮与 Esc 退出，修改未保存时统一弹出「保存并继续 / 不保存 / 取消」；PDF 页面整理、源码编辑与 Markdown / RTF / 旧版 Office 也都有明确的退出路径：
@@ -143,6 +153,16 @@ CAD / GIS 等文本型专业格式源码编辑——带行号、保留编码、�
 ![KML 源码编辑](docs/screenshots/source-edit.png)
 
 ## 功能一览
+
+- **文件属性更详细 + 属性页流畅度优化（v0.10.16 增强）**：
+  - **基础信息补全**：除名称、类型与 MIME、大小（可读与精确字节）、扩展名、时间与属性外，新增完整路径、所在文件夹、文件索引号、硬链接数、占用磁盘空间、存储块大小、只读/可读写与 POSIX 权限（非 Windows）；文件夹额外显示项目数、直接子项大小与常见子项类型统计
+  - **图片与设计稿**：解析 JPEG（JFIF DPI、渐进/基线、通道、EXIF/XMP/ICC）、PNG（位深、颜色类型、透明、APNG、文本块）、GIF（帧数、循环、调色板、透明）、WebP（VP8/VP8L/VP8X、动画、Alpha）、BMP、SVG（viewBox、图形/文本/脚本统计）、ICO/CUR、PSD/PSB、TIFF（字节序、页数、压缩、通道、位深、DPI）、HEIF/AVIF（品牌与 `ispe` 尺寸）、QOI、HDR、Netpbm、TGA、ICNS；EXIF 仍完整保留。AI/EPS 显示 PDF 兼容层、PostScript 版本与画板信息，Sketch / FIG / XD 显示容器结构与资源统计
+  - **文本 / 代码 / 结构化数据**：编码、BOM、行数、字符数、汉字数、词数、空行、最长行/平均行、换行符；CSV 显示分隔符、列数、数据行与表头；Markdown 统计各级标题、图片、链接、代码块、表格、列表、引用与阅读时间；代码显示语言、注释与代码行；HTML 统计标题、语言与元素；JSON 校验格式、顶层结构与嵌套深度
+  - **Office / PDF / RTF / EPUB**：DOCX 显示段落、标题、表格、图片、节、超链接、页眉页脚、批注、脚注、修订与 VBA 等结构统计；PPTX 显示幻灯片、备注、媒体、图表、母版版式、形状、表格、隐藏页与尺寸；XLSX 显示工作表名称及隐藏状态、定义名称、计算模式、保护、共享字符串、表格/图表/图片；ODT/ODS/ODP 读取元数据与文档统计；EPUB 显示元数据、spine 与资源；RTF 显示字体表、颜色表、分页、段落、图片与正文字数估算；PDF 显示页数、首页尺寸（pt / mm 与 A4/Letter 判定）、加密提示与 Info 元数据
+  - **音视频**：除时长与画面尺寸外，MP4/MOV 读取 ftyp 品牌并扫描 `mvhd`/`tkhd` 估算时长尺寸与编码；WebM/MKV、AVI、Ogg、MP3（ID3v2 标签 + MPEG 帧头）、WAV、FLAC（STREAMINFO + Vorbis Comment）分别解析容器与编码信息
+  - **压缩包 / 字体 / 3D / 专业格式**：压缩包与 APK 统计条目数、文件/文件夹数、解压后大小、压缩后大小、压缩率、加密条目、最大文件与主要扩展名，APK 另显示 Manifest、dex 与 ABI；字体读取 SFNT/TTC 名称、字形数、字重、厂商与嵌入许可；OBJ/PLY/STL/glTF/GLB/3MF 统计对象、三角面与顶点；DWG/DXF/DWF、SHP/SHX/DBF/PRJ、KML/KMZ、GPX、GeoJSON、GML、LAS/LAZ 与点云文本读取版本、图层、记录数、范围与字段；FITS、NIfTI、DICOM、G-code、STEP/IFC、PDB/MOL/SDF、pcap/pcapng、HL7、金融对账单与 X12/EDIFACT 也显示结构化摘要；未知格式显示文件签名十六进制与 PE/ELF 头信息
+  - **渐进加载与界面流畅度**：打开属性先立即显示基础信息，文件夹统计与深层格式解析在后台补上并原地刷新，不再等待全部读完才弹窗；属性弹窗移除全屏 `backdrop-filter` 模糊与半透明云母叠层，改为纯色面板、独立滚动并暂停底层动画，修复属性页打开时鼠标指针发飘、明显卡顿的问题
+  - **边界**：深层解析均在本机离线完成；Office/ODF/EPUB 容器展开限 150MB 内，PDF 轻量解析限 96MB 内并有 7 秒超时，压缩包目录限前 3000 项与 8 秒超时；HEIC 尺寸优先读取容器 `ispe`、必要时才解码；旧版二进制 Office 仅标注 OLE 复合文档与读取边界；音视频编码标识按文件头扫描，非完整解码
 
 - **编辑模式可退出 + 未保存确认（v0.10.15 修复）**：
   - **图片编辑**：工具条新增「← 返回预览」，按 `Esc` 也能退出；有未保存的旋转 / 翻转 / 滤镜修改时统一弹出「保存并继续 / 不保存 / 取消」，选择保存会写回原文件并刷新预览，选择不保存则保持原文件一字节不变；没有修改时直接返回预览
@@ -368,7 +388,9 @@ src/renderer/index.html 界面骨架 + UMD 库脚本
 src/renderer/styles.css + extra-langs.css  深/浅双主题样式
 src/renderer/material.css  云母材质界面层（半透明面板、磨砂首页与浮层适配，v0.9.1）
 src/renderer/preview.js 各格式渲染器
-src/renderer/props.js  文件属性（基础信息、图片尺寸与 EXIF、文本编码统计、音视频元数据、PDF 版本，按需加载）
+src/renderer/props.js  文件属性入口与基础信息（文件系统字段、文件夹统计、EXIF 兼容，按需加载）
+src/renderer/props-detail.js  文件属性详细解析（图片 / 文本 / Office / PDF / 音视频 / 压缩包 / 字体 / 通用文件头）
+src/renderer/props-extra.js  文件属性扩展解析（3D / CAD / GIS / 点云 / 设计稿 / 行业专业格式）
 src/renderer/editor.js + editor.css  统一编辑工作台（表格 / 文稿 / 演示 / SVG / 图片 / PDF / RTF）
 src/renderer/geo.js    CAD 图纸与地理测绘格式渲染（DWG/DXF、Shapefile/KML/GPX/GeoJSON/GML、LAS/测绘点）
 src/renderer/industry*.js  行业专业格式渲染（金融对账单、HL7/DICOM/NIfTI/FITS、SDF/PDB、G-code、Gerber/Excellon、IFC/STEP、pcap、X12/EDIFACT）
@@ -386,7 +408,7 @@ scripts/pack-installer.js 用 makensis 把绿色版封装为 Setup.exe（需先�
 scripts/make-update-manifest.js 生成更新清单（dist、上级目录与 update/AstroRead-update.json 静态 feed）
 scripts/test-updater.js  本地模拟更新服务器：分块续传、切源、暂停恢复、坏源、校验失败、双网络通道与缓存回退集成测试（19 项）
 scripts/test-fileops.js  文件操作核心单元测试（名称校验、重命名 / 移动冲突、文件夹递归、跨磁盘回退、回收站与永久删除）
-scripts/test-props.js  文件属性解析单元测试（大小端 EXIF、JPEG / PNG EXIF 定位、格式化与导出文本，8 项）
+scripts/test-props.js  文件属性解析单元测试（基础与全格式详细解析器，23 项）
 scripts/make-fileops-fixture.sh  重建 test-files/_fileops 文件操作集成测试夹具
 ```
 
@@ -457,6 +479,7 @@ Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3）�
 - 其他：DMG / VHD 等磁盘映像目前仅展示文件信息卡；iWork 仅文件信息与启发式文字提取。
 - 窗口材质（云母 Mica）：依赖 Windows 11 22H2（build 22621）及以上与系统「透明效果」；Windows 10、旧版 Windows 11 或关闭透明效果时自动保持纯色并在设置页提示，偏好仍会保存，在支持的系统或开启透明效果后生效；非 Windows 系统始终为纯色。
 - 编辑退出与属性（v0.10.15）：图片编辑只提供旋转 / 翻转 / 滤镜并写回原格式；PDF 页面整理不改写正文；旧版二进制 .doc / .ppt / .wps / .dps 编辑的是提取出的文字并另存为现代副本，原文件保持不变；音视频属性依赖系统解码器，无法解码时会明确提示；
+- 详细属性（v0.10.16）：Office / ODF / EPUB 容器展开限 150MB 内，PDF 轻量解析限 96MB 内并带 7 秒超时，压缩包目录限前 3000 项并带 8 秒超时；音视频编码标识按文件头扫描，并非完整解码；旧版二进制 Office 仅标注 OLE 复合文档边界；DWG 等二进制专业格式只读取文件头与版本，不展开完整结构；
 - 文件管理：仅对当前文件夹列表里真实存在的单个文件或文件夹提供重命名 / 移动到 / 删除；压缩包内虚拟条目与多文件列表不提供这些操作。重命名 / 移动到不会覆盖同名项目，也不提供应用内撤销或批量多选；删除默认进系统回收站，回收站不可用时需再次确认才会永久删除。实况照片的配对视频不会随静态图自动改名、移动或删除。
 - 开机自启动：仅 Windows 支持，通过 `app.setLoginItemSettings` 写入当前用户启动项（名称「星阅 AstroRead」）；非 Windows 系统只保存偏好、不写启动项。若在 Windows「任务管理器 → 启动应用」或「设置 → 应用 → 启动」中禁用星阅，启动时不会强行改回，设置页会提示手动重新启用；卸载安装版会清理启动项；绿色版请先关闭开关再删除目录，或手动清理残留启动项。
 - 自动更新（Windows）：v0.9.2 / v0.9.3 内置的仍是旧 PowerShell 助手，需先手动安装一次 v0.9.4 安装程序；v0.9.4 起应用内升级通过 `wscript.exe` + VBScript 助手启动可见的 NSIS 安装向导（不再静默安装），依赖 Windows Script Host 与任务计划程序可用，若 12 秒内未就绪会提示错误并提供「运行安装程序」兜底；自动化验收环境为 Linux，VBS 助手与任务计划实机拉起由用户在本机测试确认。
