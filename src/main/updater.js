@@ -11,30 +11,48 @@ const API_RELEASES = 'https://api.github.com/repos/' + REPO + '/releases?per_pag
 const MANIFEST_URL = 'https://raw.githubusercontent.com/' + REPO + '/main/update/AstroRead-update.json';
 const MANIFEST_GH_URL = 'https://github.com/' + REPO + '/raw/main/update/AstroRead-update.json';
 const MANIFEST_CDNS = [
+  'https://quantil.jsdelivr.net/gh/' + REPO + '@main/update/AstroRead-update.json',
   'https://fastly.jsdelivr.net/gh/' + REPO + '@main/update/AstroRead-update.json',
+  'https://testingcf.jsdelivr.net/gh/' + REPO + '@main/update/AstroRead-update.json',
+  'https://gcore.jsdelivr.net/gh/' + REPO + '@main/update/AstroRead-update.json',
   'https://cdn.jsdelivr.net/gh/' + REPO + '@main/update/AstroRead-update.json'
 ];
 const RELEASES_URL = 'https://github.com/' + REPO + '/releases';
 const ASSET_PREFIX = 'https://github.com/' + REPO + '/releases/download/';
+const DIRECT_ASSET_PREFIXES = ['https://aka.doubaocdn.com/'];
 /*
- * 内置加速线路（2026-12-30 实测筛选）：
- * ghfast.top / ghproxy.cc / github.moeyy.xyz 已失效，不再保留；
- * gh-proxy.org、gh-proxy.com、ghproxy.net 可访问 Release 与静态清单，
- * 其中 gh-proxy.org 在受限网络下更稳定，放在首位，ghproxy.net 仅作为最后的慢速兜底。
+ * 内置加速线路（2027-01-02 在用户 Windows 网络实测筛选）：
+ * - 新增 gh.nxnow.top（安装包实测约 0.84 MB/s，清单约 0.7s）、
+ *   gh.monlor.com（约 0.31 MB/s）、github.ednovas.xyz（约 0.19 MB/s）；
+ * - gh-proxy.com 清单响应最快（约 0.2s），安装包大流量偶发卡顿，保留给检查阶段并作为下载候选；
+ * - gh-proxy.org 仍可用（约 0.19 MB/s）；ghproxy.net 仅作为最后的兜底；
+ * - ghfast.top / ghproxy.cc / github.moeyy.xyz / slink.ltd / gh.h233.eu.org 等已失效或拒绝访问，不再放入。
+ * 清单里的 mirrors 字段会被 v0.9.4 等旧版客户端读取（最多 6 个），所以默认线路控制在 6 个以内。
  */
 const DEFAULT_MIRRORS = [
-  'https://gh-proxy.org/',
+  'https://gh.nxnow.top/',
   'https://gh-proxy.com/',
+  'https://gh.monlor.com/',
+  'https://github.ednovas.xyz/',
+  'https://gh-proxy.org/',
   'https://ghproxy.net/'
 ];
-const API_MIRRORS = ['https://gh-proxy.org/', 'https://gh-proxy.com/'];
+const API_MIRRORS = [
+  'https://gh.nxnow.top/',
+  'https://gh-proxy.com/',
+  'https://gh.monlor.com/',
+  'https://github.ednovas.xyz/',
+  'https://gh-proxy.org/'
+];
 const DEFAULT_SETTINGS = { autoCheck: true, autoDownload: true, autoInstall: true };
 const CONNECT_TIMEOUT_MS = 7000;
 const STALL_TIMEOUT_MS = 9000;
 const PROBE_TIMEOUT_MS = 4500;
-const SLOW_WINDOW_MS = 6000;
-const SLOW_MIN_BYTES = 96 * 1024;
+const SLOW_WINDOW_MS = 5000;
+const SLOW_MIN_BYTES = 64 * 1024;
 const CHUNK_BYTES = 2 * 1024 * 1024;
+const PARALLEL_MIN_BYTES = 8 * 1024 * 1024;
+const PARALLEL_CONCURRENCY = 4;
 const MAX_FAILURES_PER_SOURCE = 2;
 const AUTO_INSTALL_DELAY_MS = 2600;
 const INSTALL_LAUNCH_TIMEOUT_MS = 12000;
@@ -350,6 +368,36 @@ function createUpdater(opts) {
   function updatesDir() { return path.join(app.getPath('userData'), 'updates'); }
   function installerPath(asset) { return path.join(updatesDir(), asset.name); }
   function partPath(asset) { return path.join(updatesDir(), asset.name + '.part'); }
+  function chunkDir(asset) { return path.join(updatesDir(), asset.name + '.chunks'); }
+  function chunkFilePath(asset, index) { return path.join(chunkDir(asset), String(index)); }
+  function chunkCount(asset) { return asset && asset.size ? Math.ceil(asset.size / CHUNK_BYTES) : 0; }
+  function chunkRange(asset, index) {
+    const start = index * CHUNK_BYTES;
+    const end = Math.min(asset.size, start + CHUNK_BYTES) - 1;
+    return { start: start, end: end, length: end - start + 1 };
+  }
+  async function chunkResumeInfo(asset) {
+    const n = chunkCount(asset);
+    const empty = { done: 0, complete: 0, total: n, indexes: [] };
+    if (!asset || !asset.size || !n) return empty;
+    const dir = chunkDir(asset);
+    let names;
+    try { names = await fsp.readdir(dir); } catch (e) { return empty; }
+    const indexes = [];
+    let done = 0;
+    for (const name of names) {
+      if (!/^\d+$/.test(name)) continue;
+      const i = Number(name);
+      if (i < 0 || i >= n) continue;
+      try {
+        const st = await fsp.stat(path.join(dir, name));
+        const len = chunkRange(asset, i).length;
+        if (st.isFile() && st.size === len) { indexes.push(i); done += len; }
+      } catch (e) {}
+    }
+    indexes.sort(function (a, b) { return a - b; });
+    return { done: done, complete: indexes.length, total: n, indexes: indexes };
+  }
 
   function buildState() {
     return {
@@ -448,8 +496,21 @@ function createUpdater(opts) {
   function allowedAssetUrl(u) {
     if (typeof u !== 'string') return false;
     if (u.indexOf(ASSET_PREFIX) === 0) return true;
+    if (DIRECT_ASSET_PREFIXES.some(function (p) { return u.indexOf(p) === 0; })) return true;
     if (/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(u)) return true; // 仅用于本地测试/自建源
     return false;
+  }
+
+  function normalizeAssetUrls(raw, primary) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const item of raw) {
+      const v = String(item || '').trim();
+      if (!v || v === primary || !allowedAssetUrl(v)) continue;
+      if (out.indexOf(v) < 0) out.push(v);
+      if (out.length >= 4) break;
+    }
+    return out;
   }
 
   function normalizeMirrors(raw) {
@@ -495,6 +556,9 @@ function createUpdater(opts) {
     if (!allowedAssetUrl(a.url)) throw new Error('安装包地址不被信任');
     let sha = String(a.sha256 || '').toLowerCase();
     if (!/^[a-f0-9]{64}$/.test(sha)) throw new Error('清单缺少 SHA-256 校验值');
+    const altUrls = normalizeAssetUrls(a.altUrls, a.url);
+    const asset = { name: a.name, url: a.url, size: Number(a.size) || 0, sha256: sha };
+    if (altUrls.length) asset.altUrls = altUrls;
     return {
       version: ver,
       tag: tag,
@@ -502,7 +566,7 @@ function createUpdater(opts) {
       publishedAt: j.publishedAt || null,
       releaseUrl: /^https:\/\/github\.com\/wang-stares\/astroread\//i.test(j.releaseUrl || '') ? j.releaseUrl : (RELEASES_URL + '/tag/' + tag),
       notes: j.notes || '',
-      asset: { name: a.name, url: a.url, size: Number(a.size) || 0, sha256: sha },
+      asset: asset,
       mirrors: normalizeMirrors(j.mirrors)
     };
   }
@@ -534,9 +598,8 @@ function createUpdater(opts) {
       out.push({ url: url, prefix: prefix || null, label: label, fresh: !!fresh });
     }
     for (const p of mirrors()) {
-      // 镜像同时支持 raw.githubusercontent.com 与 github.com/raw 两种原始地址，任一可用即可
+      // 实测 gh-proxy 系列镜像均可直接代理 raw.githubusercontent.com 清单，只发这一种形式，避免一次检查并发过多连接
       add(p + MANIFEST_URL, p, hostOf(p) + ' 清单', true);
-      add(p + MANIFEST_GH_URL, p, hostOf(p) + ' 页面清单', true);
     }
     for (const u of MANIFEST_CDNS) add(u, null, 'jsDelivr 静态清单（可能滞后）', false);
     return out;
@@ -682,27 +745,27 @@ function createUpdater(opts) {
   }
 
   /* ---------------------------- 下载源与探测 ---------------------------- */
-  function candidateSources(assetUrl) {
+  function candidateSources(asset) {
     const list = [];
     const seen = new Set();
-    const u0 = String(assetUrl || '');
-    const mirrorable = u0.indexOf(ASSET_PREFIX) === 0 || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(u0);
-    function add(prefix, mirror) {
-      const url = (prefix || '') + assetUrl;
-      if (seen.has(url)) return;
+    const assetUrl = String((asset && asset.url) || '');
+    const mirrorable = assetUrl.indexOf(ASSET_PREFIX) === 0 || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(assetUrl);
+    function addUrl(url, prefix, mirror, direct, label) {
+      if (!url || seen.has(url)) return;
       seen.add(url);
-      list.push({
-        url: url,
-        prefix: prefix || '',
-        mirror: !!mirror,
-        label: mirror ? ('镜像 · ' + hostOf(prefix)) : '官方源 · github.com'
-      });
+      list.push({ url: url, prefix: prefix || '', mirror: !!mirror, direct: !!direct, label: label });
+    }
+    function add(prefix, mirror) {
+      addUrl((prefix || '') + assetUrl, prefix, mirror, false, mirror ? ('镜像 · ' + hostOf(prefix)) : '官方源 · github.com');
     }
     if (mirrorable) {
       if (preferredPrefix) add(preferredPrefix, true);
       for (const p of mirrors()) add(p, true);
     }
     add('', false);
+    for (const u of ((asset && asset.altUrls) || [])) {
+      addUrl(u, '', false, true, '高速直连 · ' + hostOf(u));
+    }
     return list;
   }
 
@@ -773,7 +836,7 @@ function createUpdater(opts) {
 
   function rankSources(asset) {
     const now = Date.now();
-    const cands = candidateSources(asset.url);
+    const cands = candidateSources(asset);
     return new Promise(function (resolve) {
       const results = cands.map(function (c) {
         const cool = !!(badSources.get(c.prefix) && badSources.get(c.prefix) > now);
@@ -797,7 +860,7 @@ function createUpdater(opts) {
       cands.forEach(function (c, i) {
         probeSource(c, asset).then(function (p) {
           results[i].p = p;
-          if (p && p.ok && !graceTimer && !finished) graceTimer = setTimeout(finish, 900);
+          if (p && p.ok && !graceTimer && !finished) graceTimer = setTimeout(finish, 500);
         }, function (e) {
           results[i].p = { ok: false, error: errText(e) };
         }).then(function () {
@@ -846,27 +909,77 @@ function createUpdater(opts) {
 
   async function getResumeInfo(asset) {
     if (!asset) return null;
+    const total = asset.size || 0;
     try {
       const part = partPath(asset);
       const st = await fsp.stat(part);
-      if (!st.isFile() || st.size <= 0) return null;
-      if (asset.size && st.size > asset.size) { await fsp.rm(part, { force: true }); return null; }
-      const total = asset.size || 0;
-      return { done: st.size, total: total, percent: total ? Math.min(100, st.size / total * 100) : 0 };
-    } catch (e) { return null; }
+      if (st.isFile() && st.size > 0) {
+        if (asset.size && st.size > asset.size) { await fsp.rm(part, { force: true }); return null; }
+        return { done: st.size, total: total, percent: total ? Math.min(100, st.size / total * 100) : 0 };
+      }
+    } catch (e) {}
+    try {
+      const ci = await chunkResumeInfo(asset);
+      if (ci.complete > 0 && ci.done > 0) {
+        return { done: Math.min(total || ci.done, ci.done), total: total, percent: total ? Math.min(100, ci.done / total * 100) : 0, chunks: ci.complete + '/' + ci.total };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function assembleChunks(asset) {
+    if (!asset || !asset.size) return false;
+    const n = chunkCount(asset);
+    const info = await chunkResumeInfo(asset);
+    if (!n || info.complete !== n) return false;
+    const part = partPath(asset);
+    const tmp = part + '.assembling';
+    let wf = null;
+    try {
+      await fsp.mkdir(updatesDir(), { recursive: true });
+      wf = await fsp.open(tmp, 'w');
+      let pos = 0;
+      for (let i = 0; i < n; i++) {
+        const buf = await fsp.readFile(chunkFilePath(asset, i));
+        const len = chunkRange(asset, i).length;
+        if (buf.length !== len) throw new Error('分段文件大小不符');
+        await writeAll(wf, buf, pos);
+        pos += buf.length;
+      }
+      await wf.close(); wf = null;
+      if (pos !== asset.size) throw new Error('分段合并大小不符');
+      await fsp.rm(part, { force: true });
+      await fsp.rename(tmp, part);
+      await fsp.rm(chunkDir(asset), { recursive: true, force: true });
+      return true;
+    } catch (e) {
+      try { if (wf) await wf.close(); } catch (e2) {}
+      try { await fsp.rm(tmp, { force: true }); } catch (e2) {}
+      return false;
+    }
   }
 
   async function promoteCompletePart(asset) {
     if (!asset || !asset.size || !asset.sha256) return null;
     const part = partPath(asset);
     try {
-      const st = await fsp.stat(part);
-      if (!st.isFile() || st.size !== asset.size) return null;
+      let st = await fsp.stat(part).catch(function () { return null; });
+      if (!st || !st.isFile() || st.size !== asset.size) {
+        const assembled = await assembleChunks(asset);
+        if (!assembled) return null;
+        st = await fsp.stat(part);
+        if (!st.isFile() || st.size !== asset.size) return null;
+      }
       const sha = await hashFile(part);
-      if (sha !== asset.sha256) { await fsp.rm(part, { force: true }); return null; }
+      if (sha !== asset.sha256) {
+        await fsp.rm(part, { force: true });
+        await fsp.rm(chunkDir(asset), { recursive: true, force: true });
+        return null;
+      }
       const file = installerPath(asset);
       await fsp.rm(file, { force: true });
       await fsp.rename(part, file);
+      await fsp.rm(chunkDir(asset), { recursive: true, force: true });
       return file;
     } catch (e) { return null; }
   }
@@ -875,11 +988,14 @@ function createUpdater(opts) {
     try {
       const dir = updatesDir();
       const entries = await fsp.readdir(dir, { withFileTypes: true });
-      const keep = new Set([asset.name, asset.name + '.part']);
+      const keep = new Set([asset.name, asset.name + '.part', asset.name + '.chunks']);
       for (const e of entries) {
-        if (!e.isFile() || keep.has(e.name)) continue;
-        if (/^AstroRead-.*-Windows-x64-Setup\.exe(?:\.part)?$/i.test(e.name)) {
-          try { await fsp.rm(path.join(dir, e.name), { force: true }); } catch (e2) {}
+        if (keep.has(e.name)) continue;
+        const p = path.join(dir, e.name);
+        if (e.isFile() && /^AstroRead-.*-Windows-x64-Setup\.exe(?:\.part)?$/i.test(e.name)) {
+          try { await fsp.rm(p, { force: true }); } catch (e2) {}
+        } else if (e.isDirectory() && /^AstroRead-.*-Windows-x64-Setup\.exe\.chunks$/i.test(e.name)) {
+          try { await fsp.rm(p, { recursive: true, force: true }); } catch (e2) {}
         }
       }
     } catch (e) {}
@@ -1105,32 +1221,246 @@ function createUpdater(opts) {
   }
 
   /*
-   * 从单个源按 2 MiB 分块下载到完成；任意分块失败都会保留 .part 并交给上层换源/重试。
-   * 每次请求都会校验 Content-Range 起点与总大小，避免镜像返回错位内容。
+   * 多线程分段下载（最多 4 路并发，每块 2 MiB）：
+   * - 每个分块独立请求并严格校验 Content-Range，先写 .tmp 再改名为已完成分块；
+   * - 暂停、断线、换源后已完成分块保留在 .chunks 目录，下次只补缺失分块；
+   * - 全部完成后合并为 .part，再交由上层做统一的 SHA-256 / PE 校验与转正。
+   */
+  async function downloadParallel(source, asset, onProgress, job) {
+    const total = asset.size;
+    const n = chunkCount(asset);
+    const dir = chunkDir(asset);
+    await fsp.mkdir(dir, { recursive: true });
+    let initialDone = 0;
+    try {
+      const names = await fsp.readdir(dir);
+      for (const name of names) {
+        const full = path.join(dir, name);
+        if (!/^\d+$/.test(name)) {
+          if (/\.tmp$/i.test(name)) { try { await fsp.rm(full, { force: true }); } catch (e) {} }
+          continue;
+        }
+        const idx = Number(name);
+        if (idx < 0 || idx >= n) continue;
+        try {
+          const st = await fsp.stat(full);
+          const len = chunkRange(asset, idx).length;
+          if (st.isFile() && st.size === len) initialDone += len;
+          else await fsp.rm(full, { force: true });
+        } catch (e) {}
+      }
+    } catch (e) {}
+
+    const initial = await chunkResumeInfo(asset);
+    const doneSet = new Set(initial.indexes);
+    const pending = [];
+    for (let i = 0; i < n; i++) if (!doneSet.has(i)) pending.push(i);
+    const workerCount = Math.min(PARALLEL_CONCURRENCY, Math.max(1, pending.length));
+    const sourceLabel = source.label + (workerCount > 1 ? (' · ' + workerCount + ' 线程并发') : '');
+    if (!pending.length) {
+      onProgress({ done: total, total: total, percent: 99.9, speed: 0, source: sourceLabel, resumed: initialDone > 0 });
+      return { done: total, total: total, status: 206 };
+    }
+
+    const controller = new AbortController();
+    if (job) job.abort = controller;
+    let firstError = null;
+    let abortReason = '';
+    let sessionBytes = 0;
+    let lastEmit = 0, lastTick = Date.now(), lastTickBytes = initialDone, speed = 0;
+    let watchdogTimer = null;
+
+    function abortWith(reason) {
+      if (!abortReason) abortReason = reason;
+      try { controller.abort(); } catch (e) {}
+    }
+    function emit(force) {
+      const now = Date.now();
+      if (!force && now - lastEmit < 200) return;
+      const done = Math.min(total, initialDone + sessionBytes);
+      if (now - lastTick >= 200) {
+        const delta = Math.max(0, done - lastTickBytes);
+        speed = delta * 1000 / Math.max(1, now - lastTick);
+        lastTick = now; lastTickBytes = done;
+      }
+      lastEmit = now;
+      onProgress({
+        done: done, total: total, percent: Math.min(99.9, done / total * 100),
+        speed: speed, source: sourceLabel, resumed: initialDone > 0
+      });
+    }
+
+    const tx = source.transport || transports[0];
+    let queuePos = 0;
+
+    async function fetchOne(idx) {
+      let partFh = null, reader = null, stallTimer = null, connectTimer = null;
+      const temp = path.join(dir, String(idx) + '.tmp');
+      const finalPath = path.join(dir, String(idx));
+      const range = chunkRange(asset, idx);
+      let pos = 0;
+      try {
+        connectTimer = setTimeout(function () { abortWith('connect'); }, CONNECT_TIMEOUT_MS);
+        const res = await tx.fn(source.url, {
+          headers: {
+            'User-Agent': 'AstroRead/' + app.getVersion(),
+            'Accept': '*/*',
+            'Cache-Control': 'no-cache',
+            'Range': 'bytes=' + range.start + '-' + range.end
+          },
+          redirect: 'follow', signal: controller.signal
+        });
+        clearTimeout(connectTimer); connectTimer = null;
+        if (res.status !== 206) {
+          try { if (res.body && res.body.cancel) res.body.cancel(); } catch (e) {}
+          if (res.status === 200) { const re = new Error('下载源不支持分段请求'); re.noRange = true; throw re; }
+          if (res.status === 416) throw new Error('下载源不支持当前分段（HTTP 416）');
+          throw new Error('HTTP ' + res.status);
+        }
+        const ct = String(res.headers.get('content-type') || '').toLowerCase();
+        if (ct.indexOf('text/html') >= 0) throw new Error('下载源返回了网页');
+        const cr = String(res.headers.get('content-range') || '');
+        const m = cr.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
+        if (!m) throw new Error('分段响应无效');
+        if (Number(m[1]) !== range.start || Number(m[2]) !== range.end) throw new Error('分段响应范围不匹配');
+        const crTotal = m[3] === '*' ? 0 : Number(m[3]);
+        if (crTotal && crTotal !== total) throw new Error('远端文件大小与清单不一致');
+        if (!res.body || !res.body.getReader) throw new Error('下载源没有返回文件内容');
+        partFh = await fsp.open(temp, 'w');
+        reader = res.body.getReader();
+        const armStall = function () {
+          clearTimeout(stallTimer);
+          stallTimer = setTimeout(function () { abortWith('stall'); }, STALL_TIMEOUT_MS);
+        };
+        armStall();
+        while (true) {
+          if (job && job.cancelRequested) { const ce = new Error('已暂停下载'); ce.cancelled = true; throw ce; }
+          const step = await reader.read();
+          if (step.done) break;
+          armStall();
+          if (!step.value || !step.value.length) continue;
+          const buf = Buffer.from(step.value);
+          if (pos === 0 && range.start === 0 && buf[0] === 0x3c) throw new Error('下载源返回了网页');
+          if (pos + buf.length > range.length) throw new Error('分段内容超出预期大小');
+          await writeAll(partFh, buf, pos);
+          pos += buf.length;
+          sessionBytes += buf.length;
+          emit(false);
+        }
+        clearTimeout(stallTimer); stallTimer = null;
+        await partFh.close(); partFh = null;
+        if (pos !== range.length) throw new Error('分段下载不完整（' + pos + ' / ' + range.length + '）');
+        await fsp.rm(finalPath, { force: true });
+        await fsp.rename(temp, finalPath);
+        emit(false);
+      } catch (e) {
+        if (partFh) { try { await partFh.close(); } catch (e2) {} }
+        try { if (reader) { const q = reader.cancel(); if (q && q.catch) q.catch(function () {}); } } catch (e2) {}
+        try { await fsp.rm(temp, { force: true }); } catch (e2) {}
+        throw e;
+      } finally {
+        clearTimeout(connectTimer); clearTimeout(stallTimer);
+      }
+    }
+
+    async function worker() {
+      while (!firstError && !abortReason) {
+        if (job && job.cancelRequested) { abortWith('cancel'); break; }
+        if (queuePos >= pending.length) break;
+        const idx = pending[queuePos++];
+        try {
+          await fetchOne(idx);
+        } catch (e) {
+          if (!firstError) firstError = e;
+          if (job && job.cancelRequested) abortWith('cancel');
+          else if (e && e.noRange) abortWith('norange');
+          else abortWith('error');
+          break;
+        }
+      }
+    }
+
+    emit(true);
+    const remaining = total - initialDone;
+    const slowThreshold = Math.min(SLOW_MIN_BYTES, Math.max(1, Math.ceil(remaining / 2)));
+    watchdogTimer = setTimeout(function () {
+      if (sessionBytes < slowThreshold) abortWith('slow');
+    }, SLOW_WINDOW_MS);
+
+    const workers = [];
+    for (let i = 0; i < workerCount; i++) workers.push(worker());
+    await Promise.all(workers);
+    clearTimeout(watchdogTimer); watchdogTimer = null;
+    if (job && job.abort === controller) job.abort = null;
+
+    if ((job && job.cancelRequested) || abortReason === 'cancel') {
+      const ce = new Error('已暂停下载'); ce.cancelled = true; throw ce;
+    }
+    if (abortReason === 'slow') {
+      const se = new Error('下载源速度过慢，已切换线路'); se.slow = true; throw se;
+    }
+    if (abortReason === 'connect') throw new Error('连接下载源超时');
+    if (abortReason === 'stall') throw new Error('下载过程中长时间没有数据');
+    if (firstError) {
+      if (firstError.noRange || abortReason === 'norange') { const ne = new Error('下载源不支持分段请求'); ne.noRange = true; throw ne; }
+      throw normDownloadError(firstError, job);
+    }
+    if (abortReason) {
+      const ne = new Error(abortReason === 'error' ? '分段下载中断' : '下载中断');
+      throw normDownloadError(ne, job);
+    }
+    const check = await chunkResumeInfo(asset);
+    if (check.complete !== n) throw new Error('分段下载未完成（' + check.complete + ' / ' + n + '）');
+    onProgress({ done: total, total: total, percent: 99.9, speed: 0, source: sourceLabel });
+    return { done: total, total: total, status: 206 };
+  }
+
+  /*
+   * 从单个源下载到完成：大文件且支持 Range 时走 4 路并发分段下载，其余情况走 2 MiB 顺序断点续传。
+   * 任意分块失败都会保留已完成进度并交给上层换源/重试；每次请求都会校验 Content-Range 起点与总大小。
    */
   async function downloadFrom(source, asset, onProgress, job) {
     const file = installerPath(asset);
     const part = partPath(asset);
     let total = asset.size || 0;
-    let guard = 0;
-    while (true) {
-      if (job && job.cancelRequested) { const ce = new Error('已暂停下载'); ce.cancelled = true; throw ce; }
-      if (++guard > 200) throw new Error('分块下载次数异常');
-      let offset = 0;
+    const partStat = await fsp.stat(part).catch(function () { return null; });
+    const hasPartialPart = !!(partStat && partStat.isFile() && partStat.size > 0 && (!total || partStat.size < total));
+    const useParallel = !!(source.supportsRange && total >= PARALLEL_MIN_BYTES && !hasPartialPart);
+    if (useParallel) {
       try {
-        const st = await fsp.stat(part);
-        if (st.isFile()) offset = st.size;
-      } catch (e) { offset = 0; }
-      if (total && offset > total) {
-        try { await fsp.rm(part, { force: true }); } catch (e) {}
-        offset = 0;
+        await downloadParallel(source, asset, onProgress, job);
+        const assembled = await assembleChunks(asset);
+        if (!assembled) throw new Error('分段合并失败');
+      } catch (e) {
+        if (e && e.noRange) {
+          try { await fsp.rm(chunkDir(asset), { recursive: true, force: true }); } catch (e2) {}
+        } else {
+          throw e;
+        }
       }
-      if (total && offset >= total) break;
-      const step = await requestChunk(source, asset, offset, total, onProgress, job);
-      if (step.total) total = step.total;
-      if (!asset.size && !total && step.status === 200) break;
-      if (step.done <= offset && !(step.status === 200 && offset === 0 && step.done > 0)) {
-        throw new Error('下载没有取得新数据');
+    }
+
+    if (!useParallel || !(await fsp.stat(part).catch(function () { return null; }))) {
+      let guard = 0;
+      while (true) {
+        if (job && job.cancelRequested) { const ce = new Error('已暂停下载'); ce.cancelled = true; throw ce; }
+        if (++guard > 200) throw new Error('分块下载次数异常');
+        let offset = 0;
+        try {
+          const st = await fsp.stat(part);
+          if (st.isFile()) offset = st.size;
+        } catch (e) { offset = 0; }
+        if (total && offset > total) {
+          try { await fsp.rm(part, { force: true }); } catch (e) {}
+          offset = 0;
+        }
+        if (total && offset >= total) break;
+        const step = await requestChunk(source, asset, offset, total, onProgress, job);
+        if (step.total) total = step.total;
+        if (!asset.size && !total && step.status === 200) break;
+        if (step.done <= offset && !(step.status === 200 && offset === 0 && step.done > 0)) {
+          throw new Error('下载没有取得新数据');
+        }
       }
     }
 
@@ -1141,14 +1471,17 @@ function createUpdater(opts) {
     const sha = await hashFile(part);
     if (asset.sha256 && sha !== asset.sha256) {
       try { await fsp.rm(part, { force: true }); } catch (e) {}
+      try { await fsp.rm(chunkDir(asset), { recursive: true, force: true }); } catch (e) {}
       const ce = new Error('SHA-256 校验失败'); ce.corrupt = true; throw ce;
     }
     if (/\.exe$/i.test(asset.name || '') && !(await hasPeMagic(part))) {
       try { await fsp.rm(part, { force: true }); } catch (e) {}
+      try { await fsp.rm(chunkDir(asset), { recursive: true, force: true }); } catch (e) {}
       const ce = new Error('安装包格式校验失败'); ce.corrupt = true; throw ce;
     }
     await fsp.rm(file, { force: true });
     await fsp.rename(part, file);
+    try { await fsp.rm(chunkDir(asset), { recursive: true, force: true }); } catch (e) {}
     onProgress({ done: st.size, total: st.size, percent: 100, speed: 0, source: source.label });
     return { file: file, size: st.size, sha256: sha, source: source };
   }
@@ -1615,6 +1948,7 @@ function createUpdater(opts) {
   function browserDownloadUrl() {
     if (!state.asset || !state.asset.url) return RELEASES_URL;
     const url = state.asset.url;
+    if (state.asset.altUrls && state.asset.altUrls.length) return state.asset.altUrls[0];
     const mirrorable = url.indexOf(ASSET_PREFIX) === 0 || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(url);
     if (!mirrorable) return url;
     const prefix = preferredPrefix || (mirrors()[0] || '');

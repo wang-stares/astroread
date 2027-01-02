@@ -335,12 +335,16 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed');
     assert(done.status === 'downloaded', '自动下载完成状态=' + done.status + ' err=' + done.error);
   });
 
-  await run('12. 下载线路只保留实测可用源，分块大小为 2 MB', async () => {
-    assert(Array.isArray(DEFAULT_MIRRORS) && DEFAULT_MIRRORS.length === 3, '线路数量=' + JSON.stringify(DEFAULT_MIRRORS));
-    assert(DEFAULT_MIRRORS[0] === 'https://gh-proxy.org/', '首选应为 gh-proxy.org');
+  await run('12. 下载线路已扩充为实测可用源，分块大小为 2 MB', async () => {
+    assert(Array.isArray(DEFAULT_MIRRORS) && DEFAULT_MIRRORS.length === 6, '线路数量=' + JSON.stringify(DEFAULT_MIRRORS));
+    assert(DEFAULT_MIRRORS[0] === 'https://gh.nxnow.top/', '首选应为实测最快的 gh.nxnow.top');
+    ['https://gh.nxnow.top/', 'https://gh.monlor.com/', 'https://github.ednovas.xyz/'].forEach(function (u) {
+      assert(DEFAULT_MIRRORS.indexOf(u) >= 0, '应包含新增可用源 ' + u);
+    });
     assert(DEFAULT_MIRRORS.indexOf('https://gh-proxy.com/') > 0, '应保留 gh-proxy.com');
+    assert(DEFAULT_MIRRORS.indexOf('https://gh-proxy.org/') > 0, '应保留 gh-proxy.org');
     assert(DEFAULT_MIRRORS.indexOf('https://ghproxy.net/') > 0, '应保留 ghproxy.net 兜底');
-    const dead = ['ghfast.top', 'github.moeyy.xyz', 'ghproxy.cc', 'ghproxy.cfd'];
+    const dead = ['ghfast.top', 'github.moeyy.xyz', 'ghproxy.cc', 'ghproxy.cfd', 'slink.ltd', 'gh.h233.eu.org'];
     dead.forEach(function (h) { assert(!DEFAULT_MIRRORS.some(function (x) { return x.indexOf(h) >= 0; }), '不应包含失效源 ' + h); });
     assert(CHUNK_BYTES === 2 * 1024 * 1024, 'CHUNK_BYTES=' + CHUNK_BYTES);
   });
@@ -522,6 +526,169 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed');
     assert(h.calls.some(function (c) { return c.cmd === 'schtasks.exe' && c.args[0] === '/Delete'; }), '应删除残留计划任务');
     await wait(450);
     assert(!quitCalled, '助手未就绪时绝对不能退出应用');
+  });
+
+  await run('20. 清单备用直链 altUrls -> 优先高速直连并 4 路并发分段下载', async () => {
+    const bigName = ASSET_NAME;
+    const bigData = Buffer.concat([Buffer.from('MZ'), crypto.randomBytes(9 * 1024 * 1024 - 2)]);
+    const bigSha = crypto.createHash('sha256').update(bigData).digest('hex');
+    const bs = { reqs: [], active: 0, maxActive: 0, slowMs: 0 };
+    const bigServer = http.createServer((req, res) => {
+      const u = req.url.split('?')[0];
+      const port = bigServer.address().port;
+      if (u === '/manifest-big.json') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          version: VERSION, tag: 'v' + VERSION, title: 'big', publishedAt: '2027-01-02T00:00:00Z',
+          releaseUrl: `https://github.com/wang-stares/astroread/releases/tag/v${VERSION}`, notes: 'big',
+          mirrors: [],
+          asset: {
+            name: bigName, url: `http://127.0.0.1:${port}/official/${bigName}`,
+            altUrls: ['https://evil.example.com/Stealer.exe', `http://127.0.0.1:${port}/direct/${bigName}`],
+            size: bigData.length, sha256: bigSha
+          }
+        }));
+        return;
+      }
+      if (u.startsWith('/official/')) { res.writeHead(500); res.end('bad'); return; }
+      if (!u.startsWith('/direct/')) { res.writeHead(404); res.end('nf'); return; }
+      const range = req.headers.range || '';
+      const m = /^bytes=(\d+)-(\d+)$/.exec(range);
+      if (!m) { res.writeHead(400); res.end(); return; }
+      const start = Number(m[1]), end = Math.min(Number(m[2]), bigData.length - 1);
+      const payload = bigData.slice(start, end + 1);
+      res.writeHead(206, {
+        'Content-Type': 'application/octet-stream', 'Content-Length': payload.length,
+        'Content-Range': `bytes ${start}-${end}/${bigData.length}`
+      });
+      if (start === 0 && end === 32767) { res.end(payload); return; }
+      bs.reqs.push({ range, start, end });
+      bs.active++;
+      if (bs.active > bs.maxActive) bs.maxActive = bs.active;
+      let pos = 0;
+      const step = () => {
+        if (res.destroyed) { bs.active--; return; }
+        if (pos >= payload.length) { res.end(); bs.active--; return; }
+        const next = Math.min(pos + 64 * 1024, payload.length);
+        res.write(payload.slice(pos, next));
+        pos = next;
+        if (bs.slowMs > 0) setTimeout(step, bs.slowMs);
+        else setImmediate(step);
+      };
+      step();
+    });
+    await new Promise(resolve => bigServer.listen(0, '127.0.0.1', resolve));
+    const port = bigServer.address().port;
+    const prevManifest = process.env.ASTRO_UPDATE_MANIFEST;
+    process.env.ASTRO_UPDATE_MANIFEST = `http://127.0.0.1:${port}/manifest-big.json`;
+    try {
+      const dir = path.join(tmpRoot, 'case-' + (++caseNo));
+      fs.mkdirSync(dir, { recursive: true });
+      const h = makeHarness(server, dir, mirrors);
+      const st = await h.updater.checkForUpdates(true);
+      assert(st.status === 'available', 'check status=' + st.status + ' err=' + st.error);
+      let opened = null;
+      h.shell.openExternal = async (u) => { opened = u; };
+      await h.handlers['update:openDownload']();
+      assert(opened === `http://127.0.0.1:${port}/direct/${bigName}`, '应过滤非法直链并优先返回合法备用直链，实际=' + opened);
+      const done = await h.updater.download();
+      assert(done.status === 'downloaded', '下载状态=' + done.status + ' err=' + done.error);
+      const file = path.join(dir, 'updates', bigName);
+      assert(fs.existsSync(file) && crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') === bigSha, '合并后的文件内容不符');
+      assert(bs.maxActive >= 2, '应发生多线程并发下载，实际并发=' + bs.maxActive);
+      assert(bs.reqs.length >= 5, '9MB 应拆成 5 个 2MB 分块请求，实际=' + bs.reqs.length);
+      assert(!fs.existsSync(path.join(dir, 'updates', bigName + '.chunks')), '完成后应清理分块目录');
+    } finally {
+      process.env.ASTRO_UPDATE_MANIFEST = prevManifest;
+      await new Promise(resolve => bigServer.close(resolve));
+    }
+  });
+
+  await run('21. 多线程分段下载暂停 -> 已完成分块保留，继续只补缺失分块', async () => {
+    const bigName = ASSET_NAME;
+    const bigData = Buffer.concat([Buffer.from('MZ'), crypto.randomBytes(12 * 1024 * 1024 - 2)]);
+    const bigSha = crypto.createHash('sha256').update(bigData).digest('hex');
+    const bs = { reqs: [], slowMs: 25 };
+    const bigServer = http.createServer((req, res) => {
+      const u = req.url.split('?')[0];
+      const port = bigServer.address().port;
+      if (u === '/manifest-big.json') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          version: VERSION, tag: 'v' + VERSION, title: 'big', publishedAt: '2027-01-02T00:00:00Z',
+          releaseUrl: `https://github.com/wang-stares/astroread/releases/tag/v${VERSION}`, notes: 'big', mirrors: [],
+          asset: { name: bigName, url: `http://127.0.0.1:${port}/official/${bigName}`, altUrls: [`http://127.0.0.1:${port}/direct/${bigName}`], size: bigData.length, sha256: bigSha }
+        }));
+        return;
+      }
+      if (u.startsWith('/official/')) { res.writeHead(500); res.end('bad'); return; }
+      if (!u.startsWith('/direct/')) { res.writeHead(404); res.end('nf'); return; }
+      const range = req.headers.range || '';
+      const m = /^bytes=(\d+)-(\d+)$/.exec(range);
+      if (!m) { res.writeHead(400); res.end(); return; }
+      const start = Number(m[1]), end = Math.min(Number(m[2]), bigData.length - 1);
+      const payload = bigData.slice(start, end + 1);
+      res.writeHead(206, {
+        'Content-Type': 'application/octet-stream', 'Content-Length': payload.length,
+        'Content-Range': `bytes ${start}-${end}/${bigData.length}`
+      });
+      if (start === 0 && end === 32767) { res.end(payload); return; }
+      bs.reqs.push({ range, start, end });
+      let pos = 0;
+      const step = () => {
+        if (res.destroyed) return;
+        if (pos >= payload.length) { res.end(); return; }
+        const next = Math.min(pos + 64 * 1024, payload.length);
+        res.write(payload.slice(pos, next));
+        pos = next;
+        if (bs.slowMs > 0) setTimeout(step, bs.slowMs); else setImmediate(step);
+      };
+      step();
+    });
+    await new Promise(resolve => bigServer.listen(0, '127.0.0.1', resolve));
+    const port = bigServer.address().port;
+    const prevManifest = process.env.ASTRO_UPDATE_MANIFEST;
+    process.env.ASTRO_UPDATE_MANIFEST = `http://127.0.0.1:${port}/manifest-big.json`;
+    try {
+      const dir = path.join(tmpRoot, 'case-' + (++caseNo));
+      fs.mkdirSync(dir, { recursive: true });
+      const h = makeHarness(server, dir, mirrors);
+      await h.updater.checkForUpdates(true);
+      const chunksDir = path.join(dir, 'updates', bigName + '.chunks');
+      const dp = h.updater.download();
+      const endWait = Date.now() + 12000;
+      let completeCount = 0;
+      while (Date.now() < endWait) {
+        try {
+          completeCount = fs.readdirSync(chunksDir).filter(n => /^\d+$/.test(n)).length;
+        } catch (e) { completeCount = 0; }
+        if (completeCount >= 1 && completeCount < 6) break;
+        await wait(25);
+      }
+      assert(completeCount >= 1 && completeCount < 6, '应在部分分块完成时暂停，complete=' + completeCount);
+      h.updater.cancel();
+      await dp;
+      const paused = h.updater.getState();
+      assert(paused.status === 'paused', '暂停状态=' + paused.status + ' err=' + paused.error);
+      assert(paused.resume && paused.resume.done >= completeCount * CHUNK_BYTES, '暂停进度应包含已完成分块: ' + JSON.stringify(paused.resume));
+      const doneChunks = fs.readdirSync(chunksDir).filter(n => /^\d+$/.test(n)).map(Number);
+      const doneRanges = doneChunks.map(i => [i * CHUNK_BYTES, Math.min(bigData.length, (i + 1) * CHUNK_BYTES) - 1]);
+      const before = bs.reqs.length;
+      bs.slowMs = 0;
+      const ok = await h.updater.download();
+      assert(ok.status === 'downloaded', '继续下载状态=' + ok.status + ' err=' + ok.error);
+      const afterReqs = bs.reqs.slice(before);
+      afterReqs.forEach(function (r) {
+        doneRanges.forEach(function (dr) {
+          assert(r.end < dr[0] || r.start > dr[1], '不应重复请求已完成分块 ' + JSON.stringify(dr) + '，实际请求=' + r.range);
+        });
+      });
+      const file = path.join(dir, 'updates', bigName);
+      assert(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') === bigSha, '续传合并后的文件内容不符');
+    } finally {
+      process.env.ASTRO_UPDATE_MANIFEST = prevManifest;
+      await new Promise(resolve => bigServer.close(resolve));
+    }
   });
 
   await server.close();

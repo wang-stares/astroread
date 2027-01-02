@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.2 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.3 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.2 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.3 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.2) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.3) 下载：
 
-- **`AstroRead-0.10.2-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.2-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.2-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.3-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.3-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.3-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -95,6 +95,15 @@
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
 ## 功能一览
+
+- **更新更稳更快：镜像扩充 + 自建 CDN 直链 + 多线程下载（v0.10.3 新增）**：
+  - **内置镜像源从 3 个扩充到 6 个（按 2027-01-02 用户 Windows 网络实测排序）**：首选 `gh.nxnow.top`（清单约 0.7 秒、安装包分块实测约 0.84 MB/s），新增 `gh.monlor.com`、`github.ednovas.xyz`，保留 `gh-proxy.com`、`gh-proxy.org` 与 `ghproxy.net` 兜底；移除了已失效或拒绝访问的线路
+  - **清单 CDN 与 API 镜像同步扩充**：jsDelivr 静态清单从 2 个节点增至 5 个（quantil / fastly / testingcf / gcore / cdn），GitHub API 镜像增至 5 个，并行请求取版本号最高且信息完整的结果，旧缓存不会遮蔽新版本
+  - **发布清单新增高速直连备用地址 `asset.altUrls`**：优先使用上传到自有 CDN（`aka.doubaocdn.com`）的安装包直链，在用户网络实测单线程约 2.66 MB/s、4 路并发约 6.2 MB/s；仅信任 GitHub Release 地址、自有 CDN 域名与本地测试地址，仍统一校验文件大小、PE 文件头与 SHA-256
+  - **4 路并发分段下载**：8 MB 以上的安装包且线路支持 Range 时，按 2 MB 分块并发下载；暂停、断线或换源时已完成分块保存在 `.chunks` 目录，继续下载只补缺失分块；小文件仍走原有 2 MB 顺序断点续传
+  - **探测与换源更快**：源探测提前收尾时间从 900ms 缩短到 500ms，线路过慢判定从 6 秒 / 96KB 调整为 5 秒 / 64KB，卡住不动的线路更早被跳过
+  - **兼容旧版客户端**：更新清单的 `mirrors` 字段保持最多 6 个且 `asset.url` 仍为 GitHub Release 地址，v0.9.4–v0.10.2 可以直接读取新增的可用镜像完成升级；安装 v0.10.3 后，后续更新才会启用 CDN 直链与 4 线程并发
+  - **实测（用户 Windows 网络 curl，2MB Range）**：`gh.nxnow.top` 2.50s / 0.84 MB/s、`gh.monlor.com` 6.80s / 0.31 MB/s、`github.ednovas.xyz` 11.02s / 0.19 MB/s、`gh-proxy.org` 11.16s / 0.19 MB/s、`gh-proxy.com` 清单 0.20s 但安装包 2MB 15s 无数据（保留为检查与候选源）；自有 CDN 2MB 0.79s / 2.66 MB/s，4×4MB 并发 2.71s / 约 6.2 MB/s
 
 - **进一步启动提速与首开修复（v0.10.2 新增）**：
   - **业务模块也按需加载**：编辑工作台（表格 / 文稿 / 演示 / PDF 整理 / 图片编辑）、设计稿与漫画解析、CAD 与地理测绘、金融 / 医疗 / 科研 / 制造 / 电子 / 网络 / 供应链等行业模块，全部改为打开对应文件时才加载；首屏外部脚本进一步从 19 个 / 约 1.0MB 降到 9 个 / 约 0.47MB（较 v0.10.0 的 50 个 / 6.4MB 缩小约 13 倍）
@@ -286,11 +295,13 @@ npm run pack:all
 # 更新器集成测试（本地模拟断线、镜像切换、暂停续传、校验失败等）
 node scripts/test-updater.js
 
-# 生成应用内更新清单（参数为发布公告 Markdown 文件）
+# 生成应用内更新清单（参数为发布公告 Markdown 文件、发布时间、可选 CDN 备用直链）
 npm run pack:manifest -- /path/to/release-notes.md
+# 或带 CDN 直链（也可用环境变量 ASTRO_CDN_ASSET_URLS，多个用英文逗号分隔）
+node scripts/make-update-manifest.js /path/to/release-notes.md 2027-01-02T00:00:00Z https://aka.doubaocdn.com/s/xxxx
 ```
 
-发布时把 `update/AstroRead-update.json` 提交并推送到 main，再把 `dist/AstroRead-update.json` 作为附件一并上传到 Release。应用并行查询 `https://raw.githubusercontent.com/wang-stares/astroread/main/update/AstroRead-update.json`、jsDelivr CDN、国内镜像与 GitHub API 列表（全部为 Pre-release 时也可用），取版本号最新的成功结果。
+发布时把 `update/AstroRead-update.json` 提交并推送到 main，再把 `dist/AstroRead-update.json` 作为附件一并上传到 Release。应用并行查询 `https://raw.githubusercontent.com/wang-stares/astroread/main/update/AstroRead-update.json`、多个 jsDelivr CDN 节点、6 个国内镜像与 GitHub API 列表（全部为 Pre-release 时也可用），取版本号最新的成功结果；清单里的 `asset.altUrls` 可附带自有 CDN 直链，新版客户端会优先用它做 4 线程并发下载。
 
 Linux / macOS 下运行 `pack:installer` 需要可用的 `makensis`（NSIS 3），若工具链放在自定义目录，可设置 `NSISDIR` 指向包含 `Stubs` 与 `Include` 的目录。生成的 `AstroRead-<版本>-Windows-x64-Setup.exe` 会同时复制到项目上级目录。
 
