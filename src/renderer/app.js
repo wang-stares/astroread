@@ -48,7 +48,7 @@
     railCollapseAt: 64, railMax: 208, railWide: 136, railDefault: 68,
     browserCollapseAt: 200, browserDefault: 412,
     previewCollapseAt: 240,
-    stripW: 34, gap: 10, splitterW: 12
+    stripW: 34, gap: 10, collapsedGap: 4, pad: 14, collapsedPad: 8, splitterW: 12
   };
   A.layout = { version: LAYOUT.version, railW: LAYOUT.railDefault, browserW: LAYOUT.browserDefault, railCollapsed: false, browserCollapsed: false, previewCollapsed: false };
   let layoutSyncRaf = 0;
@@ -73,24 +73,26 @@
     };
     if (A.layout.browserCollapsed && A.layout.previewCollapsed) A.layout.browserCollapsed = false;
   }
+  function shellTight() { const l = A.layout; return !!(l.railCollapsed || l.browserCollapsed || l.previewCollapsed); }
+  function shellPad() { return shellTight() ? LAYOUT.collapsedPad : LAYOUT.pad; }
+  function shellGap() { return shellTight() ? LAYOUT.collapsedGap : LAYOUT.gap; }
   function shellInnerWidth() {
     const shell = $('#shell'); if (!shell) return 0;
-    const cs = getComputedStyle(shell);
-    return Math.max(0, shell.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0));
+    return Math.max(0, shell.clientWidth - shellPad() * 2);
   }
   function railSlotWidth() { return A.layout.railCollapsed ? LAYOUT.stripW : A.layout.railW; }
-  function splitAvailWidth() { return Math.max(0, shellInnerWidth() - railSlotWidth() - 2 * LAYOUT.gap); }
+  function splitAvailWidth() { return Math.max(0, shellInnerWidth() - railSlotWidth() - 2 * shellGap()); }
   function maxBrowserWidth() {
     const avail = splitAvailWidth();
     return Math.max(LAYOUT.browserCollapseAt + 1, Math.floor(avail - (LAYOUT.previewCollapseAt + 1)));
   }
   function maxRailWidth() {
-    const l = A.layout;
+    const l = A.layout, gap = shellGap();
     let requiredAfter;
-    if (l.previewCollapsed) requiredAfter = (LAYOUT.browserCollapseAt + 1) + LAYOUT.gap + LAYOUT.stripW;
-    else if (l.browserCollapsed) requiredAfter = LAYOUT.stripW + LAYOUT.gap + (LAYOUT.previewCollapseAt + 1);
-    else requiredAfter = l.browserW + LAYOUT.gap + (LAYOUT.previewCollapseAt + 1);
-    const avail = shellInnerWidth() - requiredAfter - LAYOUT.gap;
+    if (l.previewCollapsed) requiredAfter = (LAYOUT.browserCollapseAt + 1) + gap + LAYOUT.stripW;
+    else if (l.browserCollapsed) requiredAfter = LAYOUT.stripW + gap + (LAYOUT.previewCollapseAt + 1);
+    else requiredAfter = l.browserW + gap + (LAYOUT.previewCollapseAt + 1);
+    const avail = shellInnerWidth() - requiredAfter - gap;
     return Math.max(LAYOUT.railCollapseAt + 1, Math.min(LAYOUT.railMax, Math.floor(avail)));
   }
   function syncSplitters() {
@@ -99,7 +101,7 @@
     const place = function (el, prev) {
       if (!el || !prev || el.classList.contains('hidden') || prev.classList.contains('hidden')) return;
       const r = prev.getBoundingClientRect();
-      el.style.left = Math.round(r.right - sr.left + LAYOUT.gap / 2 - LAYOUT.splitterW / 2) + 'px';
+      el.style.left = Math.round(r.right - sr.left + shellGap() / 2 - LAYOUT.splitterW / 2) + 'px';
     };
     place($('#splitRail'), A.layout.railCollapsed ? $('#railReopen') : $('#sidebar'));
     place($('#splitBrowser'), A.layout.browserCollapsed ? $('#browserReopen') : $('#browser'));
@@ -325,11 +327,11 @@
       if (A.layout.previewCollapsed) A.layout.previewCollapsed = false;
       A.layout.browserW = clamp(LAYOUT.stripW + progress, LAYOUT.browserCollapseAt + 1, maxBrowserWidth());
     } else {
+      A.layout.previewCollapsed = false;
+      if (A.layout.browserCollapsed) A.layout.browserCollapsed = false;
       const avail = splitAvailWidth();
       const maxPw = Math.max(LAYOUT.previewCollapseAt + 1, avail - (LAYOUT.browserCollapseAt + 1));
       const pw = clamp(LAYOUT.stripW + progress, LAYOUT.previewCollapseAt + 1, maxPw);
-      A.layout.previewCollapsed = false;
-      if (A.layout.browserCollapsed) A.layout.browserCollapsed = false;
       A.layout.browserW = Math.max(LAYOUT.browserCollapseAt + 1, avail - pw);
     }
     applyLayout({ dragging: true });

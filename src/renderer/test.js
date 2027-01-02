@@ -1852,7 +1852,7 @@
       await shot('l07-external-open-focused');
       check('external-open-file-ok', extOpened === true && document.querySelector('#pvName').textContent === '说明.md' && !!document.querySelector('#pvBody').children.length);
       check('external-open-left-collapsed', extMetric.layout.railCollapsed === true && extMetric.layout.browserCollapsed === true && extMetric.layout.previewCollapsed === false && extMetric.rail.vis === false && extMetric.browser.vis === false && extMetric.railStrip.vis && extMetric.browserStrip.vis);
-      check('external-open-preview-fills', extMetric.preview.vis && extMetric.preview.w === extMetric.shellW - 28 - 34 - 34 - 20 && extMetric.preview.w > 1300);
+      check('external-open-preview-fills', extMetric.preview.vis && extMetric.preview.w === extMetric.shellW - 16 - 34 - 34 - 8 && extMetric.preview.w > 1300);
       check('external-open-not-persisted', !!(storeBeforeExt && storeAfterExt) && JSON.stringify(storeBeforeExt.layout) === JSON.stringify(storeAfterExt.layout));
       document.querySelector('#railReopen').click(); await wait(260);
       check('external-open-rail-can-reopen', OmniUI.getLayout().railCollapsed === false && OmniUI.getLayout().browserCollapsed === true && metric().rail.vis && metric().preview.w > 900);

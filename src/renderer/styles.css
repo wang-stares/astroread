@@ -227,6 +227,10 @@ input, select { font-family: inherit; }
   position: relative;
   z-index: 2;
 }
+/* 有面板折叠时收紧折叠条之间与两侧的空隙，减少空白占用 */
+#shell.rail-collapsed, #shell.browser-collapsed, #shell.preview-collapsed {
+  gap: 4px; padding-left: 8px; padding-right: 8px;
+}
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
