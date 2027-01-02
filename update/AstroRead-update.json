@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "version": "0.10.11",
-  "tag": "v0.10.11",
-  "title": "星阅 AstroRead v0.10.11（预览版）",
-  "publishedAt": "2027-01-02T10:17:23Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.11",
-  "notes": "星阅 AstroRead v0.10.11 预览版 — 预览引擎按需加载与首屏再提速：启动少解析约 287KB 脚本，初始化更轻、大目录更流畅。\n\n## 改了什么\n- **预览引擎与基础库按需加载**：`preview.js`（约 158KB）、JSZip（约 98KB）、Turndown + GFM（约 31KB）不再随首屏同步加载，启动只同步加载 `marked`、`DOMPurify`、`libs.js`、`kinds.js`、`app.js` 等界面必需脚本；打开文件、压缩包内条目或外部带文件启动时自动按需加载预览组件，加载期间显示「正在加载预览组件…」，并用序号防止连点串台。\n- **空闲预取**：上次文件夹与首屏绘制完成后，利用 `requestIdleCallback`（不支持时 300ms 延迟）在后台预取 `preview.js`、JSZip 与 Markdown 转换库，首次打开 Office/ZIP 文件或保存 Markdown 不用现等脚本加载；自动化测试模式不触发预取。\n- **按需依赖顺序修正**：docx-preview / pptx-preview 在脚本执行时就会读取全局 JSZip，懒加载后改为先加载 JSZip 再注入预览库，避免首次打开 `.docx` / `.pptx` 回退成纯文本提取。\n- **启动初始化精简**：启动快照里的常用位置齐全时，后台路径回来只补画磁盘列表与选中态，不再重建整个侧栏；命中上次文件夹缓存时不再重复绘制欢迎页/最近文件/面包屑；后台刷新的目录列表与缓存完全一致时不再重写整目录 localStorage 快照；「渲染进程就绪」IPC 不再挡住上次文件夹刷新（带文件参数启动仍等主进程交接完再打开文件）。\n- **大目录渲染与扫描优化**：文件网格卡片与列表行增加 `content-visibility: auto` 与固有尺寸占位，离屏条目跳过布局与绘制；主进程 `listDir` 批处理从 96 提到 512，仅对 `.ts / .mts / .cts` 做内容探测，减少逐项微任务与读文件开销。\n- **启动探针细粒度标记**：`OMNI_STARTUP_PROBE=1` 下补充 store、侧栏、路径、设置、目录扫描等阶段标记，便于后续继续定位启动耗时（默认关闭，不影响正常使用）。\n\n## 兼容性\n- 只调整预加载/启动/目录渲染链路，不改存档字段、布局版本、设置项、文件格式支持与更新协议；旧版存档与安装可直接升级。\n- 预览组件首次打开时多一次异步脚本加载，首屏后会空闲预取抵消；预览、编辑保存、行业格式、超窄文件栏、云母材质、开机自启动与更新器逻辑保持不变。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb，重建 `_edit` 13 个编辑样本后）：全部通过，`EDIT_FAILED []`、`LAYOUT_FAILED []`、`FAILED_LIST []`、`INDUSTRY_FAILS []`、`EXIT=0`（含 100+ 格式样本、行业格式、编辑保存、超窄布局、下拉菜单、外部打开等检查）。\n- 更新器测试：`node scripts/test-updater.js` 通过 21/21。\n- 生产模式启动探针（Linux xvfb 本机，`OMNI_STARTUP_PROBE=1`）：首屏同步脚本减少 4 个大脚本（约 287KB）；`init` 从开始到完成由上一版探针约 0.19–0.22s 降到约 0.11–0.16s，缓存文件列表在 `init` 开始后约 30–70ms 画出，全程无 `Uncaught` / 初始化报错（绝对时间随机器负载波动）。\n- 懒加载链路实测：DOCX / PPTX / EPUB / ZIP / APK / ODT / ODP / OFD / Markdown 编辑保存等格式在测试中均正常加载并渲染，无回退或空白。\n\n## 下载与校验\n- `AstroRead-0.10.11-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111377601 字节，106.2 MB）\n  SHA-256：`0050d590fee4fd6dcdf71f8ad6197b9a370be4c917ba12731cb35695ba8fe4ac`\n- `AstroRead-0.10.11-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159511081 字节，152.1 MB）\n  SHA-256：`ea31d8daa3bab476f30c861c93e4b20106416716644e04a7e2876b2f7ce3b99b`\n- `AstroRead-0.10.11-User-Guide.txt`：格式支持、快捷键与已知边界说明。（31393 字节）\n  SHA-256：`884885a3d25204ae803e9b751ccf47f760ecbf885787975d000f922f026a844c`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/I19d34iE9n`）。\n\n## 升级提示\n- 已安装 v0.10.10 及更早版本可直接在应用内检查更新升级；绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
+  "version": "0.10.12",
+  "tag": "v0.10.12",
+  "title": "星阅 AstroRead v0.10.12（预览版）",
+  "publishedAt": "2027-01-02T12:14:10Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.12",
+  "notes": "星阅 AstroRead v0.10.12 预览版 — HTML 元素检查上线，Office / WPS 与 CAD、测绘等行业文本格式都能在应用里直接改。\n\n## 改了什么\n- **HTML 元素检查**：HTML 预览工具栏改为「互动预览 / 元素检查 / 源码 / 刷新预览」。切到「元素检查」后，鼠标悬停页面元素会即时高亮并显示标签；点击元素即可在右侧面板查看标签名、id / class、可点击的 DOM 路径面包屑、盒模型（margin / border / padding / content）、HTML 属性、40+ 项计算样式（含 `::before` / `::after` 内容）、文本内容、HTML 片段与布局滚动信息。支持「复制选择器」「复制全部信息」，也可直接点「编辑源码」修改页面并保存；左右分栏在窄窗口自动改为上下布局。\n- **WPS / Office 直接编辑增强**：`.wps / .dps / .et` 改为读取文件内容自动识别现代 OOXML 与旧版二进制，不再只看扩展名；现代 `.wps / .dps / .et` 可直接编辑并原地写回，`.xls / .et` 表格按文件头判断并保留原格式保存。DOCX / PPTX / WPS 演示支持双击预览中的文字直接跳到对应编辑框；保存后预览同步刷新。\n- **旧版二进制 Office 可编辑提取**：旧版 `.doc / .wps / .ppt / .dps` 打开后进入可编辑纸张 / 大纲，修改后可一键「另存为 .docx / .pptx」，在所在文件夹生成不冲突的「(编辑版)」副本，原文件保持不变。旧版 `.ppt / .dps` 提取文字时过滤二进制误读（避免把乱码当正文），按每页 1 个标题 + 最多 6 行正文重排为简洁副本。\n- **CAD / 测绘 / 行业文本格式源码编辑**：KML / GPX / GeoJSON / GML / WKT / PRJ / CPG / DXF / SFZ 等测绘与 GIS，PTS / XYZ 点云，PDB / ENT / MOL / SDF 分子结构，OFX / QFX / QIF / MT940 / MT942 金融，HL7 医疗，G-code、Gerber / Excellon PCB、IFC / STEP / STP、OBJ / glTF / STL / PLY、EPS / AI、FB2、EDI / X12 / EDIFACT 等文本型专业格式，预览顶部新增「编辑源码」入口：带行号、行数 / 字符统计、编码保留、未保存标记，保存后自动刷新预览；读取前会做文件头与 NUL / 控制字符嗅探，二进制内容会被拒绝进入源码编辑，避免误保存损坏文件。\n- **TXT 与常见文本默认直接编辑**：TXT、Markdown、代码 / 配置（JSON、YAML、XML、INI 等）、字幕（SRT、VTT、ASS）、日志、EML 等保持打开即可编辑保存；CSV / TSV / XLSX / XLS / ODS、DOCX / WPS 文字（.wps）/ ODT / RTF、PPTX / ODP / DPS、SVG、图片（旋转 / 翻转 / 滤镜）、PDF（页面整理另存）沿用原有编辑工作台。\n- **边界说明**：旧版二进制 Office 不能原地改写，只另存新副本；DWG、SHP、LAS / LAZ、EPUB / MOBI、压缩包、音视频等二进制格式保持只读预览，不做表面支持的“直接编辑”。\n\n## 兼容性\n- 不改存档字段、布局、设置项与更新协议；v0.10.11 及更早版本可直接在应用内升级。\n- 新源码编辑器只针对 UTF-8 / UTF-16 等文本内容生效，遇到二进制、PDF 文件头或超 16MB 的文本会给出提示并留在预览模式；原有预览、编辑保存、行业格式、窄栏布局、云母材质、开机自启动与更新器逻辑保持通过回归。\n- `.wps / .dps / .et` 现代格式写回时保留原 ZIP 结构与格式；旧版二进制只读提取，不覆盖原文件。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb，重建 `_edit` 21 个编辑样本）：全部通过，`EDIT_FAILED []`、`LAYOUT_FAILED []`、`FAILED_LIST []`、`INDUSTRY_FAILS []`、`EXIT=0`；22 项编辑保存检查全部通过，其中包括新增的 `html-inspector`、`kml-source-edit`、`wps-docx-direct-edit`、`wps-dps-direct-edit`、`wps-et-xlsx-edit`、`legacy-xls-edit`、`wps-et-legacy-edit`、`legacy-doc-save-copy`、`legacy-ppt-save-copy`。\n- 旧版 `.ppt` 提取去噪抽样验证：样本输出干净的中文标题 / 正文大纲，不再夹杂二进制误读乱码；另存的 `.pptx` 可被解析为 1 页并包含编辑后的文字。\n- 更新器测试：`node scripts/test-updater.js` 通过 21/21。\n\n## 下载与校验\n- `AstroRead-0.10.12-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111379786 字节，106.2 MB）\n  SHA-256：`5a3266dbeba85efa401e623b7371de2cf22d5023c43d601e9bb98ed41cf8a62a`\n- `AstroRead-0.10.12-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159536817 字节，152.1 MB）\n  SHA-256：`4cf5c34520c730c12377ea1645a8dad8cb68ba54458b27e3c8851602f526e37b`\n- `AstroRead-0.10.12-User-Guide.txt`：格式支持、快捷键与已知边界说明。（33171 字节）\n  SHA-256：`d3fcfbc2eba5079635cac4fdd148473126881d70d026d5b4463117bba438fa95`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/O0nVwWcEUG`）。\n\n## 升级提示\n- 已安装 v0.10.11 及更早版本可直接在应用内检查更新升级；绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
   "mirrors": [
     "https://gh.nxnow.top/",
     "https://gh-proxy.com/",
@@ -15,12 +15,12 @@
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.10.11-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.11/AstroRead-0.10.11-Windows-x64-Setup.exe",
-    "size": 111377601,
-    "sha256": "0050d590fee4fd6dcdf71f8ad6197b9a370be4c917ba12731cb35695ba8fe4ac",
+    "name": "AstroRead-0.10.12-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.12/AstroRead-0.10.12-Windows-x64-Setup.exe",
+    "size": 111379786,
+    "sha256": "5a3266dbeba85efa401e623b7371de2cf22d5023c43d601e9bb98ed41cf8a62a",
     "altUrls": [
-      "https://aka.doubaocdn.com/s/I19d34iE9n"
+      "https://aka.doubaocdn.com/s/O0nVwWcEUG"
     ]
   }
 }
