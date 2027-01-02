@@ -115,11 +115,19 @@
         add('docx');
         add('jszip');
         break;
+      case 'doc':
+        add('docx');
+        add('jszip');
+        break;
       case 'odt':
       case 'odp':
         add('jszip');
         break;
       case 'pptx':
+        add('pptx');
+        add('jszip');
+        break;
+      case 'ppt':
         add('pptx');
         add('jszip');
         break;
@@ -172,8 +180,8 @@
     if (e === 'kmz') add('jszip');
     /* 应用业务模块：打开对应类型时才加载，减少启动解析量 */
     switch (kind) {
-      case 'docx': case 'rtf': case 'odt': case 'odp':
-      case 'xlsx': case 'xls': case 'ods': case 'csv':
+      case 'docx': case 'doc': case 'rtf': case 'odt': case 'odp':
+      case 'ppt': case 'xlsx': case 'xls': case 'ods': case 'csv':
       case 'pdf': case 'image':
         add('editor');
         break;

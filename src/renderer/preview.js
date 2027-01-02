@@ -129,7 +129,16 @@
           if (window.AstroEdit && window.AstroEdit.renderDocx) await window.AstroEdit.renderDocx(entry, body, token, opts, editApi);
           else await renderDocx(entry, body, token, opts);
           break;
-        case 'doc': await renderDocLegacy(entry, body, token, opts); break;
+        case 'doc':
+          if (await hasZipMagic(entry)) {
+            if (window.AstroEdit && window.AstroEdit.renderDocx) await window.AstroEdit.renderDocx(entry, body, token, opts, editApi);
+            else await renderDocLegacy(entry, body, token, opts);
+          } else if (window.AstroEdit && window.AstroEdit.renderLegacyDoc) {
+            await window.AstroEdit.renderLegacyDoc(entry, body, token, opts, editApi);
+          } else {
+            await renderDocLegacy(entry, body, token, opts);
+          }
+          break;
         case 'rtf':
           if (window.AstroEdit && window.AstroEdit.renderRtf) await window.AstroEdit.renderRtf(entry, body, token, opts, editApi);
           else await renderRtf(entry, body, token, opts);
@@ -140,7 +149,11 @@
           break;
         case 'ofd': await renderOfd(entry, body, token, opts); break;
         case 'pptx': await renderPptx(entry, body, token, opts); break;
-        case 'ppt': await renderPptLegacy(entry, body, token, opts); break;
+        case 'ppt':
+          if (await hasZipMagic(entry)) await renderPptx(entry, body, token, opts);
+          else if (window.AstroEdit && window.AstroEdit.renderLegacyPpt) await window.AstroEdit.renderLegacyPpt(entry, body, token, opts, editApi);
+          else await renderPptLegacy(entry, body, token, opts);
+          break;
         case 'odp':
           if (window.AstroEdit && window.AstroEdit.renderOdp) await window.AstroEdit.renderOdp(entry, body, token, opts, editApi);
           else await renderOdp(entry, body, token, opts);
@@ -151,7 +164,7 @@
           break;
         case 'pdf': await renderPdf(entry, body, token, opts); break;
         case 'epub': await renderEpub(entry, body, token, opts); break;
-        case 'fb2': await renderFb2(entry, body, token, opts); break;
+        case 'fb2': await renderFb2(entry, body, token, opts); await attachSourceEdit(entry, body, token, opts); break;
         case 'image':
           if (String(entry.ext || '').toLowerCase() === 'svg' && window.AstroEdit && window.AstroEdit.renderSvg) await window.AstroEdit.renderSvg(entry, body, token, opts, editApi);
           else await renderImage(entry, body, token, opts);
@@ -179,9 +192,12 @@
           } else {
             await renderBinary(entry, body, token, opts);
           }
+          await attachSourceEdit(entry, body, token, opts);
           break;
         case 'cad': case 'geodata': case 'pointcloud': case 'survey':
-          await window.GeoPreview.render(entry, body, token, opts, geoApi); break;
+          await window.GeoPreview.render(entry, body, token, opts, geoApi);
+          await attachSourceEdit(entry, body, token, opts);
+          break;
         case 'finance': case 'hl7': case 'dicom': case 'nifti': case 'fits': case 'molecule':
         case 'gcode': case 'pcb': case 'step': case 'pcap': case 'edi':
           if (window.AstroIndustry && window.AstroIndustry.render) {
@@ -189,6 +205,7 @@
           } else {
             await renderBinary(entry, body, token, opts);
           }
+          await attachSourceEdit(entry, body, token, opts);
           break;
         default: await renderBinary(entry, body, token, opts); break;
       }
@@ -476,6 +493,175 @@
       catch (e) { toast('保存失败：' + ((e && e.message) || e)); }
     }
     paint();
+  }
+
+  /* ------------------------- 通用源码编辑（文本型行业格式） ------------------------- */
+  const SOURCE_EDIT_EXTS = {
+    cad: ['dxf', 'p21', 'sfz'],
+    geodata: ['prj', 'qpj', 'wkt', 'cpg', 'kml', 'gpx', 'geojson', 'gml'],
+    pointcloud: ['pts', 'xyz'],
+    survey: ['dat'],
+    finance: ['ofx', 'qfx', 'qif', 'mt940', 'mt942'],
+    hl7: ['hl7'],
+    molecule: ['pdb', 'ent', 'mol', 'sdf', 'sd'],
+    gcode: ['gcode', 'nc', 'ngc', 'gco', 'tap'],
+    pcb: ['gbr', 'ger', 'gbx', 'gtl', 'gbl', 'gts', 'gbs', 'gto', 'gbo', 'gtp', 'gbp', 'gko', 'gm1', 'drl', 'xln', 'excellon'],
+    step: ['ifc', 'step', 'stp'],
+    edi: ['edi', 'x12', 'edifact'],
+    model: ['obj', 'gltf', 'stl', 'ply'],
+    design: ['eps', 'ai'],
+    fb2: ['fb2']
+  };
+  function isSourceEditable(entry) {
+    if (!entry) return false;
+    const list = SOURCE_EDIT_EXTS[entry.kind] || [];
+    return list.indexOf(String(entry.ext || '').toLowerCase()) >= 0;
+  }
+  function looksBinaryText(raw) {
+    if (!raw) return false;
+    if (raw.indexOf('\u0000') >= 0) return true;
+    if (/^%PDF-/i.test(raw.slice(0, 8))) return true;
+    let bad = 0;
+    const sample = raw.length > 20000 ? raw.slice(0, 20000) : raw;
+    for (let i = 0; i < sample.length; i++) {
+      const code = sample.charCodeAt(i);
+      if (code === 0xFFFD || (code < 9 && code !== 0) || (code > 13 && code < 32)) bad++;
+    }
+    return bad > Math.max(6, sample.length * 0.01);
+  }
+  async function hasZipMagic(entry) {
+    try {
+      const r = await omni.readBuffer(entry.path, { maxBytes: 4 });
+      const u = u8(r.data);
+      return u.length >= 4 && u[0] === 0x50 && u[1] === 0x4B && (u[2] === 0x03 || u[2] === 0x05 || u[2] === 0x07);
+    } catch (e) { return false; }
+  }
+  async function attachSourceEdit(entry, body, token, opts) {
+    if (!isSourceEditable(entry) || entry._virtual) return;
+    if (body.querySelector('.src-edit-strip')) return;
+    const previewHost = document.createElement('div');
+    previewHost.className = 'src-preview-host';
+    while (body.firstChild) previewHost.appendChild(body.firstChild);
+    const meta = K.META[entry.kind] || K.META.binary;
+    const color = (meta.grad && meta.grad[0]) || '#64748b';
+    const strip = document.createElement('div');
+    strip.className = 'pv-strip edit-strip src-edit-strip';
+    strip.innerHTML =
+      '<span class="ed-kind"><i class="ed-kind-dot" style="--kc:' + color + '"></i><b>' + esc(kindLabel(entry)) + '</b></span>' +
+      '<span class="chip">.' + esc(String(entry.ext || '').toLowerCase()) + '</span>' +
+      '<span class="chip">结构化预览 · 可编辑源码</span>' +
+      '<span class="strip-spacer"></span>' +
+      '<button class="mini-btn" data-src-edit title="打开纯文本源码编辑器，修改后写回原文件">✎ 编辑源码</button>';
+    body.appendChild(strip);
+    body.appendChild(previewHost);
+    let editing = false;
+    const btn = strip.querySelector('[data-src-edit]');
+    btn.addEventListener('click', openEditor);
+
+    async function openEditor() {
+      if (editing) return;
+      if (Number(entry.size || 0) > 16 * 1024 * 1024) { toast('文件超过 16MB，暂不支持源码编辑'); return; }
+      let res;
+      try { res = await omni.readText(entry.path, { maxBytes: 16 * 1024 * 1024 + 1 }); }
+      catch (e) { toast('读取源码失败：' + ((e && e.message) || e)); return; }
+      if (!alive(token)) return;
+      const raw = String(res.text || '');
+      if (res.truncated || looksBinaryText(raw)) {
+        toast(res.truncated ? '文件超过 16MB，暂不支持源码编辑' : '该文件包含二进制内容，无法按源码直接编辑');
+        return;
+      }
+      editing = true;
+      const eol = detectEol(raw);
+      let text = toLf(raw);
+      let saved = text;
+      const encoding = res.encoding || 'UTF-8';
+      let editorDirty = false;
+
+      const editBar = document.createElement('div');
+      editBar.className = 'pv-strip edit-strip ed-strip src-edit-strip';
+      const editHost = document.createElement('div');
+      editHost.className = 'src-edit-host';
+      editHost.innerHTML = '<div class="edit-shell pv-scroll"><div class="ed-code-wrap"><pre class="ed-gutter" data-src-gutter aria-hidden="true"></pre><textarea class="edit-ta ed-code-ta" spellcheck="false" wrap="off"></textarea></div></div>';
+      previewHost.classList.add('hidden');
+      strip.classList.add('hidden');
+      body.appendChild(editBar);
+      body.appendChild(editHost);
+      const ta = editHost.querySelector('.edit-ta');
+      const gutter = editHost.querySelector('[data-src-gutter]');
+      ta.value = text;
+      try { ta.setSelectionRange(0, 0); ta.scrollTop = 0; } catch (e) {}
+
+      function updateGutter() {
+        const n = ta.value.split('\n').length;
+        let g = '';
+        for (let i = 1; i <= n; i++) g += i + '\n';
+        gutter.textContent = g;
+        gutter.scrollTop = ta.scrollTop;
+      }
+      function updateCounts() {
+        const l = editBar.querySelector('[data-src-lines]');
+        const c = editBar.querySelector('[data-src-chars]');
+        if (l) l.textContent = Number(ta.value.split('\n').length).toLocaleString();
+        if (c) c.textContent = Number(ta.value.length).toLocaleString();
+      }
+      function refreshEditDirty() {
+        editorDirty = ta.value !== saved;
+        dirtyChip(editorDirty);
+        const sb = editBar.querySelector('[data-save]'); if (sb) sb.disabled = !editorDirty;
+        setDirtyState(editorDirty, saveEdit);
+      }
+      function paintEditBar() {
+        editBar.innerHTML =
+          '<span class="ed-kind"><i class="ed-kind-dot" style="--kc:' + color + '"></i><b>' + esc(kindLabel(entry)) + ' · 源码编辑</b></span>' +
+          '<span class="chip">编码 <b>' + esc(encoding) + '</b></span>' +
+          '<span class="chip"><b data-src-lines>' + Number(text.split('\n').length).toLocaleString() + '</b> 行</span>' +
+          '<span class="chip"><b data-src-chars>' + Number(text.length).toLocaleString() + '</b> 字符</span>' +
+          '<span class="strip-spacer"></span>' +
+          '<span class="edit-dirty hidden" data-dirty>● 未保存</span>' +
+          '<button class="mini-btn" data-src-back title="返回结构化预览">返回预览</button>' +
+          '<button class="mini-btn save-btn" data-save disabled>保存</button>';
+        editBar.querySelector('[data-src-back]').addEventListener('click', closeEditor);
+        editBar.querySelector('[data-save]').addEventListener('click', doSaveEdit);
+        updateCounts();
+        refreshEditDirty();
+      }
+      function closeEditor() {
+        editing = false;
+        if (editBar.parentNode) editBar.parentNode.removeChild(editBar);
+        if (editHost.parentNode) editHost.parentNode.removeChild(editHost);
+        previewHost.classList.remove('hidden');
+        strip.classList.remove('hidden');
+        dirtyChip(false);
+        setDirtyState(false, null);
+      }
+      async function saveEdit() {
+        const r = await omni.writeText(entry.path, fromLf(ta.value, eol), { encoding: encoding });
+        text = ta.value; saved = text; editorDirty = false;
+        if (r) { if (r.size) entry.size = r.size; if (r.mtimeMs) entry.mtimeMs = r.mtimeMs; }
+        refreshEditDirty();
+        if (opts.refreshMeta) opts.refreshMeta();
+        toast('已保存，正在刷新预览…');
+        setTimeout(function () { if (alive(token)) P.render(entry, body, opts); }, 60);
+        return true;
+      }
+      async function doSaveEdit() {
+        try { await saveEdit(); }
+        catch (e) { toast('保存失败：' + ((e && e.message) || e)); }
+      }
+      ta.addEventListener('input', function () { updateCounts(); refreshEditDirty(); updateGutter(); });
+      ta.addEventListener('scroll', function () { gutter.scrollTop = ta.scrollTop; });
+      ta.addEventListener('keydown', function (e) {
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const st = ta.selectionStart, en = ta.selectionEnd;
+          ta.setRangeText('  ', st, en, 'end');
+          ta.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      });
+      paintEditBar();
+      updateGutter();
+      try { ta.focus(); } catch (e) {}
+    }
   }
 
   function splitFrontmatter(src) {
@@ -782,7 +968,7 @@
     updateCountsDom();
   }
 
-  /* ------------------------- HTML 互动预览 / 源码编辑 ------------------------- */
+  /* ------------------------- HTML 互动预览 / 元素检查 / 源码编辑 ------------------------- */
   function buildHtmlSrcdoc(src, entry) {
     let base = '';
     try {
@@ -794,6 +980,274 @@
     if (/<html[^>]*>/i.test(src)) return src.replace(/<html[^>]*>/i, function (m) { return m + '<head>' + inject + '</head>'; });
     return '<!doctype html><html><head>' + inject + '</head><body>' + src + '</body></html>';
   }
+
+  /* 该函数会被序列化后注入到沙箱 iframe 内运行，不能引用父页面闭包变量 */
+  function astroInspectRuntime() {
+    var HOST_SRC = 'astro-inspect-host';
+    var FRAME_SRC = 'astro-inspect-frame';
+    var hoverBox, selBox, tagLabel, selectedEl = null, lastHover = null;
+    function post(msg) { try { parent.postMessage(msg, '*'); } catch (e) {} }
+    function px(v) { var n = parseFloat(v); return isFinite(n) ? Math.round(n) : 0; }
+    function cssEsc(s) {
+      if (window.CSS && CSS.escape) { try { return CSS.escape(s); } catch (e) {} }
+      return String(s).replace(/[^a-zA-Z0-9_-]/g, function (c) { return '\\' + c; });
+    }
+    function uniqueByQuery(sel, el) {
+      try { var list = document.querySelectorAll(sel); return list.length === 1 && list[0] === el; } catch (e) { return false; }
+    }
+    function selectorFor(el) {
+      if (!el || el.nodeType !== 1) return '';
+      if (el === document.documentElement) return 'html';
+      if (el.id && /^[A-Za-z_][\w-]*$/.test(el.id)) {
+        var sid = '#' + el.id;
+        if (uniqueByQuery(sid, el)) return sid;
+      }
+      var parts = [], cur = el, guard = 0;
+      while (cur && cur.nodeType === 1 && guard++ < 80) {
+        if (cur === document.documentElement) { parts.unshift('html'); break; }
+        var part = cur.tagName.toLowerCase();
+        if (cur.id && /^[A-Za-z_][\w-]*$/.test(cur.id) && uniqueByQuery('#' + cur.id, cur)) {
+          parts.unshift('#' + cur.id); break;
+        }
+        var cls = [];
+        for (var i = 0; i < cur.classList.length; i++) {
+          var c = cur.classList[i];
+          if (/^[A-Za-z_][\w-]*$/.test(c)) cls.push(c);
+        }
+        if (cls.length) part += '.' + cls.slice(0, 2).join('.');
+        var parent = cur.parentElement;
+        if (parent) {
+          var sibs = parent.children, same = [];
+          for (var j = 0; j < sibs.length; j++) if (sibs[j].tagName === cur.tagName) same.push(sibs[j]);
+          if (same.length > 1) {
+            var idx = 0;
+            for (var k = 0; k < same.length; k++) if (same[k] === cur) { idx = k + 1; break; }
+            part += ':nth-of-type(' + idx + ')';
+          }
+        }
+        parts.unshift(part);
+        cur = parent;
+      }
+      return parts.join(' > ');
+    }
+    function shortLabel(el) {
+      if (!el || el.nodeType !== 1) return '';
+      var s = el.tagName.toLowerCase();
+      if (el.id) s += '#' + el.id;
+      var cls = [];
+      for (var i = 0; i < el.classList.length && cls.length < 1; i++) cls.push(el.classList[i]);
+      if (cls.length) s += '.' + cls[0];
+      return s;
+    }
+    function cleanRect(r) {
+      return { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) };
+    }
+    function place(box, r) {
+      box.style.left = Math.max(-4, r.left) + 'px';
+      box.style.top = Math.max(-4, r.top) + 'px';
+      box.style.width = Math.max(1, r.width) + 'px';
+      box.style.height = Math.max(1, r.height) + 'px';
+    }
+    function updateSelectedRect() {
+      if (!selectedEl || !selBox) return;
+      try {
+        if (!selectedEl.isConnected) { selectedEl = null; selBox.style.display = 'none'; if (tagLabel) tagLabel.style.display = 'none'; return; }
+        var r = selectedEl.getBoundingClientRect();
+        selBox.style.display = 'block'; place(selBox, r);
+      } catch (e) {}
+    }
+    function updateHoverRect(el) {
+      if (!hoverBox || !el) return;
+      var r = el.getBoundingClientRect();
+      hoverBox.style.display = 'block'; place(hoverBox, r);
+      if (tagLabel) {
+        tagLabel.style.display = 'block';
+        tagLabel.textContent = '<' + shortLabel(el) + '>';
+        var ly = r.top - 24;
+        if (ly < 4) ly = Math.min(window.innerHeight - 26, r.bottom + 4);
+        tagLabel.style.top = Math.max(4, ly) + 'px';
+        tagLabel.style.left = Math.max(4, Math.min(window.innerWidth - tagLabel.offsetWidth - 8, r.left)) + 'px';
+      }
+    }
+    var COMPUTED_PROPS = [
+      'display', 'position', 'width', 'height', 'color', 'backgroundColor', 'backgroundImage',
+      'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'textAlign',
+      'marginTop', 'marginRight', 'marginBottom', 'marginLeft',
+      'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+      'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+      'borderTopColor', 'borderStyle', 'borderRadius', 'boxShadow',
+      'opacity', 'zIndex', 'overflow', 'boxSizing', 'transform', 'transition',
+      'flexDirection', 'justifyContent', 'alignItems', 'gap', 'gridTemplateColumns'
+    ];
+    function cleanValue(v) {
+      var s = String(v == null ? '' : v);
+      return s.length > 300 ? s.slice(0, 300) + '…' : s;
+    }
+    function collectInfo(el) {
+      var cs = getComputedStyle(el);
+      var r = el.getBoundingClientRect();
+      var attrs = [];
+      for (var i = 0; i < el.attributes.length; i++) {
+        var a = el.attributes[i];
+        var av = String(a.value || '');
+        attrs.push({ name: a.name, value: av.length > 1200 ? av.slice(0, 1200) + '…' : av });
+      }
+      var computed = [];
+      for (var p = 0; p < COMPUTED_PROPS.length; p++) {
+        var prop = COMPUTED_PROPS[p];
+        var val = cs[prop];
+        if (val === undefined || val === '') continue;
+        computed.push({ name: prop, value: cleanValue(val) });
+      }
+      var pseudoBefore = getComputedStyle(el, '::before').content || '';
+      var pseudoAfter = getComputedStyle(el, '::after').content || '';
+      if (pseudoBefore && pseudoBefore !== 'none' && pseudoBefore !== 'normal') computed.push({ name: '::before content', value: cleanValue(pseudoBefore) });
+      if (pseudoAfter && pseudoAfter !== 'none' && pseudoAfter !== 'normal') computed.push({ name: '::after content', value: cleanValue(pseudoAfter) });
+      var bt = px(cs.borderTopWidth), br = px(cs.borderRightWidth), bb = px(cs.borderBottomWidth), bl = px(cs.borderLeftWidth);
+      var pt = px(cs.paddingTop), pr = px(cs.paddingRight), pb = px(cs.paddingBottom), pl = px(cs.paddingLeft);
+      var mt = px(cs.marginTop), mr = px(cs.marginRight), mb = px(cs.marginBottom), ml = px(cs.marginLeft);
+      var boxModel = {
+        marginTop: mt, marginRight: mr, marginBottom: mb, marginLeft: ml,
+        borderTop: bt, borderRight: br, borderBottom: bb, borderLeft: bl,
+        paddingTop: pt, paddingRight: pr, paddingBottom: pb, paddingLeft: pl,
+        width: Math.round(r.width), height: Math.round(r.height),
+        contentWidth: Math.max(0, Math.round(r.width - pl - pr - bl - br)),
+        contentHeight: Math.max(0, Math.round(r.height - pt - pb - bt - bb))
+      };
+      var path = [], cur = el, guard = 0;
+      while (cur && cur.nodeType === 1 && guard++ < 60) {
+        path.unshift({ tag: cur.tagName.toLowerCase(), label: shortLabel(cur), selector: selectorFor(cur) });
+        cur = cur.parentElement;
+      }
+      var clone = el.cloneNode(true);
+      try {
+        var junk = clone.querySelectorAll('#__astro_insp_hover,#__astro_insp_sel,#__astro_insp_label,#__astro_insp_style,script[data-astro-inspect]');
+        for (var q = 0; q < junk.length; q++) junk[q].parentNode.removeChild(junk[q]);
+      } catch (e) {}
+      var outer = clone.outerHTML || '';
+      if (outer.length > 12000) outer = outer.slice(0, 12000) + '\n…（已截断）';
+      var innerText = '';
+      try { innerText = el.innerText || el.textContent || ''; } catch (e2) { innerText = el.textContent || ''; }
+      innerText = innerText.replace(/\s+/g, ' ').trim();
+      if (innerText.length > 500) innerText = innerText.slice(0, 500) + '…';
+      var kids = [];
+      for (var cidx = 0; cidx < el.children.length && cidx < 8; cidx++) kids.push(shortLabel(el.children[cidx]));
+      return {
+        tag: el.tagName.toLowerCase(), id: el.id || '', classes: Array.prototype.slice.call(el.classList || []),
+        selector: selectorFor(el), attrs: attrs, computed: computed, boxModel: boxModel,
+        box: cleanRect(r), scroll: {
+          scrollWidth: el.scrollWidth, scrollHeight: el.scrollHeight,
+          clientWidth: el.clientWidth, clientHeight: el.clientHeight,
+          offsetWidth: el.offsetWidth, offsetHeight: el.offsetHeight
+        },
+        path: path, text: innerText, html: outer, children: kids, childCount: el.children.length,
+        styleAttr: el.getAttribute('style') || ''
+      };
+    }
+    function selectElement(el, shouldScroll) {
+      if (!el || el.nodeType !== 1) return;
+      selectedEl = el;
+      updateSelectedRect();
+      if (hoverBox) hoverBox.style.display = 'none';
+      if (tagLabel) tagLabel.style.display = 'none';
+      post({ source: FRAME_SRC, type: 'select', info: collectInfo(el) });
+    }
+    function start() {
+      var style = document.createElement('style');
+      style.id = '__astro_insp_style';
+      style.textContent =
+        '#__astro_insp_hover{position:fixed;z-index:2147483646;pointer-events:none;border:2px solid #3b82f6;background:rgba(59,130,246,.14);border-radius:2px;box-sizing:border-box}' +
+        '#__astro_insp_sel{position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #f97316;background:rgba(249,115,22,.13);box-shadow:0 0 0 1px rgba(255,255,255,.85),0 4px 16px rgba(15,23,42,.18);border-radius:2px;box-sizing:border-box;display:none}' +
+        '#__astro_insp_label{position:fixed;z-index:2147483647;pointer-events:none;background:#0f172a;color:#fff;font:600 11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;padding:2px 7px;border-radius:5px;white-space:nowrap;max-width:80vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 14px rgba(15,23,42,.3);display:none}';
+      (document.head || document.documentElement).appendChild(style);
+      hoverBox = document.createElement('div'); hoverBox.id = '__astro_insp_hover';
+      selBox = document.createElement('div'); selBox.id = '__astro_insp_sel';
+      tagLabel = document.createElement('div'); tagLabel.id = '__astro_insp_label';
+      (document.body || document.documentElement).appendChild(hoverBox);
+      (document.body || document.documentElement).appendChild(selBox);
+      (document.body || document.documentElement).appendChild(tagLabel);
+      var raf = 0, pendingEl = null;
+      function onMove(ev) {
+        var el = document.elementFromPoint(ev.clientX, ev.clientY);
+        if (!el || el.id === '__astro_insp_hover' || el.id === '__astro_insp_sel' || el.id === '__astro_insp_label') return;
+        pendingEl = el;
+        if (raf) return;
+        raf = requestAnimationFrame(function () { raf = 0; if (pendingEl && pendingEl !== selectedEl) updateHoverRect(pendingEl); });
+      }
+      document.addEventListener('mousemove', onMove, true);
+      document.addEventListener('mouseleave', function () { if (hoverBox) hoverBox.style.display = 'none'; if (tagLabel) tagLabel.style.display = 'none'; }, true);
+      function pickAt(ev) { return document.elementFromPoint(ev.clientX, ev.clientY); }
+      document.addEventListener('mousedown', function (ev) { ev.preventDefault(); ev.stopPropagation(); }, true);
+      document.addEventListener('mouseup', function (ev) { ev.preventDefault(); ev.stopPropagation(); }, true);
+      document.addEventListener('click', function (ev) {
+        var el = pickAt(ev);
+        if (!el) return;
+        ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
+        selectElement(el, false);
+      }, true);
+      document.addEventListener('dblclick', function (ev) { ev.preventDefault(); ev.stopPropagation(); }, true);
+      document.addEventListener('submit', function (ev) { ev.preventDefault(); ev.stopPropagation(); }, true);
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') {
+          ev.preventDefault(); selectedEl = null;
+          if (selBox) selBox.style.display = 'none';
+          post({ source: FRAME_SRC, type: 'cleared' });
+        }
+      }, true);
+      window.addEventListener('scroll', updateSelectedRect, true);
+      window.addEventListener('resize', updateSelectedRect, true);
+      window.addEventListener('message', function (ev) {
+        var d = ev.data || {};
+        if (!d || d.source !== HOST_SRC) return;
+        if (d.action === 'selectSelector') {
+          var el = null;
+          try { el = document.querySelector(d.selector); } catch (e) {}
+          if (el) {
+            try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e2) {}
+            selectElement(el, false);
+          } else post({ source: FRAME_SRC, type: 'notfound', selector: d.selector });
+        } else if (d.action === 'clear') {
+          selectedEl = null; if (selBox) selBox.style.display = 'none';
+          if (hoverBox) hoverBox.style.display = 'none'; if (tagLabel) tagLabel.style.display = 'none';
+        }
+      });
+      post({ source: FRAME_SRC, type: 'ready' });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  }
+
+  function injectHtmlInspector(html) {
+    var script = '<script data-astro-inspect="1">(' + astroInspectRuntime.toString() + ')();<\/script>';
+    var lower = html.toLowerCase();
+    var idx = lower.lastIndexOf('</body>');
+    if (idx >= 0) return html.slice(0, idx) + script + html.slice(idx);
+    return html + script;
+  }
+
+  function boxModelHtml(bm) {
+    function v(n) { return String(Math.round(n || 0)); }
+    function layer(cls, name, b) {
+      var prefix = cls.split(' ')[1].replace('bm-', '');
+      var keys = {
+        margin: ['marginTop', 'marginRight', 'marginBottom', 'marginLeft'],
+        border: ['borderTop', 'borderRight', 'borderBottom', 'borderLeft'],
+        padding: ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']
+      }[prefix];
+      return '<span class="bm-name">' + name + '</span>' +
+        '<span class="bm-v t">' + v(b[keys[0]]) + '</span>' +
+        '<span class="bm-v r">' + v(b[keys[1]]) + '</span>' +
+        '<span class="bm-v b">' + v(b[keys[2]]) + '</span>' +
+        '<span class="bm-v l">' + v(b[keys[3]]) + '</span>';
+    }
+    return '<div class="bm bm-margin">' + layer('bm bm-margin', 'margin', bm) +
+      '<div class="bm bm-border">' + layer('bm bm-border', 'border', bm) +
+        '<div class="bm bm-padding">' + layer('bm bm-padding', 'padding', bm) +
+          '<div class="bm-content">' + v(bm.contentWidth) + ' × ' + v(bm.contentHeight) + ' px</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
   async function renderHtmlDoc(entry, body, token, opts, res) {
     const eol = detectEol(res.text);
     let source = toLf(res.text);
@@ -802,19 +1256,140 @@
     const blocked = editBlockReason(entry, res, 8 * 1024 * 1024);
     const editable = !blocked;
     let dirty = false;
-
-    body.innerHTML = '<div class="pv-strip edit-strip ed-strip" data-html-bar></div><div class="html-edit-shell"><iframe class="html-frame" sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock" data-html-frame></iframe><textarea class="edit-ta html-src hidden" data-html-src spellcheck="false" wrap="off"' + (editable ? '' : ' readonly') + '></textarea></div>';
-    const bar = body.querySelector('[data-html-bar]');
-    const frame = body.querySelector('[data-html-frame]');
-    const srcEl = body.querySelector('[data-html-src]');
-    srcEl.value = source;
+    let activeInfo = null;
+    let inspectReady = false;
+    let pendingSelector = '';
     let frameTimer = null;
     let frameUrl = null;
-    onCleanup(function () { clearTimeout(frameTimer); if (frameUrl) { try { URL.revokeObjectURL(frameUrl); } catch (e) {} frameUrl = null; } });
+
+    body.innerHTML = '<div class="pv-strip edit-strip ed-strip" data-html-bar></div>' +
+      '<div class="html-edit-shell" data-html-shell>' +
+        '<div class="html-stage">' +
+          '<iframe class="html-frame" sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock" data-html-frame></iframe>' +
+          '<textarea class="edit-ta html-src hidden" data-html-src spellcheck="false" wrap="off"' + (editable ? '' : ' readonly') + '></textarea>' +
+        '</div>' +
+        '<aside class="html-inspector" data-html-insp aria-label="HTML 元素检查">' +
+          '<div class="insp-head"><div class="insp-title"><i class="insp-dot"></i>元素检查</div><div class="insp-hint" data-insp-hint>点击左侧页面中的任意元素，查看标签、属性、计算样式与盒模型</div></div>' +
+          '<div class="insp-body" data-insp-body></div>' +
+        '</aside>' +
+      '</div>';
+    const bar = body.querySelector('[data-html-bar]');
+    const htmlShell = body.querySelector('[data-html-shell]');
+    const frame = body.querySelector('[data-html-frame]');
+    const srcEl = body.querySelector('[data-html-src]');
+    const inspBody = body.querySelector('[data-insp-body]');
+    const inspHint = body.querySelector('[data-insp-hint]');
+    srcEl.value = source;
+    onCleanup(function () {
+      clearTimeout(frameTimer);
+      if (frameUrl) { try { URL.revokeObjectURL(frameUrl); } catch (e) {} frameUrl = null; }
+      window.removeEventListener('message', onFrameMessage);
+    });
+
+    function renderInspectorEmpty(msg) {
+      inspBody.innerHTML = '<div class="insp-empty"><b>还没有选中元素</b>' + esc(msg || '在左侧页面上移动鼠标并点击任意元素，即可查看它的标签、属性、计算样式和盒模型。') + '</div>';
+    }
+    function sendFrameCmd(action, extra) {
+      try {
+        if (frame.contentWindow) frame.contentWindow.postMessage(Object.assign({ source: 'astro-inspect-host', action: action }, extra || {}), '*');
+      } catch (e) {}
+    }
+    function onFrameMessage(ev) {
+      if (!ev || ev.source !== frame.contentWindow) return;
+      const d = ev.data || {};
+      if (d.source !== 'astro-inspect-frame') return;
+      if (d.type === 'ready') {
+        inspectReady = true;
+        if (mode === 'inspect') htmlShell.dataset.inspectReady = '1';
+        if (mode === 'inspect' && inspHint) inspHint.textContent = '点击左侧页面元素查看详情 · 可通过 DOM 路径切换祖先 · Esc 取消选择';
+        if (pendingSelector) {
+          const sel = pendingSelector; pendingSelector = '';
+          sendFrameCmd('selectSelector', { selector: sel });
+        }
+      } else if (d.type === 'select' && d.info) {
+        activeInfo = d.info;
+        renderInspectorInfo(d.info);
+      } else if (d.type === 'notfound') {
+        toast('未找到对应元素，页面可能已变化');
+      } else if (d.type === 'cleared') {
+        activeInfo = null;
+        renderInspectorEmpty('已取消选择。点击左侧页面中的任意元素继续检查。');
+      }
+    }
+    window.addEventListener('message', onFrameMessage);
+
+    function renderInspectorInfo(info) {
+      const attrs = info.attrs || [];
+      const computed = info.computed || [];
+      const path = info.path || [];
+      const bm = info.boxModel || {};
+      const sel = info.selector || '';
+      const attrRows = attrs.length
+        ? attrs.map(function (a) { return '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.value) + '</td></tr>'; }).join('')
+        : '';
+      const compRows = computed.map(function (c) { return '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.value) + '</td></tr>'; }).join('');
+      const pathHtml = path.map(function (step, i) {
+        return (i ? '<span class="sep">›</span>' : '') +
+          '<button type="button" class="' + (step.selector === sel ? 'on' : '') + '" data-insp-pick="' + escAttr(step.selector) + '" title="' + escAttr(step.selector) + '">' + esc(step.label || step.tag) + '</button>';
+      }).join('');
+      const layoutRows = [
+        ['盒尺寸', (info.box ? info.box.width : 0) + ' × ' + (info.box ? info.box.height : 0) + ' px'],
+        ['滚动尺寸', (info.scroll ? info.scroll.scrollWidth + ' × ' + info.scroll.scrollHeight + ' px' : '—')],
+        ['可视尺寸', (info.scroll ? info.scroll.clientWidth + ' × ' + info.scroll.clientHeight + ' px' : '—')],
+        ['子元素', String(info.childCount == null ? 0 : info.childCount) + ((info.children && info.children.length) ? ' · ' + info.children.join(' / ') : '')],
+        ['style 属性', info.styleAttr || '（无）']
+      ].map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('');
+      inspBody.innerHTML =
+        '<div class="insp-tagline"><span class="insp-tag">&lt;' + esc(info.tag) + '&gt;</span>' +
+          (info.id ? '<span class="insp-nodeid">#' + esc(info.id) + '</span>' : '') +
+          (info.classes && info.classes.length ? '<span class="insp-nodeid">.' + esc(info.classes.join('.')) + '</span>' : '') +
+        '</div>' +
+        '<div class="insp-sel" title="' + escAttr(sel) + '">' + esc(sel) + '</div>' +
+        '<div class="insp-actions">' +
+          '<button type="button" class="insp-act" data-insp-act="copy-sel">复制选择器</button>' +
+          '<button type="button" class="insp-act" data-insp-act="copy-info">复制全部信息</button>' +
+          '<button type="button" class="insp-act primary" data-insp-act="edit-src">编辑源码</button>' +
+        '</div>' +
+        '<div class="insp-sec"><div class="insp-sec-h">DOM 路径</div><div class="insp-path">' + pathHtml + '</div></div>' +
+        '<div class="insp-sec"><div class="insp-sec-h">盒模型 · ' + (info.box ? info.box.width : 0) + ' × ' + (info.box ? info.box.height : 0) + ' px</div>' + boxModelHtml(bm) + '</div>' +
+        '<div class="insp-sec"><div class="insp-sec-h">元素属性 · ' + attrs.length + '</div>' + (attrs.length ? '<table class="insp-kv">' + attrRows + '</table>' : '<div class="insp-muted">没有 HTML 属性</div>') + '</div>' +
+        '<div class="insp-sec"><div class="insp-sec-h">计算样式 · ' + computed.length + ' 项</div><table class="insp-kv">' + compRows + '</table></div>' +
+        '<div class="insp-sec"><div class="insp-sec-h">文本内容</div><pre class="insp-pre">' + esc(info.text || '（无文本）') + '</pre></div>' +
+        '<div class="insp-sec"><div class="insp-sec-h">HTML 片段</div><pre class="insp-pre">' + esc(info.html || '') + '</pre></div>' +
+        '<div class="insp-sec"><div class="insp-sec-h">布局与滚动</div><table class="insp-kv">' + layoutRows + '</table></div>';
+    }
+
+    inspBody.addEventListener('click', function (ev) {
+      const actEl = ev.target.closest('[data-insp-act]');
+      if (actEl) {
+        const act = actEl.getAttribute('data-insp-act');
+        if (act === 'edit-src') { switchMode('source'); setTimeout(function () { try { srcEl.focus(); } catch (e) {} }, 60); return; }
+        if (!activeInfo) return;
+        if (act === 'copy-sel') { copyText(activeInfo.selector || ''); return; }
+        if (act === 'copy-info') {
+          const payload = {
+            tag: activeInfo.tag, id: activeInfo.id, classes: activeInfo.classes, selector: activeInfo.selector,
+            attributes: activeInfo.attrs, boxModel: activeInfo.boxModel, box: activeInfo.box,
+            computed: activeInfo.computed, path: activeInfo.path, text: activeInfo.text, html: activeInfo.html
+          };
+          copyText(JSON.stringify(payload, null, 2));
+          return;
+        }
+      }
+      const pick = ev.target.closest('[data-insp-pick]');
+      if (pick) {
+        const selector = pick.getAttribute('data-insp-pick') || '';
+        if (!selector) return;
+        sendFrameCmd('selectSelector', { selector: selector });
+      }
+    });
 
     function renderFrame() {
+      inspectReady = false;
+      try { delete htmlShell.dataset.inspectReady; } catch (e) {}
       const srcHtml = mode === 'source' ? srcEl.value : source;
-      const html = buildHtmlSrcdoc(srcHtml, entry);
+      let html = buildHtmlSrcdoc(srcHtml, entry);
+      if (mode === 'inspect') html = injectHtmlInspector(html);
       try {
         const prev = frameUrl;
         frameUrl = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
@@ -830,7 +1405,7 @@
     }
     function refreshDirty() {
       if (mode === 'source') dirty = srcEl.value !== savedSource;
-      else dirty = dirty || source !== savedSource;
+      else if (mode === 'preview') dirty = source !== savedSource;
       dirtyChip(dirty);
       const sb = bar.querySelector('[data-save]'); if (sb) sb.disabled = !dirty;
       setDirtyState(dirty, save);
@@ -839,9 +1414,9 @@
       bar.innerHTML =
         '<span class="ed-kind"><i class="ed-kind-dot" style="--kc:#ea580c"></i><b>HTML</b></span>' +
         '<span class="chip">编码 <b>' + esc(res.encoding) + '</b></span>' +
-        '<span class="chip">' + (editable ? '沙箱内可运行脚本，支持点击互动' : '只读预览') + '</span>' +
+        '<span class="chip">' + (mode === 'inspect' ? '点击元素查看标签 / 样式 / 盒模型' : (editable ? '沙箱内可运行脚本，支持点击互动' : '只读预览')) + '</span>' +
         '<span class="strip-spacer"></span>' +
-        '<span class="edit-seg"><button class="mini-btn' + (mode === 'preview' ? ' on' : '') + '" data-html-mode="preview">互动预览</button><button class="mini-btn' + (mode === 'source' ? ' on' : '') + '" data-html-mode="source">源码</button></span>' +
+        '<span class="edit-seg"><button class="mini-btn' + (mode === 'preview' ? ' on' : '') + '" data-html-mode="preview">互动预览</button><button class="mini-btn' + (mode === 'inspect' ? ' on' : '') + '" data-html-mode="inspect">元素检查</button><button class="mini-btn' + (mode === 'source' ? ' on' : '') + '" data-html-mode="source">源码</button></span>' +
         (editable ? '' : '<span class="chip warn">' + esc(blocked) + '</span>') +
         '<span class="edit-dirty hidden" data-dirty>● 未保存</span>' +
         (editable ? '<button class="mini-btn save-btn" data-save disabled>保存</button>' : '') +
@@ -852,10 +1427,14 @@
       const sb = bar.querySelector('[data-save]');
       if (sb) sb.addEventListener('click', function () { doSave(); });
       const rb = bar.querySelector('[data-html-reload]');
-      if (rb) rb.addEventListener('click', function () { renderFrame(); });
+      if (rb) rb.addEventListener('click', function () {
+        if (mode === 'inspect') { activeInfo = null; renderInspectorEmpty('正在重新载入页面与元素检查器…'); }
+        renderFrame();
+      });
       refreshDirty();
     }
     function applyMode() {
+      htmlShell.classList.toggle('inspecting', mode === 'inspect');
       if (mode === 'source') { frame.classList.add('hidden'); srcEl.classList.remove('hidden'); }
       else { srcEl.classList.add('hidden'); frame.classList.remove('hidden'); }
     }
@@ -863,13 +1442,17 @@
       if (next === mode) return;
       if (mode === 'source') {
         source = srcEl.value;
-        mode = 'preview';
-        applyMode(); paintBar(); renderFrame();
-      } else {
-        srcEl.value = source;
-        mode = 'source';
-        applyMode(); paintBar();
+        dirty = source !== savedSource;
       }
+      if (next === 'source') srcEl.value = source;
+      mode = next;
+      applyMode(); paintBar();
+      if (mode === 'inspect') {
+        activeInfo = null; pendingSelector = '';
+        renderInspectorEmpty('正在载入页面与元素检查器…');
+      }
+      renderFrame();
+      if (mode !== 'inspect') refreshDirty();
     }
     async function save() {
       if (!editable) return true;
@@ -880,7 +1463,7 @@
       if (r) { if (r.size) entry.size = r.size; if (r.mtimeMs) entry.mtimeMs = r.mtimeMs; }
       refreshDirty();
       if (opts.refreshMeta) opts.refreshMeta();
-      if (mode === 'preview') renderFrame();
+      if (mode === 'preview' || mode === 'inspect') renderFrame();
       return true;
     }
     async function doSave() {
@@ -893,10 +1476,11 @@
       clearTimeout(frameTimer);
       frameTimer = setTimeout(function () { if (alive(token) && mode === 'source') { renderFrame(); } }, 350);
     });
+    renderInspectorEmpty();
     paintBar();
     applyMode();
     renderFrame();
-    opts.setExtra(' · HTML 互动预览' + (editable ? ' · 可直接编辑源码' : ''));
+    opts.setExtra(' · HTML 互动预览' + (editable ? ' · 元素检查 · 可直接编辑源码' : ''));
   }
 
   /* ------------------------- DOCX ------------------------- */
@@ -1227,11 +1811,13 @@
     let busy = false;
     let stripEl, pvPane, editPane, host, editCards;
     let previewSeq = 0;
+    const nodeInputs = new Map();
+    const isWpsPpt = String(entry.ext || '').toLowerCase() === 'dps';
 
     body.innerHTML =
       '<div class="pv-strip edit-strip ed-strip" data-ppt-bar></div>' +
       '<div class="pptx-pane pv-scroll" data-ppt-pv><div class="pptx-host pv-anim"></div></div>' +
-      '<div class="pptx-pane pv-scroll hidden" data-ppt-edit><div class="pptx-edit-card"><div class="ed-paper-note"><span><b>文字大纲编辑</b> · 直接修改每页的文字内容，版式、图片、表格结构和动画保持不变；空文本也可以重新填写。保存后会写回原文件。</span></div><div class="pptx-edit-cards" data-ppt-cards></div></div></div>';
+      '<div class="pptx-pane pv-scroll hidden" data-ppt-edit><div class="pptx-edit-card"><div class="ed-paper-note"><span><b>文字大纲编辑</b> · 直接修改每页的文字内容，版式、图片、表格结构和动画保持不变；空文本也可以重新填写。保存后会写回原文件。<span class="ed-paper-tip">提示：在幻灯片预览里双击一段文字，可直接跳到对应的编辑框。</span></span></div><div class="pptx-edit-cards" data-ppt-cards></div></div></div>';
     stripEl = body.querySelector('[data-ppt-bar]');
     pvPane = body.querySelector('[data-ppt-pv]');
     editPane = body.querySelector('[data-ppt-edit]');
@@ -1245,7 +1831,7 @@
     }
     function paintBar() {
       stripEl.innerHTML =
-        '<span class="ed-kind"><i class="ed-kind-dot" style="--kc:#d24726"></i><b>PowerPoint 演示</b></span>' +
+        '<span class="ed-kind"><i class="ed-kind-dot" style="--kc:#d24726"></i><b>' + (isWpsPpt ? 'WPS 演示 (.dps)' : 'PowerPoint 演示') + '</b></span>' +
         '<span class="chip">共 <b>' + slides.length + '</b> 页</span>' +
         '<span class="chip">保留版式与动画</span>' +
         '<span class="strip-spacer"></span>' +
@@ -1315,6 +1901,7 @@
               autoGrow(ta);
             });
             card.appendChild(ta);
+            nodeInputs.set(node, ta);
             setTimeout(function () { autoGrow(ta); }, 0);
           });
         }
@@ -1355,6 +1942,31 @@
       try { const ok = await save(); if (ok) toast('已保存，已写回 ' + entry.name); }
       catch (e) { toast('保存失败：' + ((e && e.message) || e)); }
     }
+
+    function normPptText(x) { return String(x == null ? '' : x).replace(/\s+/g, ''); }
+    pvPane.addEventListener('dblclick', async function (ev) {
+      if (!editable || mode !== 'preview' || busy) return;
+      let node = ev.target;
+      while (node && node !== pvPane && !((node.textContent || '').trim())) node = node.parentElement;
+      const clicked = normPptText(node && node.textContent);
+      if (!clicked) return;
+      let target = null, bestLen = 0;
+      slides.forEach(function (sl) {
+        sl.nodes.forEach(function (n) {
+          const nt = normPptText(n.textContent || '');
+          if (!nt) return;
+          if ((clicked.indexOf(nt) >= 0 || nt.indexOf(clicked) >= 0) && nt.length > bestLen) { target = n; bestLen = nt.length; }
+        });
+      });
+      if (!target) return;
+      ev.preventDefault();
+      await switchMode('edit');
+      const ta = nodeInputs.get(target);
+      if (ta && mode === 'edit') {
+        try { ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+        setTimeout(function () { try { ta.focus(); const len = ta.value.length; ta.setSelectionRange(len, len); } catch (e) {} }, 60);
+      }
+    });
 
     paintBar();
     if (editable) buildEditCards();

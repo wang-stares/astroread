@@ -1,18 +1,18 @@
 # 星阅 AstroRead
 
-一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.11 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
+一个窗口，读懂所有文件。本地离线的 Windows 万能文件阅读器（v0.10.12 预览版），基于 Electron + 原生 HTML/CSS/JS（无打包器），识别 300+ 种扩展名。
 
 作者：**望满天星辰**（[wang-stares](https://github.com/wang-stares)） · 许可证：[MITNC-1.1](LICENSE)
 
 ## 下载
 
-> 当前版本为 **v0.10.11 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
+> 当前版本为 **v0.10.12 预览版**（Pre-release）。预览阶段版本号使用 0.x，正式版本从 v1.0.0 起。
 
-前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.11) 下载：
+前往 [Releases](https://github.com/wang-stares/astroread/releases/tag/v0.10.12) 下载：
 
-- **`AstroRead-0.10.11-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
-- **`AstroRead-0.10.11-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
-- **`AstroRead-0.10.11-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
+- **`AstroRead-0.10.12-Windows-x64-Setup.exe`**：Windows 10 / 11 x64 安装程序。按当前用户安装（无需管理员权限），自动创建桌面与开始菜单快捷方式，可在「设置 → 应用」中卸载。
+- **`AstroRead-0.10.12-Windows-x64.zip`**：绿色免安装版，解压后双击 `星阅.exe` 即可运行。
+- **`AstroRead-0.10.12-User-Guide.txt`**：格式支持、快捷键与已知边界说明。
 
 > 安装程序与可执行文件均未做代码签名，首次运行可能触发 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -94,7 +94,28 @@
 | pcap / pcapng 抓包协议分析 | X12 / EDIFACT 商务报文 |
 | ![PCAP 抓包分析](docs/screenshots/industry-pcap.png) | ![X12 EDI 报文](docs/screenshots/industry-edi.png) |
 
+## v0.10.12 新能力截图
+
+HTML 元素检查——悬停高亮、点击查看标签 / DOM 路径 / 盒模型 / 计算样式，并可一键切到源码：
+
+![HTML 元素检查](docs/screenshots/html-inspector.png)
+
+WPS 演示（.dps）直接编辑——双击预览文字跳转编辑框，保存原地写回：
+
+![WPS 演示直接编辑](docs/screenshots/wps-edit.png)
+
+CAD / GIS 等文本型专业格式源码编辑——带行号、保留编码、保存后即刷新预览：
+
+![KML 源码编辑](docs/screenshots/source-edit.png)
+
 ## 功能一览
+
+- **HTML 元素检查与专业格式源码编辑（v0.10.12 新增）**：
+  - **HTML 元素检查**：HTML 预览工具栏改为「互动预览 / 元素检查 / 源码 / 刷新预览」；切到「元素检查」后，鼠标悬停页面元素会即时高亮并显示标签，点击即可在右侧面板查看标签名、id / class、可点击的 DOM 路径面包屑、盒模型（margin / border / padding / content）、HTML 属性、40+ 项计算样式（含 `::before` / `::after` 内容）、文本内容、HTML 片段与布局滚动信息；支持「复制选择器」「复制全部信息」，也可直接点「编辑源码」修改页面并保存
+  - **WPS / Office 直接编辑增强**：`.wps / .dps / .et` 不再只按扩展名判断，改为读取文件头自动识别现代 OOXML 与旧版二进制；现代 `.wps / .dps / .et` 可直接编辑并原地写回，`.xls / .et` 表格按文件头保留原格式保存；DOCX / PPTX / WPS 演示支持双击预览文字直接跳到对应编辑框
+  - **旧版二进制 Office 可编辑提取**：旧版 `.doc / .wps / .ppt / .dps` 打开后进入可编辑纸张 / 大纲，修改后一键「另存为 .docx / .pptx」生成不冲突的「(编辑版)」副本（原文件不变）；旧版 `.ppt / .dps` 提取文字时过滤二进制误读，按每页 1 标题 + 最多 6 行正文重排为简洁副本
+  - **行业与 CAD / GIS 文本格式源码编辑**：KML / GPX / GeoJSON / GML / WKT / PRJ / DXF / SFZ 等测绘 GIS，PTS / XYZ 点云，PDB / MOL / SDF 分子结构，OFX / QFX / QIF / MT940 / MT942 金融，HL7 医疗，G-code、Gerber / Excellon PCB、IFC / STEP、OBJ / glTF / STL / PLY、FB2、EDI / X12 / EDIFACT 等文本型专业格式预览顶部新增「编辑源码」入口，带行号、编码保留与未保存标记，保存后自动刷新预览；对二进制内容做文件头 / NUL 嗅探后拒绝进入源码编辑器，避免误保存损坏文件
+  - **编辑边界如实说明**：PDF 仍为页面整理（旋转 / 排序 / 删除另存），图片支持旋转翻转滤镜；DWG、SHP、LAS / LAZ、EPUB / MOBI、压缩包与音视频等二进制格式保持预览，不做伪造的“直接编辑”
 
 - **预览引擎按需加载与首屏再提速（v0.10.11 新增）**：
   - **首屏脚本瘦身**：`preview.js`（约 158 KB）、JSZip（约 98 KB）、Turndown + GFM（约 31 KB）不再随首屏同步加载，启动时少解析约 287 KB 脚本；打开文件或压缩包时按需加载，首屏显示后的空闲时段再预取预览引擎与常用小依赖，首次预览不额外等待

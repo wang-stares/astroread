@@ -627,6 +627,36 @@ async function writeBinaryFile(filePath, data) {
   return writeFileAtomic(filePath, Buffer.from(data));
 }
 
+async function writeNewBinaryFile(filePath, data) {
+  if (!data || typeof data.byteLength !== 'number') throw new Error('文件内容无效');
+  if (data.byteLength > 500 * 1024 * 1024) throw new Error('文件超过 500MB，无法保存');
+  const fh = await fsp.open(filePath, 'wx');
+  try {
+    await fh.writeFile(Buffer.from(data));
+  } catch (e) {
+    try { await fh.close(); } catch (e2) {}
+    try { await fsp.rm(filePath, { force: true }); } catch (e3) {}
+    throw e;
+  }
+  await fh.close();
+  const st = await fsp.stat(filePath);
+  return { ok: true, size: st.size, mtimeMs: st.mtimeMs };
+}
+
+function uniqueSiblingPath(filePath, ext, suffix) {
+  const dir = path.dirname(filePath);
+  const base = path.basename(filePath).replace(/\.[^.]+$/, '');
+  const safeExt = String(ext || '').startsWith('.') ? String(ext) : ('.' + String(ext || 'copy'));
+  const tag = String(suffix == null ? ' (编辑版)' : suffix);
+  let out = path.join(dir, base + tag + safeExt);
+  let n = 2;
+  while (fs.existsSync(out)) {
+    out = path.join(dir, base + tag + ' ' + n + safeExt);
+    n++;
+  }
+  return out;
+}
+
 async function extractDoc(filePath) {
   const WordExtractor = getWordExtractor();
   if (!WordExtractor) throw new Error('缺少 .doc 解析组件');
@@ -1371,7 +1401,9 @@ function registerIpc() {
   ipcMain.handle('fs:readText', async (e, p, opts) => readText(p, opts));
   ipcMain.handle('fs:writeText', async (e, p, text, opts) => writeTextFile(p, text, opts));
   ipcMain.handle('fs:writeBuffer', async (e, p, data) => writeBinaryFile(p, data));
+  ipcMain.handle('fs:writeNewBuffer', async (e, p, data) => writeNewBinaryFile(p, data));
   ipcMain.handle('fs:extractDoc', async (e, p) => extractDoc(p));
+  ipcMain.handle('fs:uniqueSibling', async (e, p, ext, suffix) => uniqueSiblingPath(p, ext, suffix));
   ipcMain.handle('archive:list', async (e, p) => listArchive7z(p));
   ipcMain.handle('archive:extract', async (e, archivePath, entryName) => extractArchiveEntry(archivePath, entryName));
   ipcMain.handle('fs:resolveUrl', async (e, base, rel) => resolveUrl(base, rel));

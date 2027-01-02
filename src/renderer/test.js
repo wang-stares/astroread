@@ -1614,8 +1614,250 @@
         log('EDIT_DETAIL pdf ' + JSON.stringify(detail));
       }
 
+
+      // (13) HTML 元素检查面板：标签、属性、计算样式、盒模型、DOM 路径
+      await openEditFile('晨光小站.html', 1000);
+      {
+        let ok = false, detail = {};
+        const inspectBtn = document.querySelector('#pvBody [data-html-mode="inspect"]');
+        if (inspectBtn) {
+          inspectBtn.click();
+          let ready = false;
+          for (let k = 0; k < 30 && !ready; k++) {
+            await wait(150);
+            const sh = document.querySelector('#pvBody .html-edit-shell');
+            if (sh && sh.dataset.inspectReady === '1') ready = true;
+          }
+          const frame = document.querySelector('#pvBody [data-html-frame]');
+          try { if (frame) frame.contentWindow.postMessage({ source: 'astro-inspect-host', action: 'selectSelector', selector: 'h1' }, '*'); } catch (e) {}
+          await wait(650);
+          const tagEl = document.querySelector('#pvBody .insp-tag');
+          const panelText = (document.querySelector('#pvBody [data-insp-body]') || {}).innerText || '';
+          const bm = document.querySelector('#pvBody .bm-margin');
+          const pathBtns = document.querySelectorAll('#pvBody .insp-path button');
+          await shot('e00d-html-inspect');
+          const shell = document.querySelector('#pvBody .html-edit-shell');
+          detail = { ready: ready, tag: tagEl && tagEl.textContent, bm: !!bm, path: pathBtns.length, len: panelText.length };
+          ok = ready && !!shell && shell.classList.contains('inspecting') && !!tagEl && /h1/i.test(tagEl.textContent) && !!bm && panelText.indexOf('DOM 路径') >= 0 && panelText.indexOf('display') >= 0 && pathBtns.length >= 2;
+          const pvBtn = document.querySelector('#pvBody [data-html-mode="preview"]');
+          if (pvBtn) { pvBtn.click(); await wait(500); }
+        }
+        echeck('html-inspector', ok);
+        log('EDIT_DETAIL html-inspector ' + JSON.stringify(detail));
+      }
+
+      // (14) 行业文本格式通用源码编辑：KML
+      await openEditFile('测绘示例.kml', 1100);
+      {
+        let ok = false, detail = {};
+        const eb = document.querySelector('#pvBody [data-src-edit]');
+        if (eb) {
+          eb.click();
+          await wait(600);
+          const ta = document.querySelector('#pvBody .src-edit-host textarea');
+          if (ta) {
+            const before = ta.value;
+            ta.value = before.indexOf('</kml>') >= 0 ? before.replace('</kml>', '<!-- astro-source-edit -->\n</kml>') : (before + '\n<!-- astro-source-edit -->');
+            fireInput(ta);
+            await wait(180);
+            const dv = dirtyVisible();
+            await shot('e10-kml-source-edit');
+            const sb = document.querySelector('#pvBody [data-save]');
+            if (dv && sb) sb.click();
+            await wait(1500);
+            const txt = await readTextFile('测绘示例.kml');
+            const backStrip = document.querySelector('#pvBody .src-edit-strip [data-src-edit]');
+            const editorGone = !document.querySelector('#pvBody .src-edit-host');
+            detail = { dirty: dv, hit: txt.indexOf('astro-source-edit') >= 0, backStrip: !!backStrip, editorGone: editorGone };
+            ok = dv && detail.hit && detail.backStrip && editorGone;
+          }
+        }
+        echeck('kml-source-edit', ok);
+        log('EDIT_DETAIL kml-source ' + JSON.stringify(detail));
+      }
+
+      // (15) WPS 文字 .wps（OOXML zip）：双击预览段落跳转编辑并原地写回
+      await openEditFile('项目周报副本.wps', 1800);
+      {
+        let ok = false, detail = {};
+        const pv = document.querySelector('#pvBody [data-doc-preview]');
+        let clicked = false;
+        if (pv) {
+          const p = Array.prototype.slice.call(pv.querySelectorAll('p')).filter(function (x) { return (x.textContent || '').trim().length >= 6; })[0];
+          if (p) { p.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); clicked = true; await wait(700); }
+        }
+        const editPane = document.querySelector('#pvBody [data-doc-edit]');
+        const jumped = !!(editPane && !editPane.classList.contains('hidden'));
+        let blk = document.querySelector('#pvBody .doc-block');
+        if (!jumped) { const eb = document.querySelector('#pvBody [data-doc-mode="edit"]'); if (eb) { eb.click(); await wait(450); blk = document.querySelector('#pvBody .doc-block'); } }
+        if (blk) {
+          blk.textContent = (blk.textContent || '') + 'WPS直编';
+          blk.dispatchEvent(new Event('input', { bubbles: true }));
+          await wait(180);
+          const dv = dirtyVisible();
+          const sb = document.querySelector('#pvBody [data-save]');
+          if (dv && sb) sb.click();
+          await wait(850);
+          const xml = await readZipEntry('项目周报副本.wps', 'word/document.xml');
+          detail = { clicked: clicked, jumped: jumped, dirty: dv, hit: xml.indexOf('WPS直编') >= 0 };
+          ok = jumped && dv && detail.hit;
+        }
+        echeck('wps-docx-direct-edit', ok);
+        log('EDIT_DETAIL wps-docx ' + JSON.stringify(detail));
+      }
+
+      // (16) WPS 演示 .dps（OOXML zip）：双击预览文字跳转编辑并原地写回
+      await openEditFile('产品发布会副本.dps', 1800);
+      {
+        let ok = false, detail = {};
+        const host = document.querySelector('#pvBody .pptx-host');
+        if (host) {
+          const target = Array.prototype.slice.call(host.querySelectorAll('*')).filter(function (el) {
+            return el.children.length === 0 && (el.textContent || '').trim().length >= 2;
+          })[0];
+          if (target) { target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await wait(700); }
+        }
+        const editPane = document.querySelector('#pvBody [data-ppt-edit]');
+        const jumped = !!(editPane && !editPane.classList.contains('hidden'));
+        let ta = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('ppt-text-input') ? document.activeElement : null;
+        if (!ta) ta = document.querySelector('#pvBody textarea.ppt-text-input');
+        if (ta) {
+          ta.value = (ta.value || '') + 'DPS直编';
+          fireInput(ta);
+          await wait(180);
+        }
+        const dv = dirtyVisible();
+        await shot('e12-dps-edit');
+        const sb = document.querySelector('#pvBody [data-save]');
+        if (dv && sb) sb.click();
+        await wait(950);
+        if (window.OmniLibs && !window.JSZip) await window.OmniLibs.load('jszip');
+        const res = await omni.readBuffer(dir + '/_edit/产品发布会副本.dps');
+        const z = await JSZip.loadAsync(new Uint8Array(res.data));
+        let hit = false;
+        const names = Object.keys(z.files).filter(function (n) { return /^ppt\/slides\/slide\d+\.xml$/.test(n); });
+        for (let i = 0; i < names.length; i++) {
+          const x = await z.file(names[i]).async('string');
+          if (x.indexOf('DPS直编') >= 0) { hit = true; break; }
+        }
+        detail = { jumped: jumped, ta: !!ta, dirty: dv, slides: names.length, hit: hit };
+        ok = jumped && !!ta && dv && hit;
+        echeck('wps-dps-direct-edit', ok);
+        log('EDIT_DETAIL wps-dps ' + JSON.stringify(detail));
+      }
+
+      // (17) WPS 表格 .et（OOXML zip）与旧版 .xls（OLE）按真实文件头写回
+      const editSheetCopy = async function (name, marker) {
+        await openEditFile(name, 1200);
+        const eb = document.querySelector('#pvBody [data-sh-mode="edit"]');
+        let ok = false, detail = {};
+        if (eb) {
+          eb.click();
+          await wait(450);
+          const td = document.querySelector('#pvBody td[data-r="3"][data-c="1"]') || document.querySelector('#pvBody td[data-r="2"][data-c="1"]') || document.querySelector('#pvBody td[data-r="1"][data-c="1"]');
+          if (td) {
+            const r = +td.getAttribute('data-r'), c = +td.getAttribute('data-c');
+            td.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            await wait(220);
+            const inp = document.querySelector('#pvBody [data-sh-cell-input]');
+            if (inp && !inp.classList.contains('hidden')) {
+              inp.value = marker;
+              inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+              await wait(380);
+            }
+            const dv = dirtyVisible();
+            const sb = document.querySelector('#pvBody [data-save]');
+            if (dv && sb) sb.click();
+            await wait(900);
+            const res = await omni.readBuffer(dir + '/_edit/' + name);
+            const bytes = new Uint8Array(res.data);
+            const wb = XLSX.read(bytes, { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const cell = ws[XLSX.utils.encode_cell({ r: r, c: c })];
+            detail = { val: cell && cell.v, dirty: dv, first: bytes[0] };
+            ok = !!cell && String(cell.v) === marker && dv;
+          }
+        }
+        return { ok: ok, detail: detail };
+      };
+      {
+        const etRes = await editSheetCopy('销售数据现代.et', 'WPS表格测试');
+        echeck('wps-et-xlsx-edit', etRes.ok && etRes.detail.first === 0x50);
+        log('EDIT_DETAIL et-modern ' + JSON.stringify(etRes.detail));
+        const xlsRes = await editSheetCopy('销售数据旧版.xls', '旧版XLS测试');
+        echeck('legacy-xls-edit', xlsRes.ok && xlsRes.detail.first === 0xD0);
+        log('EDIT_DETAIL xls-legacy ' + JSON.stringify(xlsRes.detail));
+        const etOldRes = await editSheetCopy('销售数据.et', '旧版ET测试');
+        echeck('wps-et-legacy-edit', etOldRes.ok && etOldRes.detail.first === 0xD0);
+        log('EDIT_DETAIL et-legacy ' + JSON.stringify(etOldRes.detail));
+      }
+
+      // (18) 旧版 .doc：提取文字编辑并另存为 .docx 副本
+      await openEditFile('项目周报.doc', 1400);
+      {
+        let ok = false, detail = {};
+        const paper = document.querySelector('#pvBody .legacy-paper');
+        if (paper) {
+          paper.innerText = (paper.innerText || '') + '\n旧版WORD转存测试';
+          fireInput(paper);
+          await wait(180);
+          const dv = dirtyVisible();
+          await shot('e11-doc-legacy');
+          const sb = document.querySelector('#pvBody [data-save]');
+          if (dv && sb) sb.click();
+          await wait(1000);
+          const savedEl = document.querySelector('#pvBody [data-legacy-saved]');
+          const savedPath = savedEl && savedEl.getAttribute('data-legacy-saved');
+          if (savedPath) {
+            const r = await omni.readBuffer(savedPath);
+            if (!window.JSZip) await window.OmniLibs.load('jszip');
+            const z = await JSZip.loadAsync(new Uint8Array(r.data));
+            const x = await z.file('word/document.xml').async('string');
+            detail = { path: savedPath, hit: x.indexOf('旧版WORD转存测试') >= 0, dirty: dv, sz: r.size };
+            ok = dv && detail.hit && /\.docx$/.test(savedPath);
+          }
+        }
+        echeck('legacy-doc-save-copy', ok);
+        log('EDIT_DETAIL legacy-doc ' + JSON.stringify(detail));
+      }
+
+      // (19) 旧版 .ppt：提取文字编辑并另存为 .pptx 副本
+      await openEditFile('旧版演示.ppt', 1500);
+      {
+        let ok = false, detail = {};
+        const paper = document.querySelector('#pvBody .legacy-paper');
+        if (paper) {
+          paper.innerText = (paper.innerText || '') + '\n旧版PPT转存测试';
+          fireInput(paper);
+          await wait(180);
+          const dv = dirtyVisible();
+          await shot('e13-ppt-legacy');
+          const sb = document.querySelector('#pvBody [data-save]');
+          if (dv && sb) sb.click();
+          await wait(1100);
+          const savedEl = document.querySelector('#pvBody [data-legacy-saved]');
+          const savedPath = savedEl && savedEl.getAttribute('data-legacy-saved');
+          if (savedPath) {
+            const r = await omni.readBuffer(savedPath);
+            if (!window.JSZip) await window.OmniLibs.load('jszip');
+            const z = await JSZip.loadAsync(new Uint8Array(r.data));
+            const pres = z.file('ppt/presentation.xml');
+            const slideNames = Object.keys(z.files).filter(function (n) { return /^ppt\/slides\/slide\d+\.xml$/.test(n); });
+            let hit = false;
+            for (let i = 0; i < slideNames.length; i++) {
+              const x = await z.file(slideNames[i]).async('string');
+              if (x.indexOf('旧版PPT转存测试') >= 0) { hit = true; break; }
+            }
+            detail = { path: savedPath, hasPres: !!pres, slides: slideNames.length, hit: hit, dirty: dv, sz: r.size };
+            ok = dv && detail.hasPres && slideNames.length >= 1 && hit && /\.pptx$/.test(savedPath);
+          }
+        }
+        echeck('legacy-ppt-save-copy', ok);
+        log('EDIT_DETAIL legacy-ppt ' + JSON.stringify(detail));
+      }
+
       log('EDIT_FAILED ' + JSON.stringify(editFails));
-      results.push({ name: '编辑保存回归（13 项）', ok: editFails.length === 0 });
+      results.push({ name: '编辑保存回归（文本 / Office / 专业格式 / 元素检查）', ok: editFails.length === 0 });
       // 恢复浅色主题，供后续布局专项截图使用
       try {
         const seg = document.querySelector('#themeSeg [data-theme-choice="light"]');
