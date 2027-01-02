@@ -1703,7 +1703,7 @@
       check('rail-reopen-restores', OmniUI.getLayout().railCollapsed === false && OmniUI.getLayout().railW === 56);
 
       // 文件列表：向左拖到底自动收起
-      const midBrowser = await dragSplit('#splitBrowser', 500, 250, 'l02a-browser-drag-hint');
+      const midBrowser = await dragSplit('#splitBrowser', 500, 120, 'l02a-browser-drag-hint');
       log('LAYOUT_DRAG_BROWSER_MID ' + JSON.stringify(midBrowser));
       log('LAYOUT_DRAG_BROWSER_COLLAPSED ' + JSON.stringify(metric()));
       check('browser-drag-hint', midBrowser.hintVis === true && midBrowser.will === 'will-hide-browser' && /隐藏文件列表/.test(midBrowser.hintText));
@@ -1736,7 +1736,7 @@
       await dragStrip('#browserReopen', 200, 420, 'l03c-browser-expanded-by-drag');
       const browserDragged = metric();
       log('LAYOUT_BROWSER_EXPAND_DRAG ' + JSON.stringify(browserDragged));
-      check('browser-strip-drag', browserDragged.layout.browserCollapsed === false && browserDragged.browser.vis && browserDragged.layout.browserW >= 201 && browserDragged.layout.browserW < 412);
+      check('browser-strip-drag', browserDragged.layout.browserCollapsed === false && browserDragged.browser.vis && browserDragged.layout.browserW >= 121 && browserDragged.layout.browserW < 412);
       OmniUI.resetPanelWidth('browser'); await wait(260);
 
       // 从导航隐藏条向右拖出：拖宽后自动进入文字导航
@@ -1834,6 +1834,63 @@
         if (narrowW === 256) check('narrow-256-date-hidden', info.dateDisplay === 'none');
         if (narrowW === 360) check('narrow-360-date-visible', info.dateDisplay !== 'none');
       }
+      // 超窄文件栏（可拖到 121px）：收起统计与次要列，操作按钮图标化，仍保持文件名可见、无溢出
+      for (const ultraW of [170, 140, 121]) {
+        OmniUI.setPanelWidth('browser', ultraW, { persist: false }); await wait(280);
+        const bEl = document.querySelector('#browser');
+        const bRect = bEl.getBoundingClientRect();
+        const rows = Array.from(document.querySelectorAll('#fileList .frow'));
+        const first = rows[0];
+        const nameEl = first ? first.querySelector('.c-name') : null;
+        const nameRect = nameEl ? nameEl.getBoundingClientRect() : null;
+        const rowRect = first ? first.getBoundingClientRect() : null;
+        const headEl = document.querySelector('#browserHead');
+        const titleRect = document.querySelector('#browserTitle').getBoundingClientRect();
+        const searchInput = document.querySelector('#searchInput').getBoundingClientRect();
+        const openLabel = document.querySelector('#btnOpenMenu span');
+        const kindEl = first ? first.querySelector('.c-kind') : null;
+        const sizeEl = first ? first.querySelector('.c-size') : null;
+        const info = {
+          width: Math.round(bRect.width), cls: bEl.className,
+          nameW: nameRect ? Math.round(nameRect.width) : 0,
+          titleW: Math.round(titleRect.width), searchW: Math.round(searchInput.width),
+          headOverflow: headEl.scrollWidth - headEl.clientWidth,
+          browserOverflow: bEl.scrollWidth - bEl.clientWidth,
+          kindDisplay: kindEl ? getComputedStyle(kindEl).display : '',
+          sizeDisplay: sizeEl ? getComputedStyle(sizeEl).display : '',
+          subDisplay: getComputedStyle(document.querySelector('#browserSub')).display,
+          openLabelDisplay: openLabel ? getComputedStyle(openLabel).display : '',
+          rowH: rowRect ? Math.round(rowRect.height) : 0
+        };
+        log('LAYOUT_ULTRA ' + ultraW + ' ' + JSON.stringify(info));
+        await shot('l09-browser-ultra-' + ultraW);
+        check('ultra-' + ultraW + '-classes', bEl.classList.contains('browser-narrow') && bEl.classList.contains('browser-tiny') && bEl.classList.contains('browser-ultra'));
+        check('ultra-' + ultraW + '-no-overflow', info.browserOverflow <= 1 && info.headOverflow <= 1);
+        check('ultra-' + ultraW + '-compact', info.subDisplay === 'none' && info.openLabelDisplay === 'none' && info.kindDisplay === 'none' && info.sizeDisplay === 'none' && info.rowH <= 52);
+        check('ultra-' + ultraW + '-name-visible', rows.length > 0 && nameRect && nameRect.width >= 55 && nameRect.left >= bRect.left - 1 && nameRect.right <= bRect.right + 1);
+        check('ultra-' + ultraW + '-controls-visible', titleRect.width >= 60 && searchInput.width >= 35 && !document.querySelector('#btnOpenMenu').classList.contains('hidden'));
+      }
+      // 超窄网格视图（截图场景）：文件夹卡片与名称也要完整留在栏内，不横向溢出
+      OmniUI.setView('grid'); await wait(200);
+      for (const ultraW of [170, 140, 121]) {
+        OmniUI.setPanelWidth('browser', ultraW, { persist: false }); await wait(280);
+        const bEl = document.querySelector('#browser');
+        const bRect = bEl.getBoundingClientRect();
+        const cards = Array.from(document.querySelectorAll('#fileList .fcard'));
+        const first = cards[0];
+        const cardRect = first ? first.getBoundingClientRect() : null;
+        const nameRect = first ? first.querySelector('.fname').getBoundingClientRect() : null;
+        const listEl = document.querySelector('#fileList');
+        const info = {
+          width: Math.round(bRect.width), cards: cards.length,
+          cardW: cardRect ? Math.round(cardRect.width) : 0, nameW: nameRect ? Math.round(nameRect.width) : 0,
+          browserOverflow: bEl.scrollWidth - bEl.clientWidth, listOverflow: listEl.scrollWidth - listEl.clientWidth
+        };
+        log('LAYOUT_ULTRA_GRID ' + ultraW + ' ' + JSON.stringify(info));
+        await shot('l09-browser-ultra-grid-' + ultraW);
+        check('ultra-grid-' + ultraW + '-no-overflow', info.browserOverflow <= 1 && info.listOverflow <= 1 && info.cards > 0 && info.cardW >= 80 && info.nameW >= 60);
+      }
+      OmniUI.setView('list'); await wait(200);
       OmniUI.setView('grid');
       OmniUI.resetPanelWidth('browser'); await wait(300);
       check('narrow-reset', OmniUI.getLayout().browserW === 412 && !document.querySelector('#browser').classList.contains('browser-narrow'));

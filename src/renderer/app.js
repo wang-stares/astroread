@@ -46,7 +46,7 @@
   const LAYOUT = {
     version: 3,
     railCollapseAt: 48, railMax: 208, railWide: 136, railDefault: 56,
-    browserCollapseAt: 200, browserDefault: 412,
+    browserCollapseAt: 120, browserDefault: 412,
     previewCollapseAt: 240,
     stripW: 34, gap: 10, collapsedGap: 4, pad: 14, collapsedPad: 8, splitterW: 12
   };
@@ -141,6 +141,7 @@
     const br = browser.getBoundingClientRect(), pr = preview.getBoundingClientRect();
     browser.classList.toggle('browser-narrow', !l.browserCollapsed && br.width > 0 && br.width < 380);
     browser.classList.toggle('browser-tiny', !l.browserCollapsed && br.width > 0 && br.width < 300);
+    browser.classList.toggle('browser-ultra', !l.browserCollapsed && br.width > 0 && br.width < 176);
     preview.classList.toggle('pv-compact', !l.previewCollapsed && pr.width > 0 && pr.width < 480);
     const syncBtn = function (id, expanded, panel) {
       const b = $(id); if (!b) return;

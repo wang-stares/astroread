@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "version": "0.10.7",
-  "tag": "v0.10.7",
-  "title": "星阅 AstroRead v0.10.7（预览版）",
-  "publishedAt": "2027-01-02T06:02:55Z",
-  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.7",
-  "notes": "星阅 AstroRead v0.10.7 预览版 — 展开状态下的左侧导航轨瘦身：默认宽度 68px 收窄到 56px，顶部 logo 与收起按钮改为上下排列。\n\n## 改了什么\n- **导航轨默认宽度从 68px 收窄到 56px**：图标按钮保持 38px 点击区域并居中显示，图标与左右边缘留出对称空隙，不再显得空而宽；右侧预览在 1480px 窗口下默认宽度从 952px 增至 964px。\n- **顶部不再并排挤满整行**：默认窄导航轨里，logo 方块与「收起」按钮改为上下排列、居中对齐；拖宽到 136px 以上进入宽导航模式时，仍保持 logo + 星阅 + 收起按钮的横向排布与文字导航。\n- **收起阈值从 64px 调整为 48px**：导航轨可拖窄到 49px，继续向左拖到底照常自动收起；拖出条展开与双击恢复默认宽度同步适配为 56px。\n- **旧存档自动迁移**：布局版本升级为 3，旧版保存的默认 68px 导航轨宽度会迁移为 56px；用户手动拖宽的其他自定义宽度保留，文件列表宽度、折叠状态与预览宽度不受影响。\n\n## 兼容性\n- 只调整左侧导航轨默认宽度、顶部布局与阈值；文件列表、预览面板、编辑/预览功能与更新逻辑不变。\n- 宽导航模式（≥136px）布局保持原样；已保存的自定义导航轨宽度（非 68px 默认值）不会被覆盖。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb）：全部通过，`FAILED_LIST []`、`LAYOUT_FAILED []`、`EDIT_FAILED []`；更新器集成测试 `node scripts/test-updater.js` 21 / 21 通过。\n- 默认三栏 1480px：导航轨 56px、文件列表 412px、预览 964px；折叠/展开、拖拽收起、拖出展开、宽导航模式和外部打开铺满预览均验证通过。\n\n## 下载与校验\n- `AstroRead-0.10.7-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111360933 字节，106.2 MB）\n  SHA-256：`73c211935dbe6b17950adb573a5f62146d73657e24203c78421db52cb9aa1fb5`\n- `AstroRead-0.10.7-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159500855 字节，152.1 MB）\n  SHA-256：`fced01c11a1d6c3412ea38d5ec84bdb2c7c03477abb8c138aecc209fe2937fcb`\n- `AstroRead-0.10.7-User-Guide.txt`：格式支持、窄栏与导航轨说明、快捷键与已知边界。（29245 字节）\n  SHA-256：`298a293f744b116b4645ae2b0322111fd3f088f154d38dcf8663d96a26557808`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/cyuR5NDxUB`）。\n\n## 升级提示\n- 已安装 v0.10.6 及更早版本可直接在应用内检查更新升级；v0.9.2 / v0.9.3 请先手动安装一次新版安装程序。\n- 绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
+  "version": "0.10.8",
+  "tag": "v0.10.8",
+  "title": "星阅 AstroRead v0.10.8（预览版）",
+  "publishedAt": "2027-01-02T08:15:50Z",
+  "releaseUrl": "https://github.com/wang-stares/astroread/releases/tag/v0.10.8",
+  "notes": "星阅 AstroRead v0.10.8 预览版 — 文件列表可拖得更窄：展开态最低宽度从 201px 降到 121px，收窄空间翻倍，并新增 176px 以下的超窄模式。\n\n## 改了什么\n- **文件列表可拖到约 121px**：收起阈值从 200px 降到 120px，展开状态下可从默认 412px 连续拖窄到 121px，再向左拖到底才自动收起；左侧导航与文件列表都展开时，右侧预览最多再多出 80px 宽度。\n- **超窄模式（<176px）**：自动隐藏统计副标题，把「打开」改为图标按钮，路径、搜索、排序与视图切换各占一行；文件列表只保留图标与文件名，隐藏类型、大小和日期，文件夹网格缩为紧凑单列卡片，文件名、搜索框与收起入口仍完整可用且不会横向溢出。\n- **同步适配拖动、键盘调节与持久化**：分隔条的 `aria-valuemin`、拖到阈值以下自动收起、从折叠条向右拖出、窗口缩小时的最小宽度钳制全部改用新的 121px 下限；已保存的布局宽度保持不变，可继续拖窄。\n\n## 兼容性\n- 只调整文件列表的最小宽度与超窄布局；导航轨、预览面板、编辑与预览功能、格式支持和更新逻辑不变。\n- 220px 以上沿用 v0.10.4–v0.10.7 的窄栏布局；旧存档与自定义宽度不会被覆盖。\n\n## 验证结果\n- 全量 Electron 界面回归（Linux xvfb）：全部通过，`FAILED_LIST []`、`LAYOUT_FAILED []`、`EDIT_FAILED []`；新增 170 / 140 / 121px 列表与网格视图断言均通过，无横向溢出。\n- 更新器集成测试 `node scripts/test-updater.js` 21 / 21 通过。\n\n## 下载与校验\n- `AstroRead-0.10.8-Windows-x64-Setup.exe`：Windows 10 / 11 x64 安装程序，按当前用户安装，无需管理员权限。（111377300 字节，106.2 MB）\n  SHA-256：`9fcbebcbab1346383873248df116d0beb4c6716ce3b2277a63243fa301b5ccfd`\n- `AstroRead-0.10.8-Windows-x64.zip`：绿色免安装版，解压后双击 `星阅.exe`。（159502579 字节，152.1 MB）\n  SHA-256：`457eb0f81008749a3db9033eb26f25e92a4583d2f8f6a430f84ee4e0734ec700`\n- `AstroRead-0.10.8-User-Guide.txt`：格式支持、超窄文件栏说明、快捷键与已知边界。（29890 字节）\n  SHA-256：`b221e951efa55777af5a4e58f4392b36a45465f03b1d7e8a2bd561941d252331`\n- `AstroRead-update.json`：应用内自动更新清单（包含 6 个镜像与 CDN 直链 `https://aka.doubaocdn.com/s/ZJJVh8B4Wo`）。\n\n## 升级提示\n- 已安装 v0.10.7 及更早版本可直接在应用内检查更新升级。\n- 绿色版保持「运行安装程序」手动更新入口，不自动覆盖。\n",
   "mirrors": [
     "https://gh.nxnow.top/",
     "https://gh-proxy.com/",
@@ -15,12 +15,12 @@
     "https://ghproxy.net/"
   ],
   "asset": {
-    "name": "AstroRead-0.10.7-Windows-x64-Setup.exe",
-    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.7/AstroRead-0.10.7-Windows-x64-Setup.exe",
-    "size": 111360933,
-    "sha256": "73c211935dbe6b17950adb573a5f62146d73657e24203c78421db52cb9aa1fb5",
+    "name": "AstroRead-0.10.8-Windows-x64-Setup.exe",
+    "url": "https://github.com/wang-stares/astroread/releases/download/v0.10.8/AstroRead-0.10.8-Windows-x64-Setup.exe",
+    "size": 111377300,
+    "sha256": "9fcbebcbab1346383873248df116d0beb4c6716ce3b2277a63243fa301b5ccfd",
     "altUrls": [
-      "https://aka.doubaocdn.com/s/cyuR5NDxUB"
+      "https://aka.doubaocdn.com/s/ZJJVh8B4Wo"
     ]
   }
 }

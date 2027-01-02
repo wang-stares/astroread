@@ -608,6 +608,50 @@ body.col-resizing #sidebar { overflow: hidden; }
 }
 #browser.browser-tiny .frow .c-date { display: none; }
 
+/* 超窄文件栏（<176px）：仍保持可拖到约 121px 的展开态，收起次要信息、图标化操作按钮，避免挤压截断 */
+#browser.browser-ultra { --list-edge: 4px; --row-pad-x: 5px; --list-icon: 24px; --list-gap: 4px; }
+#browser.browser-ultra #browserHead { padding: 12px 10px 8px; }
+#browser.browser-ultra .bh-top { margin-bottom: 8px; row-gap: 6px; }
+#browser.browser-ultra #browserTitle { font-size: 18px; }
+#browser.browser-ultra #browserSub { display: none; }
+#browser.browser-ultra .bh-actions { gap: 3px; flex-wrap: nowrap; }
+#browser.browser-ultra .bh-actions .vsep { margin: 0 1px; }
+#browser.browser-ultra .bh-actions .icon-btn,
+#browser.browser-ultra #btnOpenMenu,
+#browser.browser-ultra #btnCollapseBrowser { width: 28px; min-width: 28px; height: 28px; padding: 0; }
+#browser.browser-ultra #btnOpenMenu span,
+#browser.browser-ultra #btnOpenMenu .ic.chev { display: none; }
+#browser.browser-ultra #navBar { gap: 4px; row-gap: 4px; margin-bottom: 6px; }
+#browser.browser-ultra .nav-cap { width: 100%; justify-content: space-between; }
+#browser.browser-ultra .nav-cap .icon-btn { flex: 1; }
+#browser.browser-ultra #crumbs { height: 28px; padding: 0 7px; font-size: 11px; }
+#browser.browser-ultra .crumb { max-width: none; padding: 2px 3px; }
+#browser.browser-ultra #toolBar { gap: 4px; }
+#browser.browser-ultra .searchbox { height: 30px; padding: 0 7px; gap: 5px; }
+#browser.browser-ultra .searchbox input { font-size: 11.5px; }
+#browser.browser-ultra .sort-sel { flex: 1 1 100%; width: 100%; height: 30px; padding: 0 20px 0 7px; font-size: 11px; }
+#browser.browser-ultra #viewSwitch { width: 100%; height: 30px; margin-left: 0; }
+#browser.browser-ultra #viewSwitch button { flex: 1; width: auto; height: 24px; }
+#browser.browser-ultra .frow {
+  grid-template-columns: var(--list-icon) minmax(0, 1fr);
+  grid-template-areas: "ico name";
+  min-height: 38px; padding: 4px var(--row-pad-x); column-gap: var(--list-gap);
+}
+#browser.browser-ultra .frow .fsmall { width: 24px; height: 24px; }
+#browser.browser-ultra .frow .c-name { font-size: 12.5px; }
+#browser.browser-ultra .frow .c-kind,
+#browser.browser-ultra .frow .c-size,
+#browser.browser-ultra .frow .c-date { display: none; }
+#browser.browser-ultra #fileList.grid {
+  padding: 2px 6px 12px; gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(min(96px, 100%), 1fr));
+}
+#browser.browser-ultra .fcard { padding: 5px 5px 6px; border-radius: 11px; }
+#browser.browser-ultra .fthumb { margin-bottom: 5px; border-radius: 9px; }
+#browser.browser-ultra .fname { font-size: 11.5px; }
+#browser.browser-ultra .fmeta { font-size: 10px; }
+#browser.browser-ultra #listFoot { padding: 6px 8px; gap: 4px; font-size: 10.5px; }
+
 #listEmpty {
   position: absolute; inset: 0; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 12px; color: var(--text3); font-size: 12.5px;
